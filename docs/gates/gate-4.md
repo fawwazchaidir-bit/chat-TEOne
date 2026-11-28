@@ -40,6 +40,13 @@ Tahap 4 baru berisi **struktur** (PR #6): skema + migrasi 0007–0008, 9 izin te
 | G4-A04 | Sedang | Definisi "jadwal belum lewat" (ADR-0010 §5) belum dikonfirmasi; D-25 secara efektif memakai cut-off | Konfirmasi: cut-off D-25 menggantikan "tanggal mulai" | Pemilik |
 | G4-A05 | Rendah | Set uji `set-uji-ai-chelsea.xlsx` (kunci) berada di repo yang sama dengan harness yang akan dibuat — risiko kontaminasi | Harness dilarang membaca berkas kunci; test statis | Developer |
 
+## Pembaruan 28 Nov 2026 (keputusan pemilik)
+- **G4-A02:** pemilik memilih **Opsi B** (go-live dengan AI mode B) dan menerima risiko jadwal secara tertulis (D-28). Target audit Gate 4: ≤ 31 Des 2026. Urutan kerja: `docs/prompts/perintah-developer-tahap-4-opsi-b.md`.
+- **G4-A04:** tertutup. "Jadwal belum lewat" memakai cut-off D-25 (D-27).
+- **A6:** D-09 (OpenRouter, USD 20/bulan; model dan batas per percakapan masih ASUMSI), D-10, D-20, D-21, D-23 diputuskan. D-15 tetap Terbuka (ASUMSI: tanpa janji waktu).
+- **A10:** data J0-08 akan dimasukkan pemilik, tanggal belum ditetapkan. Ini jalur kritis.
+- Rekomendasi tetap **TAHAN** sampai fitur dibuat dan diaudit.
+
 ## Formulir keputusan (diisi pemilik)
 ```
 GATE 4 — AI agent

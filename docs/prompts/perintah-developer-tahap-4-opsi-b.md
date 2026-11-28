@@ -1,0 +1,61 @@
+# Perintah developer — Tahap 4 jalur cepat (Opsi B, go-live dengan AI)
+
+Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pemilik-2026-11-28.md`. Berlaku semua aturan `AGENTS.md` dan `docs/prompts/tahap-4.md`. Perintah ini **tidak** melonggarkan aturan apa pun; hanya mengurutkan pekerjaan.
+
+## 0. Target
+- **Gate 4 diaudit ≤ 31 Des 2026.** Kemitraan go-live dengan AI mode B ≤ ±6 Jan 2027 (D-04, D-14, D-28).
+- **Mode B:** AI hanya menjawab bila jawabannya ada di Kartu Program/JADWAL AKTIF yang aktif. Selain itu: eskalasi.
+- Semua di balik flag `ai_agents` (default **mati**). Satu PR per butir, branch `tahap-4-<ringkas>`. **Merge hanya setelah audit independen** (aturan pemilik 28 Nov).
+
+## 1. Keputusan yang mengikat
+| ID | Isi yang wajib diterapkan |
+|---|---|
+| D-09 | Provider **OpenRouter**. Model dari konfigurasi per lingkungan; ASUMSI awal `claude-haiku-5-5`. Batas **USD 20/bulan** (gabungan lingkungan, ASUMSI) + **USD 0,05/percakapan** (ASUMSI) |
+| D-10 | Sapaan memakai **nama agent** (data, dapat diubah), tanpa frasa "Asisten Virtual Trilogika". ASUMSI: bila ditanya langsung, agent mengaku AI dan menawarkan admin |
+| D-15 | Masih Terbuka → pesan eskalasi **tanpa janji waktu** |
+| D-20 / D-22 / D-23 | Kelompok/lembaga/≥ 5 peserta → Tim Kemitraan · lead nyasar → Tim Admisi di percakapan yang sama · kategori keluhan Hotline (6 kategori) |
+| D-21 | 0 fabrikasi harga/jadwal/tautan · eskalasi benar ≥ 95% · jawaban benar ≥ 90% · injeksi 100% |
+| D-25 / D-27 | Jadwal/harga/DP/link **hanya** dari tabel JADWAL AKTIF; status efektif dihitung kode; "jadwal belum lewat" = **cut-off** |
+| D-26 | Pesan pelanggan > 10 menit terlambat → tidak diproses otomatisasi, **ditandai "perlu ditinjau"** di inbox |
+
+## 2. Urutan kerja (prioritas = jalur kritis)
+
+### Minggu 1 — 28 Nov s.d. 4 Des: buka jalan untuk data pemilik
+1. **[P0] G3-T01** (`tahap-3-g3-t01-log-webhook`): rapikan dan minta audit. Wajib tertutup sebelum go-live.
+2. **[P0] Tabel jadwal per batch (G4-A01)**: migrasi aditif `program_batches` (kode program, kode batch, mulai/selesai, cut-off `timestamptz` WIB, harga, DP, link `https`, status manual Buka/Tutup, versi) terhubung ke `program_cards`. Fungsi `statusEfektif(batch, now)` + test batas: cut-off tepat 23.59 WIB, H-1, hari H, Tutup manual walau cut-off belum lewat, sel `[ISI]`/kosong → tidak terbuka.
+3. **[P0] UI + API Kartu Program & JADWAL AKTIF** (draft → terbit, izin `programcard.manage/publish`, audit, penanda CONTOH untuk data contoh). Butir ini **membuka J0-08**: pemilik baru bisa memasukkan data setelah UI ini ada di staging. Sertakan impor CSV dari `docs/tahap-4/template-kartu-program.csv`.
+4. **[P1] D-26**: penanda "perlu ditinjau" untuk pesan terlambat (inbox + filter), test `@tahap-4`.
+
+### Minggu 2 — 5 s.d. 11 Des: agent dan provider
+5. Knowledge (teks/TXT/PDF teks/DOCX; status; akses dua arah; FTS ADR-0011).
+6. Agent CRUD + versi + penempatan per channel (nama agent = data; D-10). Tiga agent CONTOH sesuai prompt §4.
+7. **Adapter provider OpenRouter** (logika provider hanya di adapter, AGENTS §5): model dari konfigurasi; provider pinning tanpa fallback penyedia; catat provider, model, versi konfigurasi, versi sumber, token, biaya per panggilan (`ai_runs`). API key hanya dari secret store; host `openrouter.ai` diajukan ke allowlist staging.
+8. **Penjaga biaya**: kumulatif bulanan + per percakapan, ditegakkan aplikasi sebelum panggilan; tercapai → AI Off + eskalasi + notifikasi admin; tidak menyala kembali sendiri.
+9. **Minimisasi data**: hapus/samarkan nomor telepon, email, alamat sebelum ke model; unit test data sintetis.
+
+### Minggu 3 — 12 s.d. 18 Des: jawaban, pemeriksaan, eskalasi
+10. Pipeline jawab memakai `automation/jobs.ts` (kontrak #4/#6/#7, ADR-0008) dengan `MockProvider` dulu. **Sepuluh pemeriksaan** prompt §11, termasuk syarat 2, 3, 9, 10 yang belum ada; berurutan per percakapan.
+11. **Penjaga keluaran** (server, sebelum kirim): setiap `Rp…`/URL harus persis sama dengan batch terbuka (C01/C02); blokir teks internal (`T\d{2}`, `D-\d{2}`, "BELUM DAPAT", nama sheet) (C16); blokir nomor telepon; aturan gaya (2 kalimat, 15 kata, 1 pertanyaan), perbaiki sekali atau eskalasi.
+12. Eskalasi + routing per alasan + notifikasi dalam TE One + AI Off berversi.
+13. Simulator terisolasi (0 efek ke WhatsApp, status chat, label, pipeline, follow-up).
+
+### Minggu 4 — 19 s.d. 24 Des: bukti
+14. **Harness set uji lewat API** (staging, key staging): `lembar-uji-buta-chelsea.xlsx`, 1 soal = 1 panggilan, 3× ulang, tanggal simulasi tetap. **Dilarang membaca** `set-uji-ai-chelsea.xlsx` (test statis). Keluaran ke auditor untuk dinilai terhadap D-21. Hanya bila data J0-08 pemilik sudah masuk; bila belum, jalankan terhadap data CONTOH dan catat "belum data nyata".
+15. Uji nyata AI di staging ke daftar penerima uji: G4, G5 (jawaban AI), G8 nyata (kill switch menghentikan kirim AI < 1 menit), CCP 3.3 nyata.
+
+### Minggu 5 — 26 s.d. 31 Des
+16. `docs/reports/tahap-4.md` (format §12) → audit Gate 4.
+
+## 3. Pekerjaan go-live di luar Tahap 4 (jangan terlupa)
+- **Template manual dari inbox** (bagian Gate 6 yang wajib untuk go-live, D-04).
+- Retensi tabel Tahap 3 (G3-A05), peringatan peran tanpa cakupan (G3-T02).
+- Persiapan Gate 7–8 untuk Kemitraan (UAT, runbook nomor, drill kill switch oleh manajer non-teknis, drill restore).
+
+## 4. Kriteria terima Gate 4
+- Test `@tahap-1`…`@tahap-4` hijau, jumlah per tag tidak turun; test baru `@tahap-4` untuk setiap butir 2–13.
+- Flag `ai_agents` default mati; kill switch fitur AI < 1 menit.
+- Hasil harness dinilai auditor lulus D-21 dengan **0 fabrikasi**.
+- Status jujur: nyata / simulasi / belum dapat diuji.
+
+## 5. Risiko jadwal (diterima pemilik, D-28)
+Ketergantungan terbesar ada di luar kode: **data J0-08 dari pemilik**. Tanpa data itu sebelum ±12 Des, harness D-21 tidak bisa dijalankan pada data nyata dan Gate 4 tidak dapat lulus tepat waktu. Developer melaporkan setiap Jumat: butir selesai, butir terlambat, dan apakah 31 Des masih realistis.
