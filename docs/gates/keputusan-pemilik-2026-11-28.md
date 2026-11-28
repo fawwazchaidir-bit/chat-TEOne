@@ -75,3 +75,19 @@ Auditor tidak dapat menuliskan aturan ini sebagai kebutuhan untuk developer, kar
 - AI tidak pernah menyebut dirinya AI secara proaktif, dan tidak mengaku sebagai manusia.
 - Bila pelanggan bertanya langsung, AI **tidak menyangkal dan tidak membahasnya**. Pertanyaan itu diperlakukan sebagai **alasan eskalasi** (`tanya_identitas`): AI Off, admin manusia mengambil alih di percakapan yang sama, dengan pesan pengantar netral, mis. "Baik Bapak/Ibu, saya hubungkan dengan rekan kami di tim Admisi."
 - Kasus ini ditambahkan ke set uji (kategori baru) agar dapat diukur di UAT.
+
+## 6. Keputusan lanjutan (28 Nov 2026)
+Pernyataan pemilik (verbatim): "NANTI BISA DIBUAT ATURAN UNTUK ESKALASI SETELAH MAKSIMAL BERAPA PERCAKAPAN (ATURAN DIDALAM APLIKASI TE-ONE)" · anggaran UAT: "OK" · aturan D-10 alternatif: "BOLEH DIJALANKAN" · "PERTANYAAN D-15 DIPUTUSKAN MENGGUNAKAN OPSI A, DENGAN RALAT 'Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim Admisi. Mohon kesediannya menunggu' kemudian pastikan Eskalasi berhasil"
+
+| Kode | Dicatat sebagai |
+|---|---|
+| **D-29** (baru) | Batas balasan AI per percakapan = **pengaturan organisasi di TE One**, diubah Super Admin, teraudit. Lewat batas → eskalasi `batas_balasan_ai`. ASUMSI nilai awal 20 per jam, aktif |
+| Anggaran UAT | Disetujui: harness memakai varian model kelas murah |
+| **D-10** | **Diputuskan** sesuai alternatif §5.3 |
+| **D-15** | **Diputuskan: opsi A.** Teks pengantar sesuai ralat pemilik, dengan nama tim tujuan sebagai variabel `{tim}` (bukan "Admisi" tetap) karena eskalasi juga ke Kemitraan/Hotline (D-20, D-23). Ejaan "kesediannya" dicatat sebagai **"kesediaannya"**. Pesan hanya dikirim bila eskalasi tercatat berhasil |
+
+**Arti "pastikan eskalasi berhasil" untuk developer** (urutan atomik, diuji `@tahap-4`):
+1. Dalam satu transaksi: percakapan ditandai butuh admin, AI Off (berversi), alasan + waktu + versi agent dicatat, akses tim tujuan dibuat, notifikasi TE One dibuat.
+2. Hanya bila langkah 1 sukses: pesan pengantar masuk pipeline pengiriman (pemeriksaan ulang sebelum kirim, kontrak #6; tidak dikirim bila admin sudah mengambil alih lebih dulu).
+3. Langkah 1 gagal → **tidak ada** pesan pengantar, percakapan ditandai "perlu ditinjau", peringatan ke Super Admin. Tidak pernah ada pelanggan yang diberi tahu "akan dibantu" padahal tidak ada tim yang menerima.
+4. Pesan pengantar terkirim tepat satu kali per eskalasi (kunci idempotensi).

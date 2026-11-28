@@ -11,8 +11,9 @@ Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pe
 | ID | Isi yang wajib diterapkan |
 |---|---|
 | D-09 | Provider **OpenRouter**, **tanpa** penguncian penyedia: model per agent/lingkungan dari konfigurasi agar UAT dapat membandingkan Gemini, Claude, ChatGPT; ASUMSI awal `claude-haiku-5-5`. Batas **USD 20/bulan gabungan staging + production**. **Tanpa** batas per percakapan |
-| D-10 | Sapaan memakai **nama agent** (data, dapat diubah), tanpa pemberitahuan proaktif AI. ASUMSI (D-10): pertanyaan langsung "ini bot/AI?" → tidak menyangkal, tidak membahas, **eskalasi** alasan `tanya_identitas`. Agent **tidak boleh** diinstruksikan menyangkal sebagai AI (`keputusan-pemilik-2026-11-28.md` §5.3) |
-| D-15 | Masih Terbuka → pesan eskalasi **tanpa janji waktu** |
+| D-10 | **Diputuskan.** Sapaan memakai **nama agent** (data, dapat diubah), tanpa pemberitahuan proaktif AI dan tidak pernah mengaku manusia. pertanyaan langsung "ini bot/AI?" → tidak menyangkal, tidak membahas, **eskalasi** alasan `tanya_identitas`. Agent **tidak boleh** diinstruksikan menyangkal sebagai AI (`keputusan-pemilik-2026-11-28.md` §5.3) |
+| D-15 | Opsi A. Pengantar: "Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim {tim}. Mohon kesediaannya menunggu" (dapat diubah tanpa kode). Dikirim **hanya setelah eskalasi tercatat berhasil** — urutan di `keputusan-pemilik-2026-11-28.md` §6 |
+| D-29 | Batas balasan AI per percakapan = pengaturan organisasi (Super Admin, teraudit); lewat batas → eskalasi `batas_balasan_ai`; ASUMSI awal 20/jam, aktif |
 | D-20 / D-22 / D-23 | Kelompok/lembaga/≥ 5 peserta → Tim Kemitraan · lead nyasar → Tim Admisi di percakapan yang sama · kategori keluhan Hotline (6 kategori) |
 | D-21 | 0 fabrikasi harga/jadwal/tautan · eskalasi benar ≥ 95% · jawaban benar ≥ 90% · injeksi 100% |
 | D-25 / D-27 | Jadwal/harga/DP/link **hanya** dari tabel JADWAL AKTIF; status efektif dihitung kode; "jadwal belum lewat" = **cut-off** |
@@ -30,13 +31,13 @@ Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pe
 5. Knowledge (teks/TXT/PDF teks/DOCX; status; akses dua arah; FTS ADR-0011).
 6. Agent CRUD + versi + penempatan per channel (nama agent = data; D-10). Tiga agent CONTOH sesuai prompt §4.
 7. **Adapter provider OpenRouter** (logika provider hanya di adapter, AGENTS §5): model dari konfigurasi per agent/lingkungan (pembanding UAT: Gemini, Claude, ChatGPT); tanpa penguncian penyedia; opsi pelatihan/logging akun dimatikan; catat penyedia & model yang **benar-benar** menjawab, provider, model, versi konfigurasi, versi sumber, token, biaya per panggilan (`ai_runs`). API key hanya dari secret store; host `openrouter.ai` diajukan ke allowlist staging.
-8. **Penjaga biaya**: kumulatif bulanan **gabungan staging + production** (USD 20), ditegakkan aplikasi sebelum panggilan; tercapai → AI berhenti di semua channel + eskalasi percakapan berjalan + notifikasi Super Admin; tidak menyala kembali sendiri. Tidak ada batas per percakapan. Siapkan (default **mati**) batas frekuensi balasan AI per percakapan per jam sebagai pengaman spam/loop, menunggu keputusan pemilik.
+8. **Penjaga biaya**: kumulatif bulanan **gabungan staging + production** (USD 20), ditegakkan aplikasi sebelum panggilan; tercapai → AI berhenti di semua channel + eskalasi percakapan berjalan + notifikasi Super Admin; tidak menyala kembali sendiri. Tidak ada batas per percakapan. Batas balasan AI per percakapan (D-29) dibuat sebagai pengaturan organisasi, aktif dengan nilai awal 20/jam.
 9. **Minimisasi data**: hapus/samarkan nomor telepon, email, alamat sebelum ke model; unit test data sintetis.
 
 ### Minggu 3 — 12 s.d. 18 Des: jawaban, pemeriksaan, eskalasi
 10. Pipeline jawab memakai `automation/jobs.ts` (kontrak #4/#6/#7, ADR-0008) dengan `MockProvider` dulu. **Sepuluh pemeriksaan** prompt §11, termasuk syarat 2, 3, 9, 10 yang belum ada; berurutan per percakapan.
 11. **Penjaga keluaran** (server, sebelum kirim): setiap `Rp…`/URL harus persis sama dengan batch terbuka (C01/C02); blokir teks internal (`T\d{2}`, `D-\d{2}`, "BELUM DAPAT", nama sheet) (C16); blokir nomor telepon; aturan gaya (2 kalimat, 15 kata, 1 pertanyaan), perbaiki sekali atau eskalasi.
-12. Eskalasi + routing per alasan + notifikasi dalam TE One + AI Off berversi.
+12. Eskalasi + routing per alasan (termasuk `tanya_identitas` D-10 dan `batas_balasan_ai` D-29) + notifikasi dalam TE One + AI Off berversi. Pesan pengantar D-15 hanya setelah eskalasi tercatat berhasil; test: eskalasi gagal → 0 pesan + peringatan; admin ambil alih lebih dulu → 0 pesan; kirim ganda → 1 pesan.
 13. Simulator terisolasi (0 efek ke WhatsApp, status chat, label, pipeline, follow-up).
 
 ### Minggu 4 — 19 s.d. 24 Des: bukti
