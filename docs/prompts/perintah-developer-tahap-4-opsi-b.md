@@ -10,8 +10,8 @@ Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pe
 ## 1. Keputusan yang mengikat
 | ID | Isi yang wajib diterapkan |
 |---|---|
-| D-09 | Provider **OpenRouter**. Model dari konfigurasi per lingkungan; ASUMSI awal `claude-haiku-5-5`. Batas **USD 20/bulan** (gabungan lingkungan, ASUMSI) + **USD 0,05/percakapan** (ASUMSI) |
-| D-10 | Sapaan memakai **nama agent** (data, dapat diubah), tanpa frasa "Asisten Virtual Trilogika". ASUMSI: bila ditanya langsung, agent mengaku AI dan menawarkan admin |
+| D-09 | Provider **OpenRouter**, **tanpa** penguncian penyedia: model per agent/lingkungan dari konfigurasi agar UAT dapat membandingkan Gemini, Claude, ChatGPT; ASUMSI awal `claude-haiku-5-5`. Batas **USD 20/bulan gabungan staging + production**. **Tanpa** batas per percakapan |
+| D-10 | Sapaan memakai **nama agent** (data, dapat diubah), tanpa pemberitahuan proaktif AI. ASUMSI (D-10): pertanyaan langsung "ini bot/AI?" → tidak menyangkal, tidak membahas, **eskalasi** alasan `tanya_identitas`. Agent **tidak boleh** diinstruksikan menyangkal sebagai AI (`keputusan-pemilik-2026-11-28.md` §5.3) |
 | D-15 | Masih Terbuka → pesan eskalasi **tanpa janji waktu** |
 | D-20 / D-22 / D-23 | Kelompok/lembaga/≥ 5 peserta → Tim Kemitraan · lead nyasar → Tim Admisi di percakapan yang sama · kategori keluhan Hotline (6 kategori) |
 | D-21 | 0 fabrikasi harga/jadwal/tautan · eskalasi benar ≥ 95% · jawaban benar ≥ 90% · injeksi 100% |
@@ -29,8 +29,8 @@ Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pe
 ### Minggu 2 — 5 s.d. 11 Des: agent dan provider
 5. Knowledge (teks/TXT/PDF teks/DOCX; status; akses dua arah; FTS ADR-0011).
 6. Agent CRUD + versi + penempatan per channel (nama agent = data; D-10). Tiga agent CONTOH sesuai prompt §4.
-7. **Adapter provider OpenRouter** (logika provider hanya di adapter, AGENTS §5): model dari konfigurasi; provider pinning tanpa fallback penyedia; catat provider, model, versi konfigurasi, versi sumber, token, biaya per panggilan (`ai_runs`). API key hanya dari secret store; host `openrouter.ai` diajukan ke allowlist staging.
-8. **Penjaga biaya**: kumulatif bulanan + per percakapan, ditegakkan aplikasi sebelum panggilan; tercapai → AI Off + eskalasi + notifikasi admin; tidak menyala kembali sendiri.
+7. **Adapter provider OpenRouter** (logika provider hanya di adapter, AGENTS §5): model dari konfigurasi per agent/lingkungan (pembanding UAT: Gemini, Claude, ChatGPT); tanpa penguncian penyedia; opsi pelatihan/logging akun dimatikan; catat penyedia & model yang **benar-benar** menjawab, provider, model, versi konfigurasi, versi sumber, token, biaya per panggilan (`ai_runs`). API key hanya dari secret store; host `openrouter.ai` diajukan ke allowlist staging.
+8. **Penjaga biaya**: kumulatif bulanan **gabungan staging + production** (USD 20), ditegakkan aplikasi sebelum panggilan; tercapai → AI berhenti di semua channel + eskalasi percakapan berjalan + notifikasi Super Admin; tidak menyala kembali sendiri. Tidak ada batas per percakapan. Siapkan (default **mati**) batas frekuensi balasan AI per percakapan per jam sebagai pengaman spam/loop, menunggu keputusan pemilik.
 9. **Minimisasi data**: hapus/samarkan nomor telepon, email, alamat sebelum ke model; unit test data sintetis.
 
 ### Minggu 3 — 12 s.d. 18 Des: jawaban, pemeriksaan, eskalasi

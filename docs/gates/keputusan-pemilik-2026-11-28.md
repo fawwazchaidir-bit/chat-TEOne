@@ -46,3 +46,32 @@ Sapaan memakai nama agent yang dapat diubah. Saran yang dicatat sebagai ASUMSI d
 - Kemitraan go-live paling lambat **±6 Jan 2027** dengan AI mode B. Gate 4 harus lulus sebelum itu (target audit Gate 4: **≤ 31 Des 2026**).
 - Jalur kritis: **J0-08** (data Kartu Program + JADWAL AKTIF dari pemilik) → harness set uji lewat API (D-21) → uji nyata AI di staging.
 - Pemilik perlu menetapkan **tanggal J0-08**. Usulan auditor: ≤ 8 Des 2026.
+
+## 5. Ralat pemilik (28 Nov 2026, lanjutan)
+Pernyataan pemilik (verbatim): "SAYA RALAT, DEVELOPER TIDAK WAJIB MENGUNCI KE SATU PENYEDIA, KARENA DALAM PROSES UAT SAYA INGIN MEMBANDINGKAN GEMINI, CLAUDE, DAN CHATGPT, UNTUK BATAS KREDIT $20 GABUNGAN STAGING DAN PRODUKSI, UNTUK BATAS BIAYA PER PERCAKAPAN TIDAK DIBATASI" · "AI TIDAK BOLEH MENGAKUI AI JIKA PELANGGAN BERTANYA"
+
+### 5.1 D-09 (menggantikan §2 butir terkait)
+| Butir | Dicatat sebagai |
+|---|---|
+| Penguncian penyedia | **Tidak wajib.** Model/penyedia dipilih per konfigurasi agar UAT dapat membandingkan Gemini, Claude, ChatGPT |
+| Batas kredit | **USD 20/bulan, gabungan staging + production** (keputusan, bukan lagi ASUMSI) |
+| Batas per percakapan | **Tidak ada** (ASUMSI USD 0,05 dicabut) |
+
+Catatan auditor (tidak mengubah keputusan):
+- Tanpa penguncian, data percakapan dapat sampai ke **Google, Anthropic, dan OpenAI** (lewat OpenRouter). Ketiganya dicatat sebagai pihak ketiga (D-18/PDP). Opsi pelatihan/logging di akun OpenRouter tetap dimatikan, dan setiap panggilan mencatat penyedia & model yang benar-benar menjawab (AGENTS §8).
+- Tanpa batas per percakapan, **satu percakapan yang berulang tak wajar (spam/loop) dapat menghabiskan USD 20 untuk semua pelanggan**, dan AI berhenti di seluruh channel sampai bulan berganti. Usulan pengaman yang **bukan** batas biaya: batas frekuensi, mis. maks. 20 balasan AI per percakapan per jam, lalu eskalasi. Menunggu keputusan pemilik; developer menyiapkannya di balik konfigurasi (default mati).
+- Pembanding UAT memakan anggaran yang sama: harness set uji (±119 soal × 3 ulang × 3 model ≈ 1.100 panggilan) perlu memakai varian model kelas murah agar tidak menghabiskan anggaran bulan go-live.
+
+### 5.2 D-10 — sapaan
+Sapaan memakai nama agent, tanpa pemberitahuan proaktif. **Diterapkan.**
+
+### 5.3 D-10 — "AI tidak boleh mengakui AI jika pelanggan bertanya" — **tidak dapat diterapkan**
+Auditor tidak dapat menuliskan aturan ini sebagai kebutuhan untuk developer, karena:
+1. **Kebijakan penggunaan Anthropic** melarang menyangkal sebagai AI kepada pengguna yang sungguh-sungguh bertanya; model Claude akan menolak instruksi itu. Kebijakan Google dan OpenAI perlu dicek developer sebelum UAT; bila serupa, perilaku ketiga model tidak dapat diandalkan dan hasil UAT tidak sebanding.
+2. **Perlindungan konsumen**: UU 8/1999 Pasal 4 huruf c memberi konsumen hak atas informasi yang benar, jelas, dan jujur. Menyangkal saat ditanya langsung berisiko menjadi keluhan atau temuan hukum. Ini bukan nasihat hukum; konfirmasi ke penasihat hukum bersama tinjauan D-18.
+3. **Kredibilitas merek**: tangkapan layar "bot mengaku manusia" yang tersebar lebih merugikan daripada satu lead yang tahu sedang dilayani AI.
+
+**Alternatif yang dicatat sebagai ASUMSI (D-10)**, menjaga tujuan bisnis (pelanggan tetap dilayani, tidak terputus):
+- AI tidak pernah menyebut dirinya AI secara proaktif, dan tidak mengaku sebagai manusia.
+- Bila pelanggan bertanya langsung, AI **tidak menyangkal dan tidak membahasnya**. Pertanyaan itu diperlakukan sebagai **alasan eskalasi** (`tanya_identitas`): AI Off, admin manusia mengambil alih di percakapan yang sama, dengan pesan pengantar netral, mis. "Baik Bapak/Ibu, saya hubungkan dengan rekan kami di tim Admisi."
+- Kasus ini ditambahkan ke set uji (kategori baru) agar dapat diukur di UAT.
