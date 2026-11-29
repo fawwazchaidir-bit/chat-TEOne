@@ -45,6 +45,7 @@ Cara mengisi: ubah *Status*, tulis keputusan akhir di kolom *Keputusan akhir*, l
 | D-31 | Follow-up saat pelanggan diam (Agent Spec Job 1: 1x follow-up 24 jam) | Tanpa follow-up saat go-live | Tahap 4 (follow-up = Tahap 6) | **Diputuskan** | Go-live **tanpa follow-up**. Pelanggan diam 24 jam → status `TIDAK_ADA_RESPON` atau eskalasi P3 internal, **tanpa** mengirim pesan | Pemilik proyek / 29 Nov 2026 |
 | D-32 | Branch Tahap 5 (label, pipeline, laporan) yang dibangun lebih awal | — | Sekarang | **Diputuskan** | **Dibekukan** sampai Kemitraan go-live: tidak di-merge, tidak diaudit, tidak dilanjutkan. Setelah go-live: sinkron `main`, nomor migrasi disesuaikan (maju saja), lalu diaudit sebagai Tahap 5 | Pemilik proyek / 29 Nov 2026 |
 | D-33 | Lokasi kunci jawaban set uji AI | — | Tahap 4 (harness D-21) | **Diputuskan** | Kunci jawaban disimpan **di luar repository**, dipegang pemilik; developer dan harness hanya memegang lembar buta. Kunci v0.4 dianggap terpapar; v0.5 memakai soal baru/varian. Lihat `tahap-4/KUNCI-UJI-DI-LUAR-REPO.md` | Pemilik proyek / 29 Nov 2026 |
+| D-34 | Pemeriksa kedua sebelum Kartu Program / Jadwal Aktif terbit (ADR-0015 ASUMSI a) | Tidak wajib | Tahap 4 | **Diputuskan** | **Tidak wajib untuk sekarang**: penerbit boleh orang yang sama dengan pengimpor. Ditinjau ulang sebelum go-live Admisi | Pemilik proyek / 29 Nov 2026 |
 
 ---
 
