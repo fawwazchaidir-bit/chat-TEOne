@@ -10,7 +10,7 @@ Bukti ringkas: `verify-all` **11/11 lulus**; Vitest **627 tes, 0 gagal, 0 dilewa
 **Catatan gate masuk (jujur):** prompt mensyaratkan "Gate 3 diterima"; `docs/gates/gate-3.md` **tidak ada** (Gate 2 baru "LANJUT TERBATAS" per keputusan pemilik 26 Nov 2026, `docs/gates/gate-2.md`). Dikerjakan atas **instruksi eksplisit pemilik di sesi pengerjaan ("LANJUT KERJAKAN GATE 5 DULU")** dengan pengamanan di atas. Hasil ini **tidak** boleh dibaca sebagai penerimaan Tahap 3 atau Tahap 5.
 
 ## 2. Repository, branch, commit
-`fawwazchaidir-bit/chat-TEOne` · branch `tahap-5-label-pipeline-laporan` (dari `main` `1d63982`, setelah PR #9 dan #10 ter-merge). Commit awal–akhir: `1d63982` (dasar, `main`) → `2e228ce` (seluruh kode + dokumen Tahap 5; satu commit). `verify-all` dijalankan pada dasar `1d63982` dengan perubahan Tahap 5 yang belum di-commit; commit `2e228ce` memuat isi yang sama ditambah koreksi dokumen (angka regresi, wording gate) setelah itu — **tidak ada perubahan kode** sesudah `verify-all`. Hasil CI pada commit ini: lihat bagian bawah laporan (diisi setelah CI selesai). **Tag yang diusulkan: tidak ada** (`tahap-5-diterima` hanya setelah keputusan gate tercatat di `docs/gates/gate-5.md`).
+`fawwazchaidir-bit/chat-TEOne` · branch `tahap-5-label-pipeline-laporan` (dari `main` `1d63982`, setelah PR #9 dan #10 ter-merge). Commit awal–akhir: `1d63982` (dasar, `main`) → `2e228ce` (seluruh kode + dokumen Tahap 5; satu commit). `verify-all` dijalankan pada dasar `1d63982` dengan perubahan Tahap 5 yang belum di-commit; commit `2e228ce` memuat isi yang sama ditambah koreksi dokumen (angka regresi, wording gate) setelah itu — **tidak ada perubahan kode** sesudah `verify-all`. Hasil CI: lihat bagian "Hasil CI" di bawah. **Tag yang diusulkan: tidak ada** (`tahap-5-diterima` hanya setelah keputusan gate tercatat di `docs/gates/gate-5.md`).
 
 ## 3. Status fitur (istilah §4)
 | Butir | Status |
@@ -34,7 +34,7 @@ Bukti ringkas: `verify-all` **11/11 lulus**; Vitest **627 tes, 0 gagal, 0 dilewa
 - Vitest: **627 tes lulus**, 0 gagal, 0 dilewati. Berkas baru: `tahap5-labels` (9), `tahap5-autolabel` (17), `tahap5-pipeline` (14), `tahap5-reports` (8), `tahap5-struktur` (8), `tahap5-migration` (2), `tahap5-units` (18) = **76 bertag `@tahap-5`**; jumlah tes `@tahap-1`–`@tahap-4` tidak berubah (lihat §6).
 - E2E **G6 (SIMULASI)**: definisi → label → aturan → simulasi → pesan pelanggan → label terpasang di chat yang benar (**0 pesan terkirim ke mock Meta**) → pipeline dari chat → ubah status/PIC → **konflik dua admin terdeteksi** → buka chat dari pipeline → laporan + ekspor → audit.
 - **Uji mutasi manual (20 mutan, semua tertangkap):** tanpa cek waktu aktivasi · memasang kembali label yang dihapus admin · abaikan AI Off · handler tanpa pemeriksaan history/echo · hasil tidak idempoten · aturan channel A berlaku di semua channel · tanpa periksa ulang agent · label ganda · konflik pipeline tidak diperiksa · visibilitas pipeline semua channel · chat terkait terbuka tanpa akses chat · laporan tanpa filter channel · ekspor tidak diaudit · CSV tanpa pelindung rumus · registri event kembali ke variabel modul · label chat tanpa izin `label.apply` · relasi chat lintas channel · kategori status berubah walau ada data · balasan gagal dihitung respons · percakapan history dihitung baru.
-**Nyata:** tidak ada. **Belum dapat diuji:** uji nyata dengan nomor uji (peserta kirim pesan cocok aturan → label pada chat benar → pipeline dari chat → ubah status/PIC → buka chat → audit) pada Meta asli; G4/G5 hash nomor operasional (menunggu secret CI); kualitas pencocokan kata kunci pada pesan pelanggan sungguhan.
+**Nyata:** tidak ada. **Belum dapat diuji:** uji nyata dengan nomor uji (peserta kirim pesan cocok aturan → label pada chat benar → pipeline dari chat → ubah status/PIC → buka chat → audit) pada Meta asli; aturan G4/G5 guard nomor operasional (hash nomor dan ID Meta) tidak aktif pada `verify-all` lokal karena secret hanya ada di CI — di CI aktif dan lulus (lihat bagian "Hasil CI"); kualitas pencocokan kata kunci pada pesan pelanggan sungguhan.
 
 ## 5. CCP Tahap 5 (GATE-CHECKLIST bagian C, Gate 5) — status: **terbukti simulasi, belum diaudit**
 | CCP | Batas | Bukti (simulasi) |
@@ -81,3 +81,15 @@ Tidak ada akses jaringan ke Meta/Halo AI selama pengerjaan; tidak ada konfiguras
 
 ## 12. Prasyarat tahap berikutnya
 (1) **Audit independen** Tahap 5 (sesi terpisah) — khususnya T5-F01 yang menyentuh modul Tahap 3. (2) Keputusan pemilik: penerimaan Gate 3/5, **D-11/D-17/D-23**, dan T5-O02. (3) Uji nyata dengan nomor uji di staging (Meta asli) sebelum fitur dinyalakan di mana pun selain development. (4) Kondisi label berbasis AI dan pemilihan agent menunggu Tahap 4 + D-09 + Gate 4. (5) Tahap 6 (follow-up) tidak dimulai oleh laporan ini.
+
+## Hasil CI (GitHub Actions) — bukti nyata untuk pemeriksaan otomatis, bukan uji Meta
+**Run #162** · push ke `tahap-5-label-pipeline-laporan` · commit `023baf4` (= `2e228ce` + catatan SHA di laporan; tanpa perubahan kode) · selesai **success** pada 29 Nov 2026 (±6 menit) · [tautan run](https://github.com/fawwazchaidir-bit/chat-TEOne/actions/runs/46206319091).
+
+| Job | Hasil | Catatan dari log |
+|---|---|---|
+| Lint · Typecheck · Guard · Secret scan | **Lulus** | Guard nomor operasional: 454 berkas dipindai, **3 hash nomor dan 6 hash ID Meta diperiksa** (aturan G4/G5 aktif di CI). Secret scan lokal lulus. Gitleaks 8.24.3 (biner ber-pin checksum): 125 commit dipindai, tanpa kebocoran. `npm audit` produksi: 0 kerentanan |
+| Build · Test regresi · E2E | **Lulus** | Build, Vitest regresi `@tahap-1`–`@tahap-5` (migrasi pada database kosong), Golden E2E, dan penjaga baseline (jumlah tes tidak boleh turun) — seluruh langkah berstatus lulus. Angka per tag mengikuti §6 (hitungan lokal; log CI tidak saya salin) |
+| Drill backup & restore nyata | **Lulus** | `scripts/backup-restore-drill.sh` |
+| Image Docker (build · migrasi · jalan · provenance) | **Lulus** | Migrasi dijalankan dari dalam image; health dan header diperiksa |
+
+Batasan: CI memakai mock Meta dan database uji; lulus di CI **tidak** berarti terbukti dengan Meta asli.
