@@ -20,6 +20,7 @@
     "db:migrate": "node --import tsx scripts/migrate.ts",
     "db:seed:roles": "node --import tsx scripts/seed-roles.ts",
     "db:seed:sample": "node --import tsx scripts/seed-sample.ts",
+    "db:import:j0-08": "node --import tsx scripts/import-j0-08.ts",
     "admin:bootstrap": "node --import tsx scripts/bootstrap-super-admin.ts",
     "admin:recover": "node --import tsx scripts/admin-recover.ts",
     "contacts:repair": "node --import tsx scripts/contacts-repair.ts",

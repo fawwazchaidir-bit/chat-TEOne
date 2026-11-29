@@ -39,7 +39,7 @@ describe("@tahap-2 migrasi 0002: maju-saja, diuji pada snapshot data Tahap 1 (GA
     try {
       mkdirSync(path.join(tmp, "meta"), { recursive: true });
       const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8"));
-      expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual(["0000_initial_schema", "0001_constraints_and_triggers", "0002_tahap2_whatsapp_connector", "0003_tahap2_gate2_mapping_version", "0004_tahap3_inbox_schema", "0005_tahap3_triggers_integrity", "0006_tahap2_s12_sinkronisasi_riwayat", "0007_tahap4_struktur_ai_agent", "0008_tahap4_penjaga_dan_fulltext", "0009_tahap4_program_batches"]); // ADR-0014: daftar bertambah mengikuti migrasi maju-saja
+      expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual(["0000_initial_schema", "0001_constraints_and_triggers", "0002_tahap2_whatsapp_connector", "0003_tahap2_gate2_mapping_version", "0004_tahap3_inbox_schema", "0005_tahap3_triggers_integrity", "0006_tahap2_s12_sinkronisasi_riwayat", "0007_tahap4_struktur_ai_agent", "0008_tahap4_penjaga_dan_fulltext", "0009_tahap4_program_batches", "0010_tahap4_kartu_jadwal"]); // ADR-0014/0015: daftar bertambah mengikuti migrasi maju-saja
       const t1 = { ...journal, entries: journal.entries.filter((e: { idx: number }) => e.idx <= 1) };
       writeFileSync(path.join(tmp, "meta/_journal.json"), JSON.stringify(t1));
       for (const e of t1.entries) cpSync(`drizzle/${e.tag}.sql`, path.join(tmp, `${e.tag}.sql`));

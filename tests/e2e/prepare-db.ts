@@ -11,6 +11,8 @@ export const E2E_INBOX1 = { email: "inbox1@e2e.contoh.test", name: "Admin Inbox 
 export const E2E_INBOX2 = { email: "inbox2@e2e.contoh.test", name: "Admin Inbox Dua", password: "Sandi-E2E-Inbox-Dua-1" };
 // S-12: Super Admin KHUSUS uji sinkronisasi (mendaftarkan 2FA-nya sendiri di spec); E2E_SA tetap milik G1 (urutan 2FA-nya tidak boleh terganggu).
 export const E2E_SYNC_SA = { email: "syncsa@e2e.contoh.test", name: "Super Admin Sinkron E2E", password: "Sandi-E2E-Sinkron-Super-1" };
+// Tahap 4 butir 3: pengelola Kartu Program & Jadwal Aktif (izin GLOBAL: kelola + terbitkan).
+export const E2E_KARTU = { email: "kartu@e2e.contoh.test", name: "Pengelola Kartu E2E", password: "Sandi-E2E-Kartu-Jadwal-1" };
 export const E2E_KILLER = { email: "killswitch@e2e.contoh.test", name: "Pengendali Kill Switch E2E", password: "Sandi-E2E-Kill-Switch-1" };
 
 /** Membuat database E2E dari nol, migrasi, seed contoh, Super Admin (lewat jalur bootstrap CLI), dan satu Admin Hotline. */
@@ -85,10 +87,15 @@ export async function prepareE2eDatabase() {
   await d.insert(roleGrants).values([{ roleId: kr!.id, permission: "killswitch.manage", scopeAll: true, channelIds: [] }, { roleId: kr!.id, permission: "channel.view", scopeAll: false, channelIds: [kem.id] }]);
   const [kuser] = await d.insert(users).values({ email: E2E_KILLER.email, name: E2E_KILLER.name, passwordHash: await hashPassword(E2E_KILLER.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: kuser!.id, roleId: kr!.id });
+  // Tahap 4 butir 3: flag `ai_agents` SENGAJA tidak dinyalakan di sini (G1/G2 memeriksa "fitur mati"); spec g4 menyalakannya sendiri dan mematikannya kembali.
+  const [pr] = await d.insert(roles).values({ name: "Pengelola Kartu & Jadwal E2E" }).returning({ id: roles.id });
+  await d.insert(roleGrants).values(["programcard.manage", "programcard.publish"].map((permission) => ({ roleId: pr!.id, permission, scopeAll: true, channelIds: [] })));
+  const [pu] = await d.insert(users).values({ email: E2E_KARTU.email, name: E2E_KARTU.name, passwordHash: await hashPassword(E2E_KARTU.password), mustChangePassword: false }).returning({ id: users.id });
+  await d.insert(userRoles).values({ userId: pu!.id, roleId: pr!.id });
   await closeDb();
 
   mkdirSync(path.dirname(FIXTURE_FILE), { recursive: true });
-  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
+  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, kartu: E2E_KARTU, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
 }
 
 if (process.argv[1]?.endsWith("prepare-db.ts")) {
