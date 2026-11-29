@@ -245,14 +245,16 @@ describe("@tahap-4 proyeksiUntukModel: yang boleh dilihat model", () => {
 });
 
 describe("@tahap-4 batas modul program-cards (AGENTS §5)", () => {
-  it("tidak mengimpor jalur kirim/outbox/otomatisasi/Meta/inbox/provider AI; hanya @/db dan berkas sejawat", () => {
+  it("tidak mengimpor jalur kirim/outbox/otomatisasi/Meta/inbox/percakapan/provider AI; hanya @/db, berkas sejawat, dan layanan umum (audit, flag, galat, env, konteks)", () => {
     const dir = path.resolve(__dirname, "../../src/modules/program-cards");
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
-    expect(files.length).toBeGreaterThanOrEqual(4);
+    expect(files.length).toBeGreaterThanOrEqual(8);
     for (const f of files) {
       const src = readFileSync(path.join(dir, f), "utf8");
       const imports = [...src.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1] as string);
-      for (const i of imports) expect(i.startsWith("./") || i.startsWith("@/db/") || i === "drizzle-orm", `${f} mengimpor ${i}`).toBe(true);
+      // ADR-0015: layanan (kartu/jadwal) memakai galat, env, audit, flag, dan konteks izin. Tetap DILARANG: kirim, outbox, otomatisasi, Meta, inbox, percakapan, provider AI.
+      const ALLOWED = ["@/lib/errors", "@/lib/env", "@/modules/audit", "@/modules/feature-flags", "@/modules/shared/context"];
+      for (const i of imports) expect(i.startsWith("./") || i.startsWith("@/db/") || i === "drizzle-orm" || ALLOWED.includes(i), `${f} mengimpor ${i}`).toBe(true);
       const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""); // komentar boleh menyebut jalur terlarang; kode tidak
       expect(code, f).not.toMatch(/openrouter|anthropic|graph\.facebook|sendMessage|enqueue|outbox/i);
     }

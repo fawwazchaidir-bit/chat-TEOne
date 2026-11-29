@@ -16,13 +16,15 @@ const migration = (prefix: string) => read(`drizzle/${readdirSync(path.join(root
 
 describe("@tahap-4 struktur: registri izin (prompt §17) — aditif dan jujur 'belum tersedia'", () => {
   const NEW_KEYS = ["agent.view", "agent.publish", "agent.place", "programcard.manage", "programcard.publish", "knowledge.publish", "ai.simulator", "ai.testset", "ai.audit"];
-  it("tiap izin baru terdaftar, berlabel, bercakupan channel, BELUM tersedia (fiturnya belum ada) dan dapat didelegasikan (bukan khusus Super Admin)", () => {
+  it("tiap izin baru terdaftar, berlabel, bercakupan channel, tersedia hanya bila fiturnya ada (ADR-0015: programcard.*) dan dapat didelegasikan (bukan khusus Super Admin)", () => {
     for (const k of NEW_KEYS) {
       const m = PERMISSION_META[k];
       expect(m, k).toBeTruthy();
       expect(m!.label.length, k).toBeGreaterThan(5);
       expect(m!.channelScoped, k).toBe(true);
-      expect(m!.available, `${k} tidak boleh 'tersedia' sebelum fiturnya ada`).toBe(false);
+      // ADR-0015: fitur Kartu Program & JADWAL AKTIF dibuat pada Tahap 4 butir 3 → dua izin ini kini tersedia; izin lain tetap "belum tersedia".
+      const featureExists = k === "programcard.manage" || k === "programcard.publish";
+      expect(m!.available, `${k}: 'tersedia' hanya bila fiturnya ada`).toBe(featureExists);
       expect((m as { superAdminOnlyGrant?: boolean }).superAdminOnlyGrant, k).toBeUndefined();
     }
     const keys = PERMISSIONS.map((p) => p.key as string);

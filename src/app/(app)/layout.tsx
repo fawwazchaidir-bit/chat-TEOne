@@ -18,12 +18,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireFull();
   const p = ctx.perms;
   const inboxOn = await isFeatureEnabled("inbox");
+  const cardsOn = await isFeatureEnabled("ai_agents"); // Tahap 4: Kartu Program & Jadwal Aktif (modul lain Tahap 4 tetap "belum tersedia")
+  const seeCards = cardsOn && (p.can("programcard.manage") || p.can("programcard.publish"));
   const admin: [string, string, boolean][] = [
     ["/pengguna", "Pengguna", p.can("user.manage")],
     ["/peran", "Peran & izin", p.can("role.manage") || p.can("user.manage")],
     ["/tim", "Tim", p.can("team.manage")],
     ["/channel", "Channel", p.canAny("channel.view")],
     ["/balasan-cepat", "Balasan cepat", inboxOn && p.canAny("quickreply.manage")],
+    ["/kartu-program", "Kartu Program", seeCards],
+    ["/jadwal-aktif", "Jadwal Aktif", seeCards],
     ["/audit", "Audit log", p.can("audit.view")],
     ["/integrasi", "Alat uji integrasi", p.canAny("integration.test")],
     ["/pengaturan", "Pengaturan organisasi", ctx.user.isSuperAdmin || p.can("user.manage") || p.can("role.manage")],
@@ -42,7 +46,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <div className="sec">Administrasi</div>
             {admin.filter(([, , show]) => show).map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
             <div className="sec">Modul tahap berikutnya</div>
-            {FUTURE.map((m) => (
+            {/* Saat flag ai_agents menyala, Kartu Program ada di menu Administrasi; yang tersisa "belum tersedia" hanya Knowledge. */}
+            {FUTURE.map((m) => (m.slug === "kartu-program" && cardsOn ? { slug: "knowledge", label: "Knowledge", stage: 4 } : m)).map((m) => (
               <Link key={m.slug} href={`/belum-tersedia/${m.slug}`} className="disabled-module">{m.label} <NotAvailable stage={m.stage} /></Link>
             ))}
           </nav>
