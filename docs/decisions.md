@@ -46,6 +46,8 @@ Cara mengisi: ubah *Status*, tulis keputusan akhir di kolom *Keputusan akhir*, l
 | D-32 | Branch Tahap 5 (label, pipeline, laporan) yang dibangun lebih awal | — | Sekarang | **Diputuskan** | **Dibekukan** sampai Kemitraan go-live: tidak di-merge, tidak diaudit, tidak dilanjutkan. Setelah go-live: sinkron `main`, nomor migrasi disesuaikan (maju saja), lalu diaudit sebagai Tahap 5 | Pemilik proyek / 29 Nov 2026 |
 | D-33 | Lokasi kunci jawaban set uji AI | — | Tahap 4 (harness D-21) | **Diputuskan** | Kunci jawaban disimpan **di luar repository**, dipegang pemilik; developer dan harness hanya memegang lembar buta. Kunci v0.4 dianggap terpapar; v0.5 memakai soal baru/varian. Lihat `tahap-4/KUNCI-UJI-DI-LUAR-REPO.md` | Pemilik proyek / 29 Nov 2026 |
 | D-34 | Pemeriksa kedua sebelum Kartu Program / Jadwal Aktif terbit (ADR-0015 ASUMSI a) | Tidak wajib | Tahap 4 | **Diputuskan** | **Tidak wajib untuk sekarang**: penerbit boleh orang yang sama dengan pengimpor. Ditinjau ulang sebelum go-live Admisi | Pemilik proyek / 29 Nov 2026 |
+| D-35 | Mengubah data penawaran pada baris Jadwal Aktif yang **terbit** (ADR-0015 ASUMSI b) | Kembali ke draft otomatis | Tahap 4 | **Diputuskan** | Baris terbit yang data penawarannya diubah **otomatis kembali ke draft** dan harus diterbitkan ulang (bukan ditolak). Dikonfirmasi pemilik di sesi auditor ("D-35 dan D-36 benar") | Pemilik proyek / 29 Nov 2026 |
+| D-36 | Jumlah alasan "perlu ditinjau" per percakapan (PR #14, M1-4-A) | Satu alasan | Tahap 4 | **Diputuskan** | **Satu alasan per percakapan**; alasan lama tidak ditimpa, setelah ditinjau tanda baru dapat muncul. Dikonfirmasi pemilik di sesi auditor ("D-35 dan D-36 benar") | Pemilik proyek / 29 Nov 2026 |
 
 ---
 
