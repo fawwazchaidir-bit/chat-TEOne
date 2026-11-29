@@ -841,6 +841,66 @@ export const programCardAgents = pgTable(
   (t) => [primaryKey({ columns: [t.programCardId, t.agentId] })],
 );
 
+// ───────────── JADWAL AKTIF per batch (D-25; temuan G4-A01, J8-05) ─────────────
+/**
+ * SATU-SATUNYA sumber tanggal pelatihan, tanggal uji, cut-off, harga, DP, dan tautan pendaftaran (D-25): tabel mengalahkan kartu.
+ * Kolom mengikuti `docs/tahap-4/data-j0-08/template-jadwal-aktif.csv` (kontrak dari pemilik). Satu baris = satu kombinasi
+ * KODE × Kode batch × Skema × Kota (CHEF: beberapa kota × skema per batch; TOT: satu KODE per jenjang).
+ *  • `kode` = KODE program PADA JADWAL (mis. TOTL3), BUKAN selalu kode kartu (satu kartu TOT melayani TOTL3–TOTL6). Pencocokan harus persis (HACCP ≠ PHACCP).
+ *  • Sel tulisan pemilik (tanggal diklat, durasi, investasi, DP, kuota, dll.) disimpan APA ADANYA sebagai teks: penjaga keluaran (C01/C02) mencocokkan teks persis;
+ *    kode tidak menebak/memformat ulang. Sel `[ISI]`, kosong, atau "-" disimpan sebagai NULL (tidak pernah sebagai nilai).
+ *  • Status efektif TIDAK disimpan: dihitung kode (`statusEfektif`) dari `manual_status` + `cutoff_at` + waktu sekarang (D-25/D-27). `manual_status` hanya menutup lebih awal.
+ *  • `publish_status`: hanya baris `terbit` yang boleh dipakai AI; unggahan masuk sebagai `draft`. `is_sample` = baris CONTOH (tidak pernah ditawarkan di production).
+ *  • `flyer_ref` hanya referensi teks; pengiriman media flyer BELUM dibuat. `internal_note` TIDAK PERNAH dikirim ke model.
+ */
+export const programBatches = pgTable(
+  "program_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kode: text("kode").notNull(),
+    batchCode: text("batch_code").notNull().default(""),
+    program: text("program").notNull().default(""),
+    skema: text("skema").notNull().default(""),
+    kota: text("kota").notNull().default(""),
+    manualStatus: text("manual_status").notNull(),
+    /** Cut-off pendaftaran sebagai instan mutlak (diinput WIB = UTC+7, tanpa DST). NULL = belum diisi ⇒ tidak pernah terbuka. */
+    cutoffAt: ts("cutoff_at"),
+    trainingDates: text("training_dates"),
+    durationText: text("duration_text"),
+    examDate: text("exam_date"),
+    examLocation: text("exam_location"),
+    method: text("method"),
+    priceText: text("price_text"),
+    dpText: text("dp_text"),
+    quotaText: text("quota_text"),
+    registrationUrl: text("registration_url"),
+    flyerRef: text("flyer_ref"),
+    internalNote: text("internal_note"),
+    publishStatus: text("publish_status").notNull().default("draft"),
+    publishedBy: uuid("published_by"),
+    publishedAt: ts("published_at"),
+    isSample: boolean("is_sample").notNull().default(false),
+    /** Versi baris (konkurensi optimistis); setiap UPDATE wajib menaikkan tepat 1 (pemicu `te_batch_guard`). */
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("program_batches_key_unique").on(sql`lower(${t.kode})`, sql`lower(${t.batchCode})`, sql`lower(${t.skema})`, sql`lower(${t.kota})`),
+    index("program_batches_kode_idx").on(sql`lower(${t.kode})`),
+    check("program_batches_kode_fmt", sql`${t.kode} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$'`),
+    check("program_batches_text_len", sql`length(${t.batchCode}) <= 80 AND length(${t.program}) <= 200 AND length(${t.skema}) <= 120 AND length(${t.kota}) <= 80`),
+    check("program_batches_manual_status", sql`${t.manualStatus} IN ('buka','tutup','penuh','belum_ada_jadwal')`),
+    check("program_batches_publish_status", sql`${t.publishStatus} IN ('draft','terbit','diarsipkan')`),
+    check("program_batches_published_meta", sql`(${t.publishStatus} = 'draft' AND ${t.publishedAt} IS NULL) OR (${t.publishStatus} <> 'draft' AND ${t.publishedAt} IS NOT NULL AND ${t.publishedBy} IS NOT NULL)`),
+    check("program_batches_version", sql`${t.version} >= 1`),
+    check("program_batches_url", sql`${t.registrationUrl} IS NULL OR (${t.registrationUrl} ~ '^https://[^[:space:]]+$' AND length(${t.registrationUrl}) <= 2000 AND ${t.registrationUrl} !~ '^https://[^/?#]*[@]' AND ${t.registrationUrl} !~ '^https://[^/?#]+/?$')`),
+    check("program_batches_cells_len", sql`coalesce(length(${t.trainingDates}),0) <= 300 AND coalesce(length(${t.durationText}),0) <= 300 AND coalesce(length(${t.examDate}),0) <= 300 AND coalesce(length(${t.examLocation}),0) <= 300 AND coalesce(length(${t.method}),0) <= 300 AND coalesce(length(${t.priceText}),0) <= 300 AND coalesce(length(${t.dpText}),0) <= 300 AND coalesce(length(${t.quotaText}),0) <= 100 AND coalesce(length(${t.flyerRef}),0) <= 300 AND coalesce(length(${t.internalNote}),0) <= 1000`),
+  ],
+);
+
 // ───────────── Knowledge (tidak terstruktur) ─────────────
 export const knowledgeSources = pgTable(
   "knowledge_sources",
