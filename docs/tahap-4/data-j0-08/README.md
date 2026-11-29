@@ -34,7 +34,7 @@ Sumber: pemilik proyek, lewat sesi audit. Isi berkas disalin **apa adanya**; sat
 | J8-09 | Sedang | Kartu KPK Langkah 2 memuat **2 pertanyaan** dalam satu balasan ("…bidang apa, Bapak/Ibu? Simpan pinjam, …, atau lainnya?"). Validator gaya aplikasi akan memblokirnya | Usulan teks: "Koperasinya bergerak di bidang apa, Bapak/Ibu, misalnya simpan pinjam atau konsumen?" |
 | J8-10 | Sedang | Kartu KPW §5: "Daftar lengkapnya ada di halaman program" **tanpa URL** halaman program. Model dapat menebak alamat atau mengirim halaman utama (dilarang Agent Spec) | Isi URL halaman program, atau ganti jawaban menjadi eskalasi |
 | J8-11 | Teknis (developer) | Teks eskalasi di Agent Spec/kartu masih memuat "maksimal 2 jam kerja". Karena pesan pengantar kini milik aplikasi (D-15, D-30), model **tidak boleh** menulis kalimat eskalasi sendiri | Penjaga keluaran tambahan **C17**: blokir janji waktu ("jam kerja", "maksimal … jam/menit") di balasan AI; kalimat baku eskalasi dikeluarkan dari teks yang dikirim ke model |
-| — | Lulus (11 berkas) | Gaya kalimat balasan bot: 0 pelanggaran (maks. 2 kalimat, 15 kata, 1 pertanyaan). Tidak ada nomor telepon. `[ISI]` hanya muncul sebagai aturan, bukan sebagai data | — |
+| — | Cek skrip (11 berkas) | Gaya kalimat balasan bot: 1 pelanggaran (J8-09), sisanya lolos (maks. 2 kalimat, 15 kata, 1 pertanyaan). Tidak ada nomor telepon. `[ISI]` hanya muncul sebagai aturan, bukan sebagai data | — |
 
 ## Pesan pengantar eskalasi per alasan (D-30, ASUMSI sampai diubah di aplikasi)
 Diturunkan dari kalimat pemilik di Agent Spec dan kartu, **hanya** dengan membuang janji waktu (D-15 opsi A). `{tim}` = tim tujuan. Dikirim aplikasi **setelah** eskalasi tercatat berhasil.
