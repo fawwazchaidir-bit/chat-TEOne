@@ -172,6 +172,14 @@ describe("@tahap-4 KODE dicocokkan persis (J8-06)", () => {
     expect(kodeSama("KPK", "KPW")).toBe(false);
     expect(kodeSama("TOTL3", "TOTL4")).toBe(false);
     expect(kodeSama("TOT", "TOTL3")).toBe(false);
+    // awalan/substring TIDAK cocok, di kedua arah (kode kartu TOT ≠ KODE jadwal TOTL3; HACCP bukan awalan PHACCP, dan sebaliknya)
+    expect(kodeSama("TOTL3", "TOT")).toBe(false);
+    expect(kodeSama("KPK1", "KPK")).toBe(false);
+    expect(kodeSama("KPK", "KPK1")).toBe(false);
+    expect(kodeSama("PHACCP", "P")).toBe(false);
+    expect(kodeSama("P", "PHACCP")).toBe(false);
+    expect(kodeSama("", "KPK")).toBe(false);
+    expect(kodeSama("KPK", "")).toBe(false);
     expect(kodeSama("totl3", "TOTL3")).toBe(true);
     expect(kodeSama(" KPK ", "kpk")).toBe(true);
   });
