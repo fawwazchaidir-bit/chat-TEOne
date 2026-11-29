@@ -52,9 +52,9 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
     expect(f).toMatchObject({ key: "ai_agents", stage: 4 });
     expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents"]); // simulator/knowledge/kartu memakai flag yang sama (ADR-0010)
   });
-  it("belum ada modul perilaku Tahap 4 di src (ai-agents/program-cards/knowledge): struktur lebih dulu, perilaku menyusul per gate", () => {
+  it("belum ada modul perilaku Tahap 4 di src untuk ai-agents/knowledge: struktur lebih dulu, perilaku menyusul per gate (ADR-0014: program-cards kini sah — JADWAL AKTIF)", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };
-    const hit = walk(path.join(root, "src")).filter((f) => /\/(ai-agents|program-cards|knowledge)\//.test(f));
+    const hit = walk(path.join(root, "src")).filter((f) => /\/(ai-agents|knowledge)\//.test(f));
     expect(hit).toEqual([]);
   });
 });

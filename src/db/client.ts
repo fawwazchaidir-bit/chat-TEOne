@@ -41,6 +41,8 @@ export const PG_ERR = {
   CHANNEL_LIMIT: "TE001", LAST_SUPER_ADMIN: "TE002", LIMIT_BELOW_ACTIVE: "TE003",
   // Tahap 4 (migrasi 0008): versi terbit tidak berubah · agent masih dipakai · penempatan tidak sah · aktivasi tanpa versi terbit · sumber agent pada versi non-draft
   VERSION_IMMUTABLE: "TE010", AGENT_IN_USE: "TE011", PLACEMENT_INVALID: "TE012", ACTIVE_NEEDS_PUBLISHED: "TE013", SOURCES_LOCKED: "TE014",
+  // Tahap 4 (migrasi 0009, JADWAL AKTIF): versi baris naik tepat 1 · KODE program tidak berubah · hanya baris draft yang dapat dihapus. (TE015–TE018 dicadangkan untuk Tahap 5.)
+  BATCH_VERSION_BUMP: "TE020", BATCH_KODE_IMMUTABLE: "TE021", BATCH_ONLY_DRAFT_DELETE: "TE022",
 } as const;
 
 export function pgErrorCode(e: unknown): string | undefined {
