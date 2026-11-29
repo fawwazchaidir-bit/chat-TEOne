@@ -34,15 +34,15 @@ Development saja; staging/production tidak diubah. Tidak memerlukan feature flag
 ## 9. Temuan
 | ID | Prioritas | Temuan | Status |
 |---|---|---|---|
-| M1-4-A | Rendah | Tanda lama (mis. `urutan_tidak_pasti`) tidak ditimpa oleh `pesan_terlambat`; setelah ditinjau, pesan terlambat berikutnya menandai lagi. Artinya satu percakapan menampilkan **satu** alasan sekaligus | Dicatat; perlu konfirmasi pemilik bila ingin semua alasan ditampilkan |
+| M1-4-A | Rendah | Tanda lama (mis. `urutan_tidak_pasti`) tidak ditimpa oleh `pesan_terlambat`; setelah ditinjau, pesan terlambat berikutnya menandai lagi. Artinya satu percakapan menampilkan **satu** alasan sekaligus | **Tertutup** — diputuskan pemilik 29 Nov 2026 ("oke setuju"; D-36) |
 | M1-4-B | Rendah | Tanda hanya dibuat saat AI Aktif; bila AI Off, pesan terlambat tidak ditandai karena manusia yang menangani | Dicatat (ASUMSI mengikuti perilaku `urutan_tidak_pasti` Tahap 3) |
 | M1-4-C | Sedang | Awal pengerjaan, tes history saya lulus kosong (helper memakai `phone_number_id` yang tidak terpetakan sehingga tidak ada pesan masuk). Ditemukan lewat tinjauan mutan, diperbaiki dengan asersi bahwa pesan history benar-benar tersimpan | Diperbaiki |
 
 ## 10. Asumsi
-D-26 (Diputuskan 28 Nov 2026). ASUMSI: M1-4-A dan M1-4-B di atas (mengikuti pola tanda Tahap 3).
+D-26 (Diputuskan 28 Nov 2026) dan **D-36** (Diputuskan 29 Nov 2026: satu alasan "perlu ditinjau" per percakapan, alasan lama tidak ditimpa). ASUMSI tersisa: M1-4-B (tanda hanya dibuat saat AI Aktif, mengikuti pola Tahap 3).
 
 ## 11. Bukti nomor operasional dan Halo AI tidak diubah
 Tidak ada akses Meta/Halo AI; data uji sintetis (`1555…`); guard dan secret scan lulus (hasil di PR).
 
 ## 12. Prasyarat berikutnya
-Audit independen; konfirmasi pemilik atas M1-4-A/B.
+Audit independen; konfirmasi pemilik atas M1-4-B.
