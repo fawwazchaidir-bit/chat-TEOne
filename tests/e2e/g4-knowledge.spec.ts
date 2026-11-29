@@ -67,11 +67,11 @@ test.describe("@tahap-4 G4-knowledge (SIMULASI) teks, berkas, penolakan berkas r
     await expect(page.locator("tr", { hasText: "CONTOH E2E Berkas TXT" })).toContainText("Diarsipkan");
 
     // database: status akhir, isi hanya pada yang berhasil, audit tanpa isi dokumen
-    const rows = await owner(async (c) => (await c.query("select s.title, s.status, v.status vs, v.content_text is not null has_text, v.error_category from knowledge_sources s join knowledge_source_versions v on v.source_id = s.id order by s.title")).rows);
+    const rows = await owner(async (c) => (await c.query("select s.title, s.status, v.status vs, v.content_text is not null has_text, v.error_category from knowledge_sources s join knowledge_source_versions v on v.source_id = s.id order by s.title collate \"C\"")).rows);
     expect(rows).toEqual([
       { title: "CONTOH E2E Berkas TXT", status: "diarsipkan", vs: "draft", has_text: true, error_category: null },
-      { title: "CONTOH E2E Panduan", status: "aktif", vs: "terbit", has_text: true, error_category: null },
       { title: "CONTOH E2E PDF Rusak", status: "gagal", vs: "draft", has_text: false, error_category: "format_tidak_valid" },
+      { title: "CONTOH E2E Panduan", status: "aktif", vs: "terbit", has_text: true, error_category: null },
     ]);
     const audit = await owner(async (c) => JSON.stringify((await c.query("select metadata from audit_log where action like 'knowledge.%'")).rows));
     expect(audit).not.toContain("Pendaftaran gelombang");
