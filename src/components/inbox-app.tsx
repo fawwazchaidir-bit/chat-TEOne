@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge } from "./ui";
 import { Notice, describeError, useApi, useCsrf } from "./client";
+import { ChatLabelsPanel, ChatPipelinePanel, LabelChips, type LabelChipData } from "./chat-label-pipeline";
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
 export type Item = {
@@ -16,6 +17,8 @@ export type Item = {
   unread: number; aiStatus: "aktif" | "off"; aiOffReason: string | null; aiLabel: string; aiVersion: number;
   teamId: string | null; teamName: string | null; assigneeId: string | null; assigneeName: string | null; assignVersion: number;
   escalated: boolean; strayLead: boolean; reviewFlag: string | null; windowOpen: boolean; changeAt: string;
+  /** Tahap 5: label aktif yang boleh dilihat pengguna. */
+  labels?: LabelChipData[];
 };
 type Nav = {
   totals: { all: number; mine: number; unassigned: number; unread: number; escalated: number; strayLead: number; review: number };
@@ -37,7 +40,8 @@ type Detail = {
   aiEvents: { from: string; to: string; reason: string | null; version: number; actor: string | null; at: string | null }[];
   activity: { action: string; actor: string | null; result: string; at: string | null }[];
   routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] };
-  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean };
+  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean };
+  labelsEnabled?: boolean;
 };
 type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
@@ -87,6 +91,9 @@ export function InboxApp() {
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<"ok" | "putus">("ok");
   const [loading, setLoading] = useState(true);
+
+  // Tahap 5: tautan "buka chat" dari pipeline memakai /inbox?c=<id>. Hanya dibaca SEKALI saat dimuat; server tetap memeriksa akses (tanpa akses ⇒ 404 yang ditampilkan sebagai galat).
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get("c"); if (c && /^[0-9a-f-]{36}$/i.test(c)) setSelected(c); }, []);
 
   const filtersRef = useRef(filters); filtersRef.current = filters;
   const selectedRef = useRef(selected); selectedRef.current = selected;
@@ -255,6 +262,7 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
               <div className="top"><strong>{i.contactName ?? "Tanpa nama"}</strong><span className="small muted">{timeLabel(i.lastMessageAt)}</span></div>
               <div className="small muted">{i.identity ?? "—"} · {i.channelName}</div>
               <div className="prev">{i.preview ? <>{i.preview.direction === "keluar" ? "Anda: " : ""}{i.preview.text ?? `[${i.preview.type}]`}</> : <span className="muted">Belum ada pesan</span>}</div>
+              <LabelChips labels={i.labels} />
               <div className="meta">
                 {i.unread > 0 && <Badge kind="warn">{i.unread} baru</Badge>}
                 <Badge kind={i.aiStatus === "aktif" ? "sample" : "na"}>{i.aiStatus === "aktif" ? "AI Aktif" : "AI Off"}</Badge>
@@ -473,6 +481,9 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
       <p className="small" style={{ margin: ".2rem 0" }}><strong>{detail.contact.displayName ?? "Tanpa nama"}</strong> <span className="muted mono">{detail.contact.publicRef}</span></p>
       {detail.contact.identities.map((i) => <div key={`${i.type}:${i.value}`} className="small mono">{i.type}: {i.value}</div>)}
       {detail.leadSources.length > 0 && <div className="small" style={{ marginTop: ".3rem" }}><strong>Sumber lead</strong>{detail.leadSources.map((l, k) => <div key={k}>{l.sourceType ?? "—"}{l.headline ? ` · ${l.headline}` : ""}{l.sourceUrl ? <> · <a href={l.sourceUrl} target="_blank" rel="noopener noreferrer">tautan</a></> : null}</div>)}</div>}
+
+      {detail.labelsEnabled && <ChatLabelsPanel conversationId={c.id} canView={!!detail.can.labelView} canApply={!!detail.can.label} onChanged={onChanged} />}
+      {detail.labelsEnabled && <ChatPipelinePanel conversationId={c.id} canCreate={!!detail.can.pipeline} />}
 
       {detail.otherChannels.length > 0 && (
         <>

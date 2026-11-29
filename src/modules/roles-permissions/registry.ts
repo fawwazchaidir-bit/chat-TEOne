@@ -15,11 +15,11 @@ export const PERMISSIONS = [
   { key: "quickreply.manage", label: "Kelola balasan cepat", channelScoped: true, available: true },
   { key: "agent.manage", label: "Kelola agent", channelScoped: true, available: false },
   { key: "knowledge.manage", label: "Kelola Kartu Program & knowledge", channelScoped: true, available: false },
-  { key: "label.manage", label: "Kelola label & aturan", channelScoped: true, available: false },
-  { key: "pipeline.manage", label: "Kelola pipeline", channelScoped: true, available: false },
+  { key: "label.manage", label: "Kelola definisi label (nama, warna, arsip)", channelScoped: true, available: true },
+  { key: "pipeline.manage", label: "Kelola definisi pipeline, status, alasan gagal & kategori keluhan", channelScoped: true, available: true },
   { key: "template_followup.manage", label: "Kelola template & follow-up", channelScoped: true, available: false },
-  { key: "report.view", label: "Lihat laporan", channelScoped: true, available: false },
-  { key: "data.export", label: "Ekspor data", channelScoped: true, available: false },
+  { key: "report.view", label: "Lihat laporan", channelScoped: true, available: true },
+  { key: "data.export", label: "Ekspor data (CSV)", channelScoped: true, available: true },
   { key: "audit.view", label: "Lihat audit", channelScoped: false, available: true },
   // Tahap 2 (ADR-0004): alat uji integrasi WhatsApp — izin khusus, bercakupan channel.
   { key: "integration.test", label: "Alat uji integrasi WhatsApp", channelScoped: true, available: true },
@@ -43,6 +43,20 @@ export const PERMISSIONS = [
   { key: "ai.simulator", label: "Gunakan simulator AI", channelScoped: true, available: false },
   { key: "ai.testset", label: "Jalankan set uji AI", channelScoped: true, available: false },
   { key: "ai.audit", label: "Lihat audit AI", channelScoped: true, available: false },
+  // Tahap 5 (ADR-0012; prompt §21) — label, aturan label otomatis, pipeline. Registri hanya BERTAMBAH; kunci yang sudah ada TIDAK diganti namanya.
+  // Pemetaan prompt → izin: lihat label=`label.view` · kelola label=`label.manage` (sudah ada; definisi GLOBAL → perlu cakupan semua channel) · tambah/hapus label di chat=`label.apply` ·
+  // lihat aturan=`labelrule.view` · kelola dan aktifkan aturan=`labelrule.manage` · simulasi aturan=`labelrule.simulate` · lihat pipeline=`pipeline.view` · buat data=`pipeline.create` ·
+  // ubah data=`pipeline.update` · arsipkan data=`pipeline.archive` · kelola definisi pipeline dan status=`pipeline.manage` (sudah ada; GLOBAL) · lihat laporan=`report.view` (prompt: "laporan.lihat") ·
+  // ekspor data=`data.export` (prompt: "data.ekspor"). Izin bercakupan channel diperiksa terhadap channel percakapan/aturan/data; definisi global dan data tanpa channel memerlukan cakupan SEMUA channel.
+  { key: "label.view", label: "Lihat label", channelScoped: true, available: true },
+  { key: "label.apply", label: "Tambah/hapus label di chat", channelScoped: true, available: true },
+  { key: "labelrule.view", label: "Lihat aturan label otomatis", channelScoped: true, available: true },
+  { key: "labelrule.manage", label: "Kelola & aktifkan aturan label otomatis", channelScoped: true, available: true },
+  { key: "labelrule.simulate", label: "Simulasi aturan label", channelScoped: true, available: true },
+  { key: "pipeline.view", label: "Lihat pipeline", channelScoped: true, available: true },
+  { key: "pipeline.create", label: "Buat data pipeline", channelScoped: true, available: true },
+  { key: "pipeline.update", label: "Ubah data pipeline", channelScoped: true, available: true },
+  { key: "pipeline.archive", label: "Arsipkan data pipeline", channelScoped: true, available: true },
   // Hanya Super Admin yang dapat memberikan izin ini (UI kill switch khusus Super Admin — Tahap 1 §12).
   { key: "killswitch.manage", label: "Kelola kill switch", channelScoped: false, available: true, superAdminOnlyGrant: true },
 ] as const satisfies readonly PermissionMeta[];
@@ -67,13 +81,16 @@ export const DEFAULT_ROLES: { name: string; description: string; function?: stri
     grants: [
       { permission: "channel.view", scope: "all" }, { permission: "chat.view", scope: "all" }, { permission: "report.view", scope: "all" },
       { permission: "audit.view", scope: "all" }, { permission: "user.manage", scope: "all" }, { permission: "team.manage", scope: "all" },
+      // Tahap 5: hanya MELIHAT (tanpa ubah) — label, aturan, pipeline.
+      { permission: "label.view", scope: "all" }, { permission: "labelrule.view", scope: "all" }, { permission: "pipeline.view", scope: "all" },
     ],
   },
   ...(["Admisi", "Hotline", "Kemitraan"] as const).map((fn) => ({
     name: `Admin ${fn}`,
     description: `Menangani channel ${fn} saja.`,
     function: fn,
-    grants: (["channel.view", "chat.view", "chat.reply", "chat.note", "ai.toggle", "chat.transfer", "chat.assign", "quickreply.manage", "killswitch.channel", "label.manage", "pipeline.manage"] as PermissionKey[]).map(
+    grants: (["channel.view", "chat.view", "chat.reply", "chat.note", "ai.toggle", "chat.transfer", "chat.assign", "quickreply.manage", "killswitch.channel", "label.manage", "pipeline.manage",
+      "label.view", "label.apply", "labelrule.view", "labelrule.manage", "labelrule.simulate", "pipeline.view", "pipeline.create", "pipeline.update", "pipeline.archive", "report.view"] as PermissionKey[]).map(
       (permission) => ({ permission, scope: "function" as const }),
     ),
   })),

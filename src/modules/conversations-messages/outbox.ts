@@ -21,6 +21,7 @@ export async function enqueueCustomerMessage(tx: Executor, e: CustomerMessageEve
  */
 async function ensureSubscribers(): Promise<void> {
   await import("@/modules/automation");
+  await import("@/modules/labels"); // Tahap 5 (ADR-0013): pemrosesan label otomatis — hanya menulis label; tidak ada jalur kirim/AI/follow-up
 }
 
 /** Mengirim event outbox yang tertunda. Aman dijalankan bersamaan (SKIP LOCKED) dan setelah restart (lease). */

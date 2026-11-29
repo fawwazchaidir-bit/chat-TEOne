@@ -16,6 +16,7 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   const m = MODUL[slug];
   if (!m) notFound();
   if (slug === "inbox" && (await isFeatureEnabled("inbox"))) redirect("/inbox"); // jangan mengaku "belum dibuat" bila modulnya sudah menyala
+  if (["label-pipeline", "laporan"].includes(slug) && (await isFeatureEnabled("labels_pipelines"))) redirect(slug === "laporan" ? "/laporan" : "/label"); // Tahap 5 menyala
   return (
     <>
       <PageHeader title={m.nama} sub={<NotAvailable stage={m.stage} />} />

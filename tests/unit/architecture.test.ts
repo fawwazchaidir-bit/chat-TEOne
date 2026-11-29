@@ -57,9 +57,10 @@ describe("@tahap-1 arsitektur & kontrol statis", () => {
     }
   });
 
-  it("modul tahap berikutnya belum ada (jangan membangun fitur sebelum waktunya) — ADR-0004: whatsapp-adapter, contacts, conversations-messages kini sah (Tahap 2); ADR-0007/0008: inbox dan automation kini sah (Tahap 3)", () => {
-    // Larangan untuk Tahap 4–9 TETAP penuh. Satu-satunya perubahan sejak Tahap 2: `inbox` (dan `automation`) tidak lagi dilarang.
-    expect(srcFiles.some((f) => /ai-agents|pipelines|follow-up|program-cards|knowledge|labels|templates/.test(rel(f)))).toBe(false);
+  it("modul tahap berikutnya belum ada (jangan membangun fitur sebelum waktunya) — ADR-0004: whatsapp-adapter, contacts, conversations-messages kini sah (Tahap 2); ADR-0007/0008: inbox dan automation kini sah (Tahap 3); ADR-0012: labels, pipelines, reports kini sah (Tahap 5)", () => {
+    // Larangan untuk Tahap 4 dan 6–9 TETAP penuh. Perubahan sejak Tahap 2: `inbox` dan `automation` (Tahap 3) serta `labels` dan `pipelines` (Tahap 5, ADR-0012) tidak lagi dilarang.
+    // Hanya DUA kata itu yang dilepas; modul AI agent/Kartu Program/knowledge (Tahap 4), follow-up dan template (Tahap 6) tetap tidak boleh ada.
+    expect(srcFiles.some((f) => /ai-agents|follow-up|program-cards|knowledge|templates/.test(rel(f)))).toBe(false);
   });
 
   it("semua route /api/v1 memakai pembungkus apiFull/apiSession/apiPublic (tidak ada handler tanpa pemeriksaan sesi)", () => {

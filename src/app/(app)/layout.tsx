@@ -18,6 +18,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireFull();
   const p = ctx.perms;
   const inboxOn = await isFeatureEnabled("inbox");
+  const lpOn = await isFeatureEnabled("labels_pipelines");
+  // Tahap 5 (flag mati ⇒ tetap "Belum tersedia"; flag menyala ⇒ tautan nyata hanya untuk yang berizin)
+  const t5: [string, string, boolean][] = lpOn
+    ? [
+        ["/pipeline", "Pipeline", p.canAny("pipeline.view")],
+        ["/label", "Label & aturan", ["label.view", "label.manage", "label.apply", "labelrule.view", "labelrule.manage", "labelrule.simulate"].some((k) => p.canAny(k))],
+        ["/laporan", "Laporan", p.canAny("report.view")],
+      ]
+    : [];
   const admin: [string, string, boolean][] = [
     ["/pengguna", "Pengguna", p.can("user.manage")],
     ["/peran", "Peran & izin", p.can("role.manage") || p.can("user.manage")],
@@ -39,10 +48,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             {inboxOn && p.canAny("chat.view")
               ? <Link href="/inbox">Inbox</Link>
               : !inboxOn && <Link href="/belum-tersedia/inbox" className="disabled-module">Inbox <NotAvailable stage={3} /></Link>}
+            {t5.filter(([, , show]) => show).map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
             <div className="sec">Administrasi</div>
             {admin.filter(([, , show]) => show).map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
             <div className="sec">Modul tahap berikutnya</div>
-            {FUTURE.map((m) => (
+            {FUTURE.filter((m) => !(lpOn && (m.slug === "label-pipeline" || m.slug === "laporan"))).map((m) => (
               <Link key={m.slug} href={`/belum-tersedia/${m.slug}`} className="disabled-module">{m.label} <NotAvailable stage={m.stage} /></Link>
             ))}
           </nav>

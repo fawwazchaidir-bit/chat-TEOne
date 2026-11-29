@@ -64,6 +64,20 @@
       "when": 1795734078026,
       "tag": "0008_tahap4_penjaga_dan_fulltext",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795909715380,
+      "tag": "0009_tahap5_label_pipeline_laporan",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795909715975,
+      "tag": "0010_tahap5_penjaga_integritas",
+      "breakpoints": true
     }
   ]
 }

@@ -41,6 +41,8 @@ export const PG_ERR = {
   CHANNEL_LIMIT: "TE001", LAST_SUPER_ADMIN: "TE002", LIMIT_BELOW_ACTIVE: "TE003",
   // Tahap 4 (migrasi 0008): versi terbit tidak berubah · agent masih dipakai · penempatan tidak sah · aktivasi tanpa versi terbit · sumber agent pada versi non-draft
   VERSION_IMMUTABLE: "TE010", AGENT_IN_USE: "TE011", PLACEMENT_INVALID: "TE012", ACTIVE_NEEDS_PUBLISHED: "TE013", SOURCES_LOCKED: "TE014",
+  // Tahap 5 (migrasi 0010): label tertukar antarchannel · rujukan pipeline tidak sah · alasan gagal wajib/tidak sah · versi harus naik 1 (tidak menimpa diam-diam)
+  LABEL_CHANNEL_MISMATCH: "TE015", PIPELINE_REF_INVALID: "TE016", FAIL_REASON_REQUIRED: "TE017", VERSION_BUMP_REQUIRED: "TE018",
 } as const;
 
 export function pgErrorCode(e: unknown): string | undefined {

@@ -232,9 +232,10 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
       expect(t, rel(f)).not.toMatch(/console\.error\([^;]*\.message\b/);
     }
   });
-  it("tidak membawa konektor tidak resmi, dan belum membangun AI nyata/label/pipeline/follow-up (inbox sah sejak Tahap 3 — ADR-0007)", () => {
+  it("tidak membawa konektor tidak resmi, dan belum membangun AI nyata/follow-up/template (inbox sah sejak Tahap 3 — ADR-0007; label dan pipeline sah sejak Tahap 5 — ADR-0012)", () => {
     const pkg = JSON.parse(read(path.join(root, "package.json")));
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
-    expect(src.some((f) => /ai-agents|pipelines|follow-up|program-cards|\/labels\/|\/templates\//.test(rel(f)))).toBe(false);
+    // Hanya `pipelines` dan `/labels/` yang dilepas (Tahap 5, ADR-0012). AI agent, Kartu Program, knowledge, follow-up, dan template TETAP dilarang.
+    expect(src.some((f) => /ai-agents|follow-up|program-cards|\/templates\//.test(rel(f)))).toBe(false);
   });
 });

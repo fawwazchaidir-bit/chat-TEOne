@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -925,4 +925,299 @@ export const aiAgentVersionSources = pgTable(
     uniqueIndex("ai_agent_version_sources_knowledge_unique").on(t.versionId, t.knowledgeSourceId).where(sql`${t.knowledgeSourceId} IS NOT NULL`),
     check("ai_agent_version_sources_one", sql`(${t.programCardId} IS NOT NULL AND ${t.knowledgeSourceId} IS NULL) OR (${t.programCardId} IS NULL AND ${t.knowledgeSourceId} IS NOT NULL)`),
   ],
+);
+
+// ═════════════════════════ TAHAP 5 — Label, aturan label otomatis, pipeline (ADR-0012, ADR-0013) ═════════════════════════
+// Migrasi 0009 (tabel) + 0010 (penjaga integritas di database). Seluruh fitur di balik flag `labels_pipelines` (default mati).
+// Label adalah data INTERNAL TE One: tidak tersinkron ke WhatsApp Business App maupun Halo AI.
+
+/** Definisi label (global). Tidak pernah dihapus — diarsipkan — agar riwayat tetap terjaga. Nama unik tanpa membedakan huruf besar/kecil dan tanpa spasi ganda/tepi. */
+export const labels = pgTable(
+  "labels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#64748b"),
+    description: text("description"),
+    status: text("status").notNull().default("aktif"),
+    isSample: boolean("is_sample").notNull().default(false),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("labels_name_unique").on(sql`lower(${t.name})`),
+    check("labels_name_len", sql`length(${t.name}) BETWEEN 1 AND 60 AND ${t.name} = btrim(${t.name}) AND ${t.name} !~ '[[:space:]]{2,}' AND ${t.name} !~ '[[:cntrl:]]'`),
+    check("labels_color", sql`${t.color} ~ '^#[0-9a-fA-F]{6}$'`),
+    check("labels_description_len", sql`${t.description} IS NULL OR length(${t.description}) <= 200`),
+    check("labels_status", sql`${t.status} IN ('aktif','arsip')`),
+  ],
+);
+
+/** Label pada PERCAKAPAN (per channel; tidak menyebar ke percakapan kontak yang sama di channel lain). Satu baris per pasangan → label tidak pernah ganda. Riwayat lengkap ada di `conversation_label_events`. */
+export const conversationLabels = pgTable(
+  "conversation_labels",
+  {
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    labelId: uuid("label_id").notNull().references(() => labels.id),
+    /** Disalin dari percakapan dan DITEGAKKAN trigger (TE015): label tidak mungkin tercatat pada channel yang salah. */
+    channelId: uuid("channel_id").notNull().references(() => channels.id),
+    state: text("state").notNull().default("aktif"),
+    /** Asal penerapan TERAKHIR. */
+    origin: text("origin").notNull(),
+    appliedBy: uuid("applied_by"),
+    appliedAt: ts("applied_at").notNull().defaultNow(),
+    ruleId: uuid("rule_id").references(() => labelRules.id),
+    ruleVersion: integer("rule_version"),
+    triggerMessageId: uuid("trigger_message_id").references(() => messages.id),
+    removedBy: uuid("removed_by"),
+    removedAt: ts("removed_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.labelId] }),
+    index("conversation_labels_label_idx").on(t.labelId, t.state),
+    index("conversation_labels_channel_idx").on(t.channelId, t.state),
+    check("conversation_labels_state", sql`${t.state} IN ('aktif','dihapus')`),
+    check("conversation_labels_origin", sql`${t.origin} IN ('manual','otomatis')`),
+    check("conversation_labels_removed_meta", sql`(${t.state} = 'aktif' AND ${t.removedAt} IS NULL) OR (${t.state} = 'dihapus' AND ${t.removedAt} IS NOT NULL)`),
+    check("conversation_labels_auto_has_rule", sql`${t.origin} = 'manual' OR ${t.ruleId} IS NOT NULL`),
+  ],
+);
+
+/** Riwayat label per percakapan (APPEND-ONLY, ditegakkan trigger): label, percakapan, channel, aksi, pengguna, waktu, asal. */
+export const conversationLabelEvents = pgTable(
+  "conversation_label_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    labelId: uuid("label_id").notNull().references(() => labels.id),
+    channelId: uuid("channel_id").notNull().references(() => channels.id),
+    action: text("action").notNull(),
+    origin: text("origin").notNull(),
+    actorId: uuid("actor_id"),
+    actorLabel: text("actor_label"),
+    ruleId: uuid("rule_id").references(() => labelRules.id),
+    ruleVersion: integer("rule_version"),
+    triggerMessageId: uuid("trigger_message_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("conversation_label_events_conv_idx").on(t.conversationId, t.createdAt),
+    index("conversation_label_events_label_idx").on(t.labelId),
+    check("conversation_label_events_action", sql`${t.action} IN ('tambah','hapus')`),
+    check("conversation_label_events_origin", sql`${t.origin} IN ('manual','otomatis')`),
+  ],
+);
+
+/** Aturan label otomatis berbasis KATA/FRASA (literal; tidak memahami maksud/penyangkalan). Setiap perubahan = versi baru (riwayat di `label_rule_versions`). Kondisi berbasis AI: belum dibuat. */
+export const labelRules = pgTable(
+  "label_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    labelId: uuid("label_id").notNull().references(() => labels.id),
+    /** NULL = semua channel (pengelolaannya memerlukan cakupan semua channel). */
+    channelId: uuid("channel_id").references(() => channels.id),
+    /** Opsional: hanya berlaku bila agent yang MENEMPATI channel saat ini sama (diperiksa ulang sebelum label diterapkan). */
+    agentId: uuid("agent_id").references(() => aiAgents.id),
+    phrases: text("phrases").array().notNull(),
+    matchMode: text("match_mode").notNull().default("any"),
+    /** D-17 (ASUMSI, default mati): aturan berjalan walau AI Off pada chat itu. */
+    runWhenAiOff: boolean("run_when_ai_off").notNull().default(false),
+    status: text("status").notNull().default("nonaktif"),
+    /** Waktu aktivasi TERAKHIR: hanya pesan pelanggan yang diterima SETELAH ini yang dievaluasi (tanpa backfill). */
+    activatedAt: ts("activated_at"),
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("label_rules_name_unique").on(sql`lower(${t.name})`),
+    index("label_rules_label_idx").on(t.labelId),
+    index("label_rules_active_idx").on(t.status, t.channelId),
+    check("label_rules_name_len", sql`length(${t.name}) BETWEEN 1 AND 80 AND ${t.name} = btrim(${t.name}) AND ${t.name} !~ '[[:space:]]{2,}' AND ${t.name} !~ '[[:cntrl:]]'`),
+    check("label_rules_phrases", sql`cardinality(${t.phrases}) BETWEEN 1 AND 20`),
+    check("label_rules_mode", sql`${t.matchMode} IN ('any','all')`),
+    check("label_rules_status", sql`${t.status} IN ('aktif','nonaktif')`),
+    check("label_rules_active_meta", sql`${t.status} = 'nonaktif' OR ${t.activatedAt} IS NOT NULL`),
+    check("label_rules_version", sql`${t.version} >= 1`),
+  ],
+);
+
+/** Riwayat versi aturan (APPEND-ONLY): snapshot lengkap + aksi + pelaku. Penerapan otomatis mencatat versi aturan yang dipakai. */
+export const labelRuleVersions = pgTable(
+  "label_rule_versions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    ruleId: uuid("rule_id").notNull().references(() => labelRules.id),
+    version: integer("version").notNull(),
+    action: text("action").notNull(),
+    snapshot: jsonb("snapshot").notNull(),
+    actorId: uuid("actor_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("label_rule_versions_unique").on(t.ruleId, t.version), check("label_rule_versions_action", sql`${t.action} IN ('dibuat','diubah','diaktifkan','dinonaktifkan')`)],
+);
+
+/**
+ * Hasil pemrosesan label otomatis PER PESAN pelanggan (idempoten: UNIQUE(message_id) → webhook/event ganda tidak memproses ulang).
+ * Pemrosesan label TIDAK PERNAH mengirim pesan, mengubah status AI, atau membuat job/follow-up (ADR-0013).
+ */
+export const labelAutoRuns = pgTable(
+  "label_auto_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: uuid("message_id").notNull().references(() => messages.id),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    channelId: uuid("channel_id").notNull().references(() => channels.id),
+    status: text("status").notNull().default("menunggu"),
+    reason: text("reason"),
+    /** Per aturan yang dipertimbangkan: { ruleId, version, labelId, result, reason }. Tanpa isi pesan. */
+    outcome: jsonb("outcome").notNull().default(sql`'[]'::jsonb`),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    processedAt: ts("processed_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("label_auto_runs_message_unique").on(t.messageId),
+    index("label_auto_runs_status_idx").on(t.status, t.createdAt),
+    index("label_auto_runs_conversation_idx").on(t.conversationId),
+    check("label_auto_runs_status", sql`${t.status} IN ('menunggu','diterapkan','tidak_cocok','perlu_ditinjau','dilewati_ai_off','gagal')`),
+  ],
+);
+
+// ───────────── Pipeline ─────────────
+/** Beberapa pipeline (D-11, ASUMSI). `kind = 'komplain'` mengaktifkan kolom Kategori keluhan (D-23, ASUMSI). Diarsipkan, tidak dihapus. */
+export const pipelines = pgTable(
+  "pipelines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("umum"),
+    status: text("status").notNull().default("aktif"),
+    position: integer("position").notNull().default(0),
+    /** Berasal dari tiga pipeline default D-11 (ASUMSI) — dapat diubah/diarsipkan. */
+    isDefault: boolean("is_default").notNull().default(false),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pipelines_name_unique").on(sql`lower(${t.name})`),
+    check("pipelines_name_len", sql`length(${t.name}) BETWEEN 1 AND 80 AND ${t.name} = btrim(${t.name}) AND ${t.name} !~ '[[:space:]]{2,}' AND ${t.name} !~ '[[:cntrl:]]'`),
+    check("pipelines_kind", sql`${t.kind} IN ('umum','komplain')`),
+    check("pipelines_status", sql`${t.status} IN ('aktif','arsip')`),
+  ],
+);
+
+/** Status pipeline dengan KATEGORI Terbuka / Menang / Gagal. Tidak dihapus — diarsipkan. */
+export const pipelineStatuses = pgTable(
+  "pipeline_statuses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pipelineId: uuid("pipeline_id").notNull().references(() => pipelines.id),
+    name: text("name").notNull(),
+    category: text("category").notNull(),
+    position: integer("position").notNull().default(0),
+    status: text("status").notNull().default("aktif"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pipeline_statuses_name_unique").on(t.pipelineId, sql`lower(${t.name})`),
+    index("pipeline_statuses_pipeline_idx").on(t.pipelineId, t.position),
+    check("pipeline_statuses_name_len", sql`length(${t.name}) BETWEEN 1 AND 60 AND ${t.name} = btrim(${t.name}) AND ${t.name} !~ '[[:space:]]{2,}' AND ${t.name} !~ '[[:cntrl:]]'`),
+    check("pipeline_statuses_category", sql`${t.category} IN ('terbuka','menang','gagal')`),
+    check("pipeline_statuses_status", sql`${t.status} IN ('aktif','arsip')`),
+  ],
+);
+
+/** Daftar pilihan yang dapat diatur per pipeline: alasan gagal (wajib saat status Gagal) dan kategori keluhan (khusus pipeline komplain; D-23 ASUMSI). */
+export const pipelineOptions = pgTable(
+  "pipeline_options",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pipelineId: uuid("pipeline_id").notNull().references(() => pipelines.id),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    status: text("status").notNull().default("aktif"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pipeline_options_name_unique").on(t.pipelineId, t.kind, sql`lower(${t.name})`),
+    check("pipeline_options_kind", sql`${t.kind} IN ('alasan_gagal','kategori_keluhan')`),
+    check("pipeline_options_name_len", sql`length(${t.name}) BETWEEN 1 AND 80 AND ${t.name} = btrim(${t.name}) AND ${t.name} !~ '[[:space:]]{2,}' AND ${t.name} !~ '[[:cntrl:]]'`),
+    check("pipeline_options_status", sql`${t.status} IN ('aktif','arsip')`),
+  ],
+);
+
+/**
+ * Data pipeline. Relasi ke chat = ID percakapan (bukan salinan nama pelanggan). `version` = deteksi pembaruan bersamaan (optimistic concurrency).
+ * `closed_at`/`status_changed_at` dihitung TRIGGER dari kategori status (konsisten di database). Tenggat: `due_date` (+ `due_time` opsional, waktu dinding Asia/Jakarta) — tanggal tanpa waktu tidak berubah makna.
+ */
+export const pipelineItems = pgTable(
+  "pipeline_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pipelineId: uuid("pipeline_id").notNull().references(() => pipelines.id),
+    statusId: uuid("status_id").notNull().references(() => pipelineStatuses.id),
+    title: text("title").notNull(),
+    description: text("description"),
+    priority: text("priority").notNull().default("tidak_ada"),
+    dueDate: date("due_date", { mode: "string" }),
+    dueTime: time("due_time"),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    conversationId: uuid("conversation_id").references(() => conversations.id),
+    /** Disalin dari percakapan (TE016 menegakkan kesamaannya); NULL untuk data tanpa chat. Dasar izin per channel. */
+    channelId: uuid("channel_id").references(() => channels.id),
+    valueIdr: bigint("value_idr", { mode: "number" }),
+    failReasonId: uuid("fail_reason_id").references(() => pipelineOptions.id),
+    complaintCategoryId: uuid("complaint_category_id").references(() => pipelineOptions.id),
+    version: integer("version").notNull().default(1),
+    statusChangedAt: ts("status_changed_at").notNull().defaultNow(),
+    closedAt: ts("closed_at"),
+    archivedAt: ts("archived_at"),
+    archivedBy: uuid("archived_by"),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("pipeline_items_list_idx").on(t.pipelineId, t.statusId),
+    index("pipeline_items_channel_idx").on(t.channelId),
+    index("pipeline_items_conversation_idx").on(t.conversationId),
+    index("pipeline_items_assignee_idx").on(t.assigneeId),
+    index("pipeline_items_due_idx").on(t.dueDate),
+    index("pipeline_items_created_idx").on(t.createdAt),
+    check("pipeline_items_title_len", sql`length(btrim(${t.title})) BETWEEN 1 AND 200`),
+    check("pipeline_items_description_len", sql`${t.description} IS NULL OR length(${t.description}) <= 4000`),
+    check("pipeline_items_priority", sql`${t.priority} IN ('tidak_ada','rendah','sedang','tinggi')`),
+    check("pipeline_items_due_time_needs_date", sql`${t.dueTime} IS NULL OR ${t.dueDate} IS NOT NULL`),
+    check("pipeline_items_value", sql`${t.valueIdr} IS NULL OR ${t.valueIdr} >= 0`),
+    check("pipeline_items_version", sql`${t.version} >= 1`),
+    check("pipeline_items_chat_has_channel", sql`${t.conversationId} IS NULL OR ${t.channelId} IS NOT NULL`),
+  ],
+);
+
+/** Riwayat perubahan data pipeline (APPEND-ONLY): status, prioritas, PIC (termasuk PIC lama), tenggat, nilai, relasi chat, arsip. */
+export const pipelineItemEvents = pgTable(
+  "pipeline_item_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    itemId: uuid("item_id").notNull().references(() => pipelineItems.id),
+    action: text("action").notNull(),
+    changes: jsonb("changes").notNull().default(sql`'{}'::jsonb`),
+    itemVersion: integer("item_version").notNull(),
+    actorId: uuid("actor_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("pipeline_item_events_item_idx").on(t.itemId, t.id), check("pipeline_item_events_action", sql`${t.action} IN ('dibuat','diubah','arsip','buka_arsip','relasi_chat')`)],
 );
