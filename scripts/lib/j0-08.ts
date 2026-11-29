@@ -23,8 +23,8 @@ export type J008Report = {
   dir: string; apply: boolean; applied: boolean;
   cards: { file: string; ok: boolean; code?: string; action?: CardImportAction; errors?: string[]; warnings?: string[]; conflicts?: string[] }[];
   jadwal: { file: string; ok: boolean; error?: string; diterima?: number; ditolak?: number; counts?: Record<ImportAction, number> } | null;
-  agent: { status: "tidak_ada_berkas" | "baru" | "draft_diperbarui" | "versi_baru" | "tidak_berubah" | "galat"; name?: string; detail?: string };
-  knowledge: { status: "tidak_ada_berkas" | "baru" | "draft_diperbarui" | "versi_baru" | "tidak_berubah"; title?: string };
+  agent: { status: "tidak_ada_berkas" | "akan_diproses" | "baru" | "draft_diperbarui" | "versi_baru" | "tidak_berubah" | "galat"; name?: string; detail?: string };
+  knowledge: { status: "tidak_ada_berkas" | "akan_diproses" | "baru" | "draft_diperbarui" | "versi_baru" | "tidak_berubah"; title?: string };
   ok: boolean;
 };
 
@@ -85,6 +85,9 @@ export async function importJ008(opts: { dir: string; apply: boolean; actorLabel
   const agentName = specText ? AGENT_NAME.exec(specText)?.[1]?.trim() : undefined;
   if (specText && !agentName) { report.agent = { status: "galat", detail: "Tag <agent_name> tidak ditemukan pada agent-spec.md; nama agent tidak ditebak." }; report.ok = false; }
 
+  // dry-run/galat: berkasnya ADA — jangan melapor "tidak ada berkas" (statusnya baru diketahui saat diterapkan)
+  if (specText && agentName) report.agent = { status: "akan_diproses", name: agentName };
+  if (infoText !== null) report.knowledge = { status: "akan_diproses", title: "Informasi Bisnis" };
   if (!opts.apply || !report.ok) return report;
 
   // 4) terapkan SEMUA dalam satu transaksi

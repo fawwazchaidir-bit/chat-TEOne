@@ -37,7 +37,8 @@ const counts = async () => (await q(`select (select count(*)::int from program_c
 describe("@tahap-4 alat impor J0-08", () => {
   it("DRY-RUN (bawaan) melaporkan rencana dan peringatan tanpa menulis apa pun", async () => {
     const r = await importJ008({ dir: mkdir(full()), apply: false });
-    expect(r).toMatchObject({ ok: true, apply: false, applied: false, agent: { status: "tidak_ada_berkas" } });
+    expect(r).toMatchObject({ ok: true, apply: false, applied: false, agent: { status: "akan_diproses", name: "Chelsea" }, knowledge: { status: "akan_diproses", title: "Informasi Bisnis" } }); // berkas ADA → bukan "tidak ada berkas"
+    expect((await importJ008({ dir: mkdir({ "kartu-a.md": card("CONTOH-A") }), apply: false })).agent).toEqual({ status: "tidak_ada_berkas" });
     expect(r.cards.map((c) => [c.file, c.ok, c.action])).toEqual([["kartu-a.md", true, "kartu_baru"], ["kartu-tot.md", true, "kartu_baru"]]);
     expect(await counts()).toEqual({ c: 0, b: 0, a: 0, k: 0 });
   });

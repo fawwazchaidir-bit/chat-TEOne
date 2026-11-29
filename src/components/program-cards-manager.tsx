@@ -114,7 +114,7 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
                 <td><strong className="mono">{c.code}</strong> {c.isSample && <Badge kind="sample">CONTOH</Badge>}</td>
                 <td>{c.name ?? <span className="muted">—</span>}</td>
                 <td>{c.programType ? TIPE[c.programType] : "—"}{c.priceRule ? ` · ${ATURAN[c.priceRule]}` : ""}</td>
-                <td>{c.sourceVersion ?? "—"} {c.placeholderCount > 0 && <Badge kind="warn">{c.placeholderCount} sel [ISI]</Badge>}</td>
+                <td>{c.sourceVersion ?? "—"} {c.placeholderCount > 0 && <Badge kind="warn">{c.placeholderCount}× [ISI]</Badge>}</td>
                 <td>{c.reviewDueOn ?? "—"} {c.reviewOverdue && <Badge kind="warn">Lewat</Badge>}</td>
                 <td className="mono">{c.codes.join(", ") || "—"}</td>
                 <td>{c.batches.terbit}/{c.batches.total}</td>

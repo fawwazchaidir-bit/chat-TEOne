@@ -140,7 +140,7 @@ export function parseCardMd(raw: string, opts: { now?: Date } = {}): CardParseRe
   if (errors.length > 0) return fail();
 
   const placeholderCount = (text.match(/\[\s*ISI\s*\]/gi) ?? []).length;
-  if (placeholderCount > 0) warnings.push(`${placeholderCount} sel [ISI] belum diisi; selama kosong, AI tidak boleh menebak dan harus eskalasi.`);
+  if (placeholderCount > 0) warnings.push(`${placeholderCount} kemunculan [ISI]: dapat berupa aturan ("jika [ISI] → eskalasi") atau sel yang belum diisi — periksa; selama ada yang kosong, AI tidak boleh menebak dan harus eskalasi.`);
   const body = lines.filter((l) => !/^Versi\s/i.test(l)).join("\n");
   const priceHits = (body.match(/\bRp\s?\d/g) ?? []).length;
   const dateHits = (body.match(new RegExp(`\\b\\d{1,2}\\s+(${MONTH_WORDS})\\w*\\s+\\d{4}\\b`, "gi")) ?? []).length;

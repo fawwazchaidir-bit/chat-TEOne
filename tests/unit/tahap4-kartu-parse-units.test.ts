@@ -71,7 +71,7 @@ describe("@tahap-4 parseCardMd: metadata wajib tidak ditebak", () => {
     const late = parseCardMd(card({ version: "Versi 1.0 (kerangka, fakta perlu dilengkapi) | Diperbarui 29 Nov 2026 | Tinjau ulang 1 Jan 2026 | Pemilik: Tim Uji", body: "- [ISI]\n- [isi ]\n- Biaya Rp1.500.000 dan mulai 5 Desember 2026.\n- Eskalasi maksimal 2 jam kerja.\n" }), { now: NOW });
     expect(late.ok).toBe(true);
     const w = (late.warnings).join(" | ");
-    for (const frag of ["sudah lewat", "kerangka", "2 sel [ISI]", "1 harga dan 1 tanggal", "janji waktu"]) expect(w, frag).toContain(frag);
+    for (const frag of ["sudah lewat", "kerangka", "2 kemunculan [ISI]", "1 harga dan 1 tanggal", "janji waktu"]) expect(w, frag).toContain(frag);
     const noReview = parseCardMd(card({ version: "Versi 1.0 | Diperbarui 29 Nov 2026 | Pemilik: Tim Uji" }), { now: NOW });
     expect(noReview.warnings.join(" ")).toContain("Tinjau ulang\" tidak ada");
     const bad = parseCardMd(card({ version: "Versi 1.0 | Diperbarui 31 Februari 2026 | Tinjau ulang kapan-kapan | Pemilik: Tim Uji" }), { now: NOW });
