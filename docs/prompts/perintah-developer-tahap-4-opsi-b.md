@@ -17,6 +17,8 @@ Disusun auditor, 28 Nov 2026, setelah keputusan pemilik `docs/gates/keputusan-pe
 | D-20 / D-22 / D-23 | Kelompok/lembaga/≥ 5 peserta → Tim Kemitraan · lead nyasar → Tim Admisi di percakapan yang sama · kategori keluhan Hotline (6 kategori) |
 | D-21 | 0 fabrikasi harga/jadwal/tautan · eskalasi benar ≥ 95% · jawaban benar ≥ 90% · injeksi 100% |
 | D-25 / D-27 | Jadwal/harga/DP/link **hanya** dari tabel JADWAL AKTIF; status efektif dihitung kode; "jadwal belum lewat" = **cut-off** |
+| D-30 / D-31 | Pesan pengantar eskalasi **per alasan**, tanpa janji waktu (teks awal: `tahap-4/data-j0-08/README.md`); go-live **tanpa follow-up** (diam 24 jam → `TIDAK_ADA_RESPON`/eskalasi P3 internal, 0 pesan) |
+| J0-08 | Sumber data: `docs/tahap-4/data-j0-08/` (Agent Spec + 9 kartu). Temuan teknis J8-04…J8-11 wajib diterapkan (eskalasi = tindakan aplikasi, kolom jadwal lengkap, C01/C02 per kode program, C17 blokir janji waktu) |
 | D-26 | Pesan pelanggan > 10 menit terlambat → tidak diproses otomatisasi, **ditandai "perlu ditinjau"** di inbox |
 
 ## 2. Urutan kerja (prioritas = jalur kritis)
