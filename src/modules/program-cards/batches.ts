@@ -59,11 +59,14 @@ export async function listOfferableBatches(kode: string, now: Date, opts: { allo
   return rows.filter((r) => bolehDitawarkan(r, now, opts));
 }
 
-/** Bentuk baris yang boleh dilihat model. TIDAK memuat catatan internal, referensi flyer, ID, atau metadata publikasi (C16: teks internal tidak boleh bocor). */
+/**
+ * Bentuk baris yang boleh dilihat model. TIDAK memuat catatan internal, referensi flyer, ID, metadata publikasi (C16: teks internal tidak boleh bocor), maupun KUOTA
+ * (audit A-2: tidak ada template brief yang memakainya dan Agent Spec melarang menyebut "kuota terbatas"; minimisasi data, AGENTS §8).
+ */
 export type BatchUntukModel = {
   kode: string; kodeBatch: string; program: string; skema: string; kota: string; cutoffWib: string | null;
   tanggalDiklat: string | null; durasi: string | null; tanggalUji: string | null; lokasiUji: string | null; metode: string | null;
-  investasi: string | null; dp: string | null; kuota: string | null; linkPendaftaran: string | null;
+  investasi: string | null; dp: string | null; linkPendaftaran: string | null;
 };
 
 export function proyeksiUntukModel(r: BatchRow): BatchUntukModel {
@@ -71,6 +74,6 @@ export function proyeksiUntukModel(r: BatchRow): BatchUntukModel {
     kode: r.kode, kodeBatch: r.batchCode, program: r.program, skema: r.skema, kota: r.kota,
     cutoffWib: r.cutoffAt ? formatCutoffWib(r.cutoffAt) : null,
     tanggalDiklat: r.trainingDates, durasi: r.durationText, tanggalUji: r.examDate, lokasiUji: r.examLocation, metode: r.method,
-    investasi: r.priceText, dp: r.dpText, kuota: r.quotaText, linkPendaftaran: r.registrationUrl,
+    investasi: r.priceText, dp: r.dpText, linkPendaftaran: r.registrationUrl,
   };
 }

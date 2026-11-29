@@ -9,7 +9,7 @@
 4. Klik **Terapkan impor** → baris masuk sebagai **Draft**. Draft **tidak pernah ditawarkan**.
 5. Pemegang izin **Terbitkan**: centang baris → **Terbitkan terpilih**. Hanya baris **Terbit** yang kelak boleh dipakai AI.
 
-**Status efektif dihitung sistem**, bukan diisi: *Terbuka* hanya bila Status = Buka **dan** cut-off belum lewat (WIB). **Tepat pada menit cut-off, batch sudah tutup** (cut-off 23:59 berarti tutup pukul 23:59:00; isi `23:59:59` bila ingin sampai akhir menit — ASUMSI, ADR-0014).
+**Status efektif dihitung sistem**, bukan diisi: *Terbuka* hanya bila Status = Buka **dan** cut-off belum lewat (WIB). **Tepat pada menit cut-off, batch sudah tutup** (cut-off 23:59 berarti tutup pukul 23:59:00; isi `23:59:59` bila ingin sampai akhir menit — diputuskan pemilik 29 Nov 2026, D-27).
 
 **Mengubah baris yang sudah terbit:** mengubah tanggal, harga, DP, link, cut-off, dll. (juga lewat impor ulang) **mengembalikannya ke Draft** sampai diterbitkan ulang. **Tutup/Penuh** tetap terbit dan langsung berlaku. Baris yang ditutup tidak dapat dibuka kembali tanpa terbit ulang. Terbit/arsip adalah riwayat; hanya draft yang dapat dihapus.
 

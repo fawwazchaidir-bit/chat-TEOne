@@ -34,12 +34,14 @@ Baris impor = draft; terbit oleh `programcard.publish`. Mengubah data penawaran 
 - `readJson` mendapat parameter opsional `maxChars` (bawaan 100 000 tidak berubah); hanya rute impor yang menaikkannya.
 - **Pelonggaran tes (sempit):** `tahap4-struktur-units` — dua izin `programcard.*` kini diharapkan `available: true` (izin lain tetap "belum tersedia"); `tahap4-batches-units` — impor yang diizinkan pada modul `program-cards` bertambah (audit, flag, galat, env, konteks); larangan kirim/outbox/otomatisasi/Meta/inbox/percakapan/provider AI **tetap penuh**.
 
-## Asumsi (belum diputuskan pemilik)
-1. Penerbit boleh orang yang sama dengan pengimpor (tidak ada syarat dua orang).
-2. Mengubah data penawaran pada baris terbit → kembali ke draft otomatis (bukan ditolak).
-3. KODE/kode batch berawalan CONTOH = sampel.
-4. Konfigurasi agent sementara berupa teks sumber (`agent-spec-teks-v0`).
-5. Satu percakapan/kartu: lihat ADR-0014 untuk penafsiran cut-off.
+## Keputusan pemilik (29 Nov 2026, jawaban: "oke setuju") dan asumsi tersisa
+Diputuskan (dicatat pada `docs/decisions.md` sebagai **D-34…D-36**; cut-off strik = D-27):
+1. **D-34** — penerbit boleh orang yang sama dengan pengimpor (tidak ada syarat dua orang).
+2. **D-35** — mengubah data penawaran pada baris **terbit** otomatis mengembalikannya ke **draft** (bukan menolak perubahan).
+3. **D-36** — satu percakapan menampilkan **satu** alasan "perlu ditinjau" (alasan lama tidak ditimpa; butir 4).
+4. **D-27 (diperbarui)** — cut-off "23.59 WIB" = tutup pada 23:59:00 (ADR-0014).
+
+Masih **ASUMSI** (belum diputuskan): (a) KODE/kode batch berawalan CONTOH = baris sampel; (b) konfigurasi agent sementara berupa teks sumber (`agent-spec-teks-v0`).
 
 ## Konsekuensi / belum dibuat
 **Belum dibuat:** UI agent dan knowledge; pemakaian kartu/jadwal oleh AI; penghapusan KODE kartu; pengiriman media flyer; peringatan jadwal tinjau ulang lewat notifikasi; pengelolaan akses agent per kartu pada UI. **Belum dapat diuji:** perilaku dengan data nyata pemilik (J0-08 belum lengkap) dan di staging.
