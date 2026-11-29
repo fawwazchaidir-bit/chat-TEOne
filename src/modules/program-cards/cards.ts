@@ -3,9 +3,9 @@
  * Layanan ini: impor kartu `.md`, buat/ubah draft, terbitkan, arsipkan. Semua perubahan teraudit (tanpa isi kartu pada audit: hanya kode, nomor versi, hitungan).
  * Izin GLOBAL: `programcard.manage` (impor/ubah draft) dan `programcard.publish` (terbitkan/arsipkan) memerlukan cakupan semua channel. Fitur di balik flag `ai_agents`.
  */
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Executor } from "@/db/client";
-import { programBatches, programCardCodes, programCards, programCardVersions } from "@/db/schema";
+import { aiAgents, programBatches, programCardAgents, programCardCodes, programCards, programCardVersions } from "@/db/schema";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { writeAudit } from "@/modules/audit";
 import { requireFeature } from "@/modules/feature-flags";
@@ -149,7 +149,37 @@ export async function getCard(ctx: Ctx, id: string, now: Date = new Date()) {
     history: versions.map((v) => ({ id: v.id, versionNo: v.versionNo, status: v.status, sourceVersion: v.sourceVersion, publishedAt: v.publishedAt, changeNote: v.changeNote })),
     reviewOverdue: REVIEW(shown?.reviewDueOn ?? null, now),
     publishProblems: draft ? publishProblems(draft, codes.length) : [],
+    allowedAgentIds: (await db.select({ a: programCardAgents.agentId }).from(programCardAgents).where(eq(programCardAgents.programCardId, id))).map((r) => r.a),
   };
+}
+
+/**
+ * Sisi KARTU dari akses dua arah (ADR-0010 §4, ADR-0017): agent mana yang diizinkan memakai kartu ini. Mengganti seluruh daftar. Mengubah apa yang boleh dibaca AI
+ * ⇒ izin terbit. Berlaku hanya bila versi agent juga MEMILIH kartu ini. (Kartu yang diarsipkan tidak diubah.)
+ */
+export async function setCardAgents(ctx: Ctx, cardId: string, agentIds: string[]) {
+  await gate(ctx, "publish");
+  const actor = actorOf(ctx);
+  const want = [...new Set(agentIds)];
+  return getDb().transaction(async (tx) => {
+    const [card] = await tx.select().from(programCards).where(eq(programCards.id, cardId)).for("update");
+    if (!card) throw notFound("Kartu tidak ditemukan.");
+    if (card.status === "diarsipkan") throw conflict("KARTU_DIARSIPKAN", "Kartu sudah diarsipkan.");
+    if (want.length > 0) {
+      const found = await tx.select({ id: aiAgents.id }).from(aiAgents).where(inArray(aiAgents.id, want));
+      if (found.length !== want.length) throw badRequest("Ada agent yang tidak ditemukan.", undefined, "VALIDATION_ERROR");
+    }
+    const before = (await tx.select({ a: programCardAgents.agentId }).from(programCardAgents).where(eq(programCardAgents.programCardId, cardId))).map((r) => r.a);
+    const added = want.filter((a) => !before.includes(a));
+    const removed = before.filter((a) => !want.includes(a));
+    if (removed.length > 0) await tx.delete(programCardAgents).where(and(eq(programCardAgents.programCardId, cardId), inArray(programCardAgents.agentId, removed)));
+    if (added.length > 0) await tx.insert(programCardAgents).values(added.map((agentId) => ({ programCardId: cardId, agentId, createdBy: actor.by })));
+    if (added.length + removed.length > 0) {
+      await tx.update(programCards).set({ updatedBy: actor.by, updatedAt: new Date() }).where(eq(programCards.id, cardId));
+      await writeAudit(tx, { ...actor.audit, action: "programcard.access_changed", objectType: "program_card", objectId: cardId, metadata: { code: card.code, added, removed, total: want.length } });
+    }
+    return { id: cardId, agentIds: want, added: added.length, removed: removed.length };
+  });
 }
 
 // ───────────── buat / ubah draft ─────────────
