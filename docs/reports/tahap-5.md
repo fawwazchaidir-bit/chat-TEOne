@@ -10,7 +10,7 @@ Bukti ringkas: `verify-all` **11/11 lulus**; Vitest **627 tes, 0 gagal, 0 dilewa
 **Catatan gate masuk (jujur):** prompt mensyaratkan "Gate 3 diterima"; `docs/gates/gate-3.md` **tidak ada** (Gate 2 baru "LANJUT TERBATAS" per keputusan pemilik 26 Nov 2026, `docs/gates/gate-2.md`). Dikerjakan atas **instruksi eksplisit pemilik di sesi pengerjaan ("LANJUT KERJAKAN GATE 5 DULU")** dengan pengamanan di atas. Hasil ini **tidak** boleh dibaca sebagai penerimaan Tahap 3 atau Tahap 5.
 
 ## 2. Repository, branch, commit
-`fawwazchaidir-bit/chat-TEOne` · branch `tahap-5-label-pipeline-laporan` (dari `main` `1d63982`, setelah PR #9 dan #10 ter-merge). Commit dan SHA: lihat deskripsi PR. `verify-all` dijalankan pada dasar `1d63982` dengan perubahan Tahap 5 (kemudian di-commit tanpa perubahan kode). **Tag yang diusulkan: tidak ada** (`tahap-5-diterima` hanya setelah keputusan gate tercatat di `docs/gates/gate-5.md`).
+`fawwazchaidir-bit/chat-TEOne` · branch `tahap-5-label-pipeline-laporan` (dari `main` `1d63982`, setelah PR #9 dan #10 ter-merge). Commit awal–akhir: `1d63982` (dasar, `main`) → `2e228ce` (seluruh kode + dokumen Tahap 5; satu commit). `verify-all` dijalankan pada dasar `1d63982` dengan perubahan Tahap 5 yang belum di-commit; commit `2e228ce` memuat isi yang sama ditambah koreksi dokumen (angka regresi, wording gate) setelah itu — **tidak ada perubahan kode** sesudah `verify-all`. Hasil CI pada commit ini: lihat bagian bawah laporan (diisi setelah CI selesai). **Tag yang diusulkan: tidak ada** (`tahap-5-diterima` hanya setelah keputusan gate tercatat di `docs/gates/gate-5.md`).
 
 ## 3. Status fitur (istilah §4)
 | Butir | Status |
