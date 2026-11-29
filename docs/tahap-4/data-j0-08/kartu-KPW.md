@@ -1,7 +1,7 @@
 # [KARTU PROGRAM] KPW — Diklat & Sertifikasi BNSP Ketua Pengawas Koperasi
 
 Kode program: KPW | Tipe: TERJADWAL | Aturan harga: LANGSUNG
-Versi 1.0 (kerangka, fakta skema perlu dilengkapi) | Diperbarui 29 Nov 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
+Versi 1.1 (kerangka, fakta skema perlu dilengkapi) | Diperbarui 29 Nov 2026 (§5 diganti eskalasi, disetujui pemilik) | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
 
 Kartu ini TIDAK memuat jadwal, harga, DP, kuota, link, atau flyer. Semua diambil dari Kartu Jadwal Aktif, hanya baris KODE=KPW berstatus Buka.
 KPW (Ketua PENGAWAS) berbeda dengan KPK (Ketua PENGURUS). Jangan menukar data keduanya.
@@ -59,7 +59,7 @@ Kirim bersama flyer dari kolom Flyer jika ada. Baris yang nilainya kosong, "-", 
 ========================================
 5. MATERI & UNIT KOMPETENSI KPW
 ========================================
-[ISI daftar unit kompetensi skema]. Sampai diisi: "Daftar lengkapnya ada di halaman program, Bapak/Ibu."
+[ISI daftar unit kompetensi skema]. Sampai diisi: jika ditanya materi atau unit kompetensi, eskalasi.
 
 ========================================
 6. JAWABAN CEPAT KPW

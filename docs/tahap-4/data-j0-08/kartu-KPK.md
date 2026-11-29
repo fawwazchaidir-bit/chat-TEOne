@@ -1,7 +1,7 @@
 # [KARTU PROGRAM] KPK — Diklat & Sertifikasi BNSP Ketua Pengurus Koperasi
 
 Kode program: KPK | Tipe: TERJADWAL | Aturan harga: LANGSUNG
-Versi 2.0 | Diperbarui 29 Nov 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
+Versi 2.1 | Diperbarui 29 Nov 2026 (Langkah 2 disetujui pemilik: satu pertanyaan per balasan) | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
 
 Kartu ini TIDAK memuat jadwal, harga, DP, kuota, link, atau flyer. Semua diambil dari Kartu Jadwal Aktif, hanya baris KODE=KPK berstatus Buka.
 KPK (Ketua PENGURUS) berbeda dengan KPW (Ketua PENGAWAS). Jangan menukar data keduanya.
@@ -31,7 +31,7 @@ Persona, gaya balasan, kontak, eskalasi, dan format ringkasan mengikuti Agent Sp
 Nama sudah ditanya di sapaan Agent Spec. Data yang sudah disebut pelanggan tidak ditanyakan lagi.
 
 Langkah 1: "Saat ini Bapak/Ibu menjabat Ketua Pengurus, anggota pengurus, pengelola, atau sedang bersiap menjadi pengurus?"
-Langkah 2: "Koperasinya bergerak di bidang apa, Bapak/Ibu? Simpan pinjam, konsumen, produsen, Desa Merah Putih, atau lainnya?"
+Langkah 2: "Koperasinya bergerak di bidang apa, Bapak/Ibu, misalnya simpan pinjam atau konsumen?"
   Jika ingin mendaftarkan beberapa pengurus: pindah ke Job 2 (B2B).
 Langkah 3: hubungkan manfaat 1 kalimat, lalu brief (bagian 4) dari baris KPK berstatus Buka.
   Jika tidak ada baris Buka: jangan kirim brief, eskalasi dengan tag WAITLIST.
