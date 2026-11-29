@@ -40,14 +40,14 @@ Development saja. **Staging dan production tidak diubah** (tidak ada deploy). Fl
 | ID | Prioritas | Temuan | Status |
 |---|---|---|---|
 | M1-2-A | Sedang | **Paparan kunci uji buta:** pencarian developer (`git grep`) menampilkan ±11 baris `docs/tahap-4/set-uji-ai-chelsea.csv` (baris kunci KP-002, PD-003, SE-001, HR-001, J-001…J-008). Tidak dipakai untuk desain, kode, atau tes di PR ini (kasus batas diambil dari perintah §2 butir 2). Kontaminasi harness (G4-A05) perlu dinilai auditor | **Terbuka** — auditor menilai dampak |
-| M1-2-B | Rendah | Cut-off "23.59" ditafsirkan tutup pada 23:59:00 (strik); lihat ADR-0014 ASUMSI | **Terbuka** — pemilik mengonfirmasi |
+| M1-2-B | Rendah | Cut-off "23.59" ditafsirkan tutup pada 23:59:00 (strik); lihat ADR-0014 | **Tertutup** — diputuskan pemilik 29 Nov 2026 ("oke setuju"; dicatat pada D-27) |
 | M1-2-C | Rendah | Alat sesi mengubah urutan `\uXXXX` yang diketik menjadi karakter tak terlihat di berkas sumber; terdeteksi ESLint, diganti tabel rentang kode karakter; pemindaian karakter tersembunyi pada 12 berkas = 0 | Diperbaiki |
 
 ## 10. Asumsi
-D-25, D-27 (Diputuskan). ASUMSI baru: penafsiran cut-off strik, `publish_status` per baris, sel sebagai teks (ADR-0014).
+D-25, D-27 (Diputuskan; D-27 diperbarui 29 Nov dengan penafsiran cut-off strik). ASUMSI tersisa: `publish_status` per baris dan sel sebagai teks (ADR-0014).
 
 ## 11. Bukti nomor operasional dan Halo AI tidak diubah
 Tidak ada akses Meta/Halo AI; data uji sintetis ("CONTOH", `contoh.invalid`); guard nomor operasional dan secret scan dijalankan lokal dan di CI (hasil di PR).
 
 ## 12. Prasyarat berikutnya
-Audit independen butir ini; konfirmasi pemilik atas ASUMSI cut-off; butir 3 (UI/impor) menambah penulisan data, pemetaan kartu ↔ KODE, dan izin.
+Audit independen butir ini (selesai: layak merge setelah sinkron `main`, lihat `docs/gates/audit-pr13-dan-g3-t01-2026-11-29.md`); butir 3 (UI/impor) menambah penulisan data, pemetaan kartu ↔ KODE, dan izin.

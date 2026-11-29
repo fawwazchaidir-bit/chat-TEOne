@@ -23,8 +23,9 @@ const at = (offsetMs: number) => new Date(CUTOFF.getTime() + offsetMs);
 
 describe("@tahap-4 kontrak kolom JADWAL AKTIF = template pemilik", () => {
   it("judul kolom dan urutannya PERSIS template-jadwal-aktif.csv (J0-08); setiap kolom punya bidang di tabel program_batches", () => {
-    // Salinan baris judul dari docs/tahap-4/data-j0-08/template-jadwal-aktif.csv (diterima 29 Nov 2026). Format berubah → tes ini harus diubah sadar.
-    const TEMPLATE_HEADER = "KODE,Kode batch,Program,Skema,Kota,Status,Cut-off,Tanggal diklat,Durasi & jam diklat,Tanggal uji kompetensi,Lokasi uji,Metode,Investasi,DP,Kuota,Link pendaftaran,Flyer,Catatan internal";
+    // Dibaca LANGSUNG dari template pemilik di repository (docs/tahap-4/data-j0-08/template-jadwal-aktif.csv, diterima 29 Nov 2026): format berubah → tes ini gagal.
+    const TEMPLATE_HEADER = (readFileSync(path.resolve(__dirname, "../../docs/tahap-4/data-j0-08/template-jadwal-aktif.csv"), "utf8").split(/\r?\n/)[0] ?? "").replace(/^\s+|\s+$/g, "");
+    expect(TEMPLATE_HEADER.split(",")).toHaveLength(18);
     expect(JADWAL_HEADER).toBe(TEMPLATE_HEADER);
     const cols = Object.keys(getTableColumns(programBatches));
     for (const c of JADWAL_COLUMNS) expect(cols, c.header).toContain(c.field);

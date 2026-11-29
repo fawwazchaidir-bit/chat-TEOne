@@ -30,9 +30,9 @@ Antarmuka: `src/modules/program-cards/index.ts`. Modul **hanya** mengimpor `@/db
 ### 6. Pelonggaran tes statis (sempit; tidak ada tes dihapus atau di-skip)
 `tests/unit/architecture.test.ts`, `tests/unit/tahap2-units.test.ts`, dan `tests/unit/tahap4-struktur-units.test.ts` melarang modul `program-cards` sampai gate-nya. Larangan itu dilepas **hanya untuk `program-cards`**; larangan `ai-agents`, `knowledge`, `pipelines`, `follow-up`, `labels`, `templates` **tetap penuh**. `tests/integration/tahap2-migration-retention.test.ts`: daftar jurnal ditambah `0009_tahap4_program_batches`, dan hitungan migrasi terapan mengikuti jurnal (bukan angka tetap 9).
 
-## Asumsi (belum diputuskan pemilik; ditandai ASUMSI)
-- **ASUMSI (penafsiran D-25):** cut-off "23.59 WIB" berarti batch **tutup pada 23:59:00**, bukan 23:59:59. Pemilik yang ingin sampai akhir menit mengisi `23:59:59`. Dampak: tidak pernah menawarkan batch yang sudah lewat; paling buruk menutup 59 detik lebih awal.
-- **ASUMSI:** `publish_status` per baris (draft → terbit) adalah mekanisme "draft → terbit" untuk JADWAL AKTIF; belum ada keputusan pemilik tentang siapa yang menerbitkan.
+## Keputusan pemilik dan asumsi tersisa
+- **DIPUTUSKAN (pemilik, 29 Nov 2026: "oke setuju"; dicatat pada D-27):** cut-off "23.59 WIB" berarti batch **tutup pada 23:59:00**, bukan 23:59:59 (pembanding strik). Pemilik yang ingin sampai akhir menit mengisi `23:59:59`. Dampak: tidak pernah menawarkan batch yang sudah lewat; paling buruk menutup 59 detik lebih awal.
+- **ASUMSI:** `publish_status` per baris (draft → terbit) adalah mekanisme "draft → terbit" untuk JADWAL AKTIF. Siapa yang menerbitkan dan perilaku saat baris terbit diubah **sudah diputuskan pemilik 29 Nov 2026** (D-34, D-35; lihat ADR-0015); struktur per-baris itu sendiri tetap ASUMSI.
 - **ASUMSI:** sel disimpan sebagai teks pemilik; struktur tanggal mulai/selesai terpisah (fase-0 §14) tidak dibuat karena keabsahan ditentukan cut-off (D-27), bukan tanggal mulai.
 
 ## Konsekuensi
