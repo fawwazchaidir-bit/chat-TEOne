@@ -32,7 +32,7 @@ Sel `[ISI]`, kosong, atau `-` → **NULL** (bukan nilai). Selain kolom di atas: 
 | Situasi | Hasil |
 |---|---|
 | H-1, hari H pagi, 23:58:59.999 WIB | terbuka |
-| **Tepat 23:59:00 WIB** (cut-off 23:59) dan sesudahnya | **tutup** (pembanding strik — ASUMSI penafsiran D-25, lihat ADR-0014) |
+| **Tepat 23:59:00 WIB** (cut-off 23:59) dan sesudahnya | **tutup** (pembanding strik — diputuskan pemilik 29 Nov 2026, D-27; lihat ADR-0014) |
 | Tutup / Penuh / Belum ada jadwal, walau cut-off masih jauh | tidak terbuka |
 | Buka tetapi cut-off kosong (`[ISI]`/kosong/`-`) | tidak terbuka |
 | Status tak dikenal atau waktu sistem tidak sah | tidak terbuka (gagal-tertutup) |
