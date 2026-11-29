@@ -37,10 +37,11 @@ test.describe.configure({ mode: "serial" });
 test.describe("@tahap-4 G4-kartu (SIMULASI) impor kartu dan jadwal: pratinjau, penolakan baris, terbit, tutup", () => {
   test("kartu: periksa tanpa menyimpan → terapkan sebagai draft → terbitkan; jadwal: baris salah ditolak dengan alasan, terapkan yang diterima saja, terbitkan (Terbuka), lalu Penuh", async ({ page }) => {
     await login(page, fx.kartu);
-    // menu: Kartu Program & Jadwal Aktif tersedia; yang tersisa "belum tersedia" hanya Knowledge
+    // menu: Kartu Program, Jadwal Aktif, dan Knowledge tersedia (butir 5); tidak ada lagi entri gabungan "belum tersedia" untuk ketiganya
     await expect(page.getByRole("link", { name: "Kartu Program", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Jadwal Aktif" })).toBeVisible();
-    await expect(page.locator(".disabled-module", { hasText: "Knowledge" })).toContainText("Belum tersedia");
+    await expect(page.getByRole("link", { name: "Knowledge", exact: true })).toBeVisible();
+    await expect(page.locator(".disabled-module", { hasText: "Knowledge" })).toHaveCount(0);
 
     // ── kartu ──
     await page.goto("/kartu-program");
