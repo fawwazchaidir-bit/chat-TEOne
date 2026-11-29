@@ -19,6 +19,7 @@ Disusun auditor, 28 Nov 2026; **diperbarui 29 Nov 2026** (keputusan D-29…D-31,
 | D-25 / D-27 | Jadwal/harga/DP/link **hanya** dari tabel JADWAL AKTIF; status efektif dihitung kode; "jadwal belum lewat" = **cut-off** |
 | D-30 / D-31 | Pesan pengantar eskalasi **per alasan**, tanpa janji waktu (teks awal: `tahap-4/data-j0-08/README.md`); go-live **tanpa follow-up** (diam 24 jam → `TIDAK_ADA_RESPON`/eskalasi P3 internal, 0 pesan) |
 | J0-08 | Sumber data: `docs/tahap-4/data-j0-08/` — Agent Spec (persona Chelsea), Informasi Bisnis, kartu B2B, dan kartu 13 kode program (CHEF, TOTL3–6, KOP, KPK, KPW, SE, HR, DPW, PHACCP, HACCP). **Kartu Jadwal Aktif belum ada** (menyusul dari pemilik; format: `template-jadwal-aktif.csv`). Temuan teknis J8-04…J8-13 wajib diterapkan |
+| D-32 / D-33 | Branch `tahap-5-label-pipeline-laporan` **dibekukan** (jangan dilanjutkan/di-merge sampai Kemitraan go-live). Kunci set uji **di luar repository**: jangan mencari, meminta, atau menyimpannya; tambahkan guard CI yang menolak berkas `docs/tahap-4/set-uji-ai-*` dan kolom kunci (`Aksi_diharapkan`, `Wajib_ada`, `Dilarang`) masuk kembali |
 | D-26 | Pesan pelanggan > 10 menit terlambat → tidak diproses otomatisasi, **ditandai "perlu ditinjau"** di inbox |
 
 ## 2. Urutan kerja (prioritas = jalur kritis)
@@ -51,7 +52,7 @@ Disusun auditor, 28 Nov 2026; **diperbarui 29 Nov 2026** (keputusan D-29…D-31,
 13. Simulator terisolasi (0 efek ke WhatsApp, status chat, label, pipeline, follow-up).
 
 ### Minggu 4 — 19 s.d. 24 Des: bukti
-14. **Harness set uji lewat API** (staging, key staging): lembar uji buta **versi yang diselaraskan auditor dengan kartu 29 Nov** (J8-13; auditor menambah soal KOP, HACCP, PHACCP, KPW, `tanya_identitas`, pengantar per alasan), 1 soal = 1 panggilan, 3× ulang, tanggal simulasi tetap, 3 model pembanding (Gemini, Claude, ChatGPT) **varian murah** agar anggaran USD 20 tidak habis. **Dilarang membaca** `set-uji-ai-chelsea.xlsx` (test statis). Keluaran ke auditor untuk dinilai terhadap D-21. Hanya bila data J0-08 pemilik sudah masuk; bila belum, jalankan terhadap data CONTOH dan catat "belum data nyata".
+14. **Harness set uji lewat API** (staging, key staging): lembar uji buta **versi yang diselaraskan auditor dengan kartu 29 Nov** (J8-13; auditor menambah soal KOP, HACCP, PHACCP, KPW, `tanya_identitas`, pengantar per alasan), 1 soal = 1 panggilan, 3× ulang, tanggal simulasi tetap, 3 model pembanding (Gemini, Claude, ChatGPT) **varian murah** agar anggaran USD 20 tidak habis. Kunci jawaban **tidak ada** di repository (D-33); harness hanya membaca lembar buta dan menulis jawaban. Keluaran ke auditor untuk dinilai terhadap D-21. Hanya bila data J0-08 pemilik sudah masuk; bila belum, jalankan terhadap data CONTOH dan catat "belum data nyata".
 15. Uji nyata AI di staging ke daftar penerima uji: G4, G5 (jawaban AI), G8 nyata (kill switch menghentikan kirim AI < 1 menit), CCP 3.3 nyata.
 
 ### Minggu 5 — 26 s.d. 31 Des
