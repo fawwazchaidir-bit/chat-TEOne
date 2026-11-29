@@ -523,6 +523,22 @@ describe("@tahap-4 knowledge: akses DUA ARAH (sumber mengizinkan agent DAN versi
     expect(await searchForAgent(A, "biaya", { allowSample: true })).toEqual([]);
   });
 
+  it("jumlah hasil dibatasi MAX_SEARCH_RESULTS (8) walau diminta lebih banyak; limit minimum 1", async () => {
+    const A = await mkAgent("Agen A");
+    const ids: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const s = await draftOnly(`Sumber ${String(i).padStart(2, "0")}`, `pendaftaran nomor ${i}`);
+      await ownerQuery("update knowledge_source_versions set status='terbit', published_by=$2, published_at=now() where source_id=$1", [s, USER]);
+      await ownerQuery("update knowledge_sources set status='aktif' where id=$1", [s]);
+      await ownerQuery("insert into knowledge_source_agents(source_id, agent_id) values($1,$2)", [s, A]);
+      ids.push(s);
+    }
+    await publishedAgent("A", ids, { agent: A });
+    expect(await searchForAgent(A, "pendaftaran", { allowSample: true, limit: 999 })).toHaveLength(8);
+    expect(await searchForAgent(A, "pendaftaran", { allowSample: true, limit: 0 })).toHaveLength(1);
+    expect(await searchForAgent(A, "pendaftaran", { allowSample: true })).toHaveLength(5); // bawaan
+  });
+
   it("kueri jahat atau kosong aman: operator tsquery, kutip, titik koma, panjang berlebih → tanpa galat dan tanpa kebocoran", async () => {
     const w = await world();
     const A = await mkAgent("Agen A");
