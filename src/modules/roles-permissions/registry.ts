@@ -13,7 +13,7 @@ export const PERMISSIONS = [
   { key: "ai.toggle", label: "Ubah AI On/Off", channelScoped: true, available: true },
   { key: "chat.transfer", label: "Alihkan chat", channelScoped: true, available: true },
   { key: "quickreply.manage", label: "Kelola balasan cepat", channelScoped: true, available: true },
-  { key: "agent.manage", label: "Kelola agent", channelScoped: true, available: false },
+  { key: "agent.manage", label: "Kelola agent", channelScoped: true, available: true },
   { key: "knowledge.manage", label: "Kelola knowledge", channelScoped: true, available: true },
   { key: "label.manage", label: "Kelola label & aturan", channelScoped: true, available: false },
   { key: "pipeline.manage", label: "Kelola pipeline", channelScoped: true, available: false },
@@ -34,9 +34,9 @@ export const PERMISSIONS = [
   // kelola/terbitkan Kartu Program=`programcard.manage`/`programcard.publish` · kelola/terbitkan knowledge=`knowledge.manage` (sudah ada)/`knowledge.publish` ·
   // simulator=`ai.simulator` · set uji=`ai.testset` · AI On/Off=`ai.toggle` (sudah ada) · lihat audit AI=`ai.audit` · kill switch AI=`killswitch.channel`/`killswitch.manage` (sudah ada).
   // Operasi bersifat GLOBAL (buat/ubah/terbitkan agent, kartu, knowledge) memerlukan cakupan SEMUA channel; hanya `agent.place` benar-benar per channel.
-  { key: "agent.view", label: "Lihat agent", channelScoped: true, available: false },
-  { key: "agent.publish", label: "Terbitkan agent", channelScoped: true, available: false },
-  { key: "agent.place", label: "Tempatkan agent di channel", channelScoped: true, available: false },
+  { key: "agent.view", label: "Lihat agent", channelScoped: true, available: true },
+  { key: "agent.publish", label: "Terbitkan agent", channelScoped: true, available: true },
+  { key: "agent.place", label: "Tempatkan agent di channel", channelScoped: true, available: true },
   { key: "programcard.manage", label: "Kelola Kartu Program", channelScoped: true, available: true },
   { key: "programcard.publish", label: "Terbitkan Kartu Program", channelScoped: true, available: true },
   { key: "knowledge.publish", label: "Terbitkan knowledge", channelScoped: true, available: true },

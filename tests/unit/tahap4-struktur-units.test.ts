@@ -24,7 +24,8 @@ describe("@tahap-4 struktur: registri izin (prompt §17) — aditif dan jujur 'b
       expect(m!.channelScoped, k).toBe(true);
       // ADR-0015: fitur Kartu Program & JADWAL AKTIF dibuat pada Tahap 4 butir 3 → programcard.* kini tersedia; ADR-0016: knowledge dibuat pada butir 5 → knowledge.publish
       // (dan knowledge.manage, yang sudah ada) kini tersedia; izin lain tetap "belum tersedia".
-      const featureExists = k === "programcard.manage" || k === "programcard.publish" || k === "knowledge.publish";
+      // ADR-0017: agent dibuat pada butir 6 → agent.view/publish/place (dan agent.manage yang sudah ada) kini tersedia; ai.simulator/testset/audit tetap "belum tersedia".
+      const featureExists = ["programcard.manage", "programcard.publish", "knowledge.publish", "agent.view", "agent.publish", "agent.place"].includes(k);
       expect(m!.available, `${k}: 'tersedia' hanya bila fiturnya ada`).toBe(featureExists);
       expect((m as { superAdminOnlyGrant?: boolean }).superAdminOnlyGrant, k).toBeUndefined();
     }
@@ -41,7 +42,7 @@ describe("@tahap-4 struktur: registri izin (prompt §17) — aditif dan jujur 'b
     for (const [maksud, key] of Object.entries(peta)) expect(PERMISSION_META[key], `${maksud} → ${key}`).toBeTruthy();
   });
   it("izin yang sudah ada TIDAK berubah bentuk (kontrak Tahap 1–3): kunci, cakupan channel, penanda khusus Super Admin", () => {
-    expect(PERMISSION_META["agent.manage"]).toMatchObject({ channelScoped: true });
+    expect(PERMISSION_META["agent.manage"]).toMatchObject({ channelScoped: true, available: true }); // ADR-0017: tersedia sejak butir 6; kunci dan cakupan tidak berubah
     expect(PERMISSION_META["knowledge.manage"]).toMatchObject({ channelScoped: true, available: true }); // ADR-0016: tersedia sejak butir 5; kunci dan cakupan tidak berubah
     expect(PERMISSION_META["ai.toggle"]).toMatchObject({ channelScoped: true, available: true });
     expect(PERMISSION_META["killswitch.channel"]).toMatchObject({ channelScoped: true, available: true });
@@ -55,9 +56,9 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
     expect(f).toMatchObject({ key: "ai_agents", stage: 4 });
     expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents"]); // simulator/knowledge/kartu memakai flag yang sama (ADR-0010)
   });
-  it("belum ada modul perilaku Tahap 4 di src untuk ai-agents: struktur lebih dulu, perilaku menyusul per gate (ADR-0014: program-cards kini sah — JADWAL AKTIF; ADR-0016: knowledge kini sah)", () => {
+  it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); modul Tahap 5+ belum ada di src", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };
-    const hit = walk(path.join(root, "src")).filter((f) => /\/ai-agents\//.test(f));
+    const hit = walk(path.join(root, "src")).filter((f) => /\/(pipelines|follow-up|labels|templates)\//.test(f));
     expect(hit).toEqual([]);
   });
 });

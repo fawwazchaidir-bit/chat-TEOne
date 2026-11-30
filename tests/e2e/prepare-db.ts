@@ -11,7 +11,7 @@ export const E2E_INBOX1 = { email: "inbox1@e2e.contoh.test", name: "Admin Inbox 
 export const E2E_INBOX2 = { email: "inbox2@e2e.contoh.test", name: "Admin Inbox Dua", password: "Sandi-E2E-Inbox-Dua-1" };
 // S-12: Super Admin KHUSUS uji sinkronisasi (mendaftarkan 2FA-nya sendiri di spec); E2E_SA tetap milik G1 (urutan 2FA-nya tidak boleh terganggu).
 export const E2E_SYNC_SA = { email: "syncsa@e2e.contoh.test", name: "Super Admin Sinkron E2E", password: "Sandi-E2E-Sinkron-Super-1" };
-// Tahap 4 butir 3 dan 5: pengelola Kartu Program, Jadwal Aktif, dan Knowledge (izin GLOBAL: kelola + terbitkan).
+// Tahap 4 butir 3, 5, dan 6: pengelola Kartu Program, Jadwal Aktif, Knowledge, dan AI Agents (izin GLOBAL: kelola + terbitkan; agent.place berlaku semua channel).
 export const E2E_KARTU = { email: "kartu@e2e.contoh.test", name: "Pengelola Kartu E2E", password: "Sandi-E2E-Kartu-Jadwal-1" };
 export const E2E_KILLER = { email: "killswitch@e2e.contoh.test", name: "Pengendali Kill Switch E2E", password: "Sandi-E2E-Kill-Switch-1" };
 
@@ -88,8 +88,8 @@ export async function prepareE2eDatabase() {
   const [kuser] = await d.insert(users).values({ email: E2E_KILLER.email, name: E2E_KILLER.name, passwordHash: await hashPassword(E2E_KILLER.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: kuser!.id, roleId: kr!.id });
   // Tahap 4 butir 3: flag `ai_agents` SENGAJA tidak dinyalakan di sini (G1/G2 memeriksa "fitur mati"); spec g4 menyalakannya sendiri dan mematikannya kembali.
-  const [pr] = await d.insert(roles).values({ name: "Pengelola Kartu, Jadwal & Knowledge E2E" }).returning({ id: roles.id });
-  await d.insert(roleGrants).values(["programcard.manage", "programcard.publish", "knowledge.manage", "knowledge.publish"].map((permission) => ({ roleId: pr!.id, permission, scopeAll: true, channelIds: [] })));
+  const [pr] = await d.insert(roles).values({ name: "Pengelola Kartu, Jadwal, Knowledge & Agent E2E" }).returning({ id: roles.id });
+  await d.insert(roleGrants).values(["programcard.manage", "programcard.publish", "knowledge.manage", "knowledge.publish", "agent.view", "agent.manage", "agent.publish", "agent.place"].map((permission) => ({ roleId: pr!.id, permission, scopeAll: true, channelIds: [] })));
   const [pu] = await d.insert(users).values({ email: E2E_KARTU.email, name: E2E_KARTU.name, passwordHash: await hashPassword(E2E_KARTU.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: pu!.id, roleId: pr!.id });
   await closeDb();
