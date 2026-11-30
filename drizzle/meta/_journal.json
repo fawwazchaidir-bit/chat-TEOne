@@ -71,6 +71,13 @@
       "when": 1795960985269,
       "tag": "0009_tahap4_program_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795962622371,
+      "tag": "0010_tahap4_kartu_jadwal",
+      "breakpoints": true
     }
   ]
 }

@@ -809,6 +809,18 @@ export const programCardVersions = pgTable(
     registrationUrl: text("registration_url"),
     briefText: text("brief_text"),
     flowText: text("flow_text"),
+    /**
+     * Metadata dari kartu pemilik (migrasi 0010, expand-only; semua boleh NULL pada draft — kelengkapan diperiksa kode saat terbit):
+     * jenis program (TERJADWAL / SESUAI_PERMINTAAN / JOB_B2B), aturan harga (LANGSUNG / GERBANG_SYARAT / TANPA_HARGA), versi + tanggal pada kartu sumber,
+     * tanggal tinjau ulang, dan ISI kartu utuh sebagai sumber versi (versi terbit tidak berubah — trigger `te_version_guard`).
+     */
+    programType: text("program_type"),
+    priceRule: text("price_rule"),
+    sourceVersion: text("source_version"),
+    sourceUpdatedOn: date("source_updated_on", { mode: "string" }),
+    reviewDueOn: date("review_due_on", { mode: "string" }),
+    sourceText: text("source_text"),
+    sourceName: text("source_name"),
     changeNote: text("change_note"),
     createdBy: uuid("created_by"),
     createdAt: ts("created_at").notNull().defaultNow(),
@@ -817,6 +829,9 @@ export const programCardVersions = pgTable(
   },
   (t) => [
     uniqueIndex("program_card_versions_no_unique").on(t.programCardId, t.versionNo),
+    check("program_card_versions_type", sql`${t.programType} IS NULL OR ${t.programType} IN ('TERJADWAL','SESUAI_PERMINTAAN','JOB_B2B')`),
+    check("program_card_versions_price_rule", sql`${t.priceRule} IS NULL OR ${t.priceRule} IN ('LANGSUNG','GERBANG_SYARAT','TANPA_HARGA')`),
+    check("program_card_versions_source_len", sql`coalesce(length(${t.sourceVersion}),0) <= 60 AND coalesce(length(${t.sourceName}),0) <= 200 AND coalesce(length(${t.sourceText}),0) <= 300000`),
     uniqueIndex("program_card_versions_one_draft").on(t.programCardId).where(sql`${t.status} = 'draft'`),
     uniqueIndex("program_card_versions_one_published").on(t.programCardId).where(sql`${t.status} = 'terbit'`),
     check("program_card_versions_no", sql`${t.versionNo} >= 1`),
@@ -839,6 +854,24 @@ export const programCardAgents = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.programCardId, t.agentId] })],
+);
+
+/**
+ * KODE yang dilayani sebuah kartu (migrasi 0010). Satu kartu bisa melayani beberapa KODE jadwal (kartu TOT → TOTL3–TOTL6); satu KODE hanya milik SATU kartu
+ * (unik tanpa membedakan huruf besar/kecil), sehingga baris JADWAL AKTIF tidak pernah ambigu kartunya. Pencocokan baris jadwal tetap PERSIS per KODE.
+ */
+export const programCardCodes = pgTable(
+  "program_card_codes",
+  {
+    programCardId: uuid("program_card_id").notNull().references(() => programCards.id),
+    kode: text("kode").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.programCardId, t.kode] }),
+    uniqueIndex("program_card_codes_kode_unique").on(sql`lower(${t.kode})`),
+    check("program_card_codes_fmt", sql`${t.kode} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$'`),
+  ],
 );
 
 // ───────────── JADWAL AKTIF per batch (D-25; temuan G4-A01, J8-05) ─────────────

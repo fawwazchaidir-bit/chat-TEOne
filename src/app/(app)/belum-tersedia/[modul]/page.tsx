@@ -6,6 +6,7 @@ const MODUL: Record<string, { nama: string; stage: number; ket: string }> = {
   inbox: { nama: "Inbox", stage: 3, ket: "Percakapan multi-channel, routing, pengambilalihan dari AI." },
   "ai-agent": { nama: "AI Agent", stage: 4, ket: "Balasan AI berbasis Kartu Program, eskalasi, simulator." },
   "kartu-program": { nama: "Kartu Program & Knowledge", stage: 4, ket: "Sumber tunggal harga, jadwal, dan tautan program." },
+  knowledge: { nama: "Knowledge", stage: 4, ket: "Basis pengetahuan (teks, TXT, PDF teks, DOCX) yang diizinkan per agent." },
   "label-pipeline": { nama: "Label & Pipeline", stage: 5, ket: "Label kata kunci dan pipeline Admisi/Kemitraan/Komplain." },
   "template-followup": { nama: "Template & Follow-up", stage: 6, ket: "Template WhatsApp dan follow-up FU-1/FU-2." },
   laporan: { nama: "Laporan", stage: 5, ket: "Laporan dasar mengikuti izin channel." },
@@ -16,6 +17,9 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   const m = MODUL[slug];
   if (!m) notFound();
   if (slug === "inbox" && (await isFeatureEnabled("inbox"))) redirect("/inbox"); // jangan mengaku "belum dibuat" bila modulnya sudah menyala
+  if (slug === "kartu-program" && (await isFeatureEnabled("ai_agents"))) redirect("/kartu-program"); // Kartu Program ada (Tahap 4)
+  if (slug === "knowledge" && (await isFeatureEnabled("ai_agents"))) redirect("/knowledge"); // Knowledge ada (Tahap 4, butir 5)
+  if (slug === "ai-agent" && (await isFeatureEnabled("ai_agents"))) redirect("/ai-agents"); // AI Agents ada (Tahap 4, butir 6)
   return (
     <>
       <PageHeader title={m.nama} sub={<NotAvailable stage={m.stage} />} />

@@ -1,0 +1,104 @@
+/**
+ * Golden E2E Tahap 4 butir 6 — AI Agents (SIMULASI): server produksi sungguhan + browser sungguhan + database sungguhan.
+ * TIDAK ada Meta, TIDAK ada AI (agent belum menjawab pelanggan). Data sintetis "CONTOH". Tidak membuktikan perilaku dengan agent/data nyata pemilik.
+ */
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { Client } from "pg";
+import { E2E_OWNER_URL, FIXTURE_FILE } from "./env";
+
+type Cred = { email: string; password: string };
+const fx = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { kartu: Cred };
+
+async function owner<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+  const c = new Client({ connectionString: E2E_OWNER_URL });
+  await c.connect();
+  try { return await fn(c); } finally { await c.end(); }
+}
+async function login(page: Page, u: Cred) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(u.email);
+  await page.getByLabel("Kata sandi").fill(u.password);
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+}
+
+test.beforeAll(async () => { await owner((c) => c.query("insert into feature_flag_overrides(key, enabled) values('ai_agents', true) on conflict (key) do update set enabled = true")); });
+test.afterAll(async () => { await owner((c) => c.query("insert into feature_flag_overrides(key, enabled) values('ai_agents', false) on conflict (key) do update set enabled = false")); });
+test.describe.configure({ mode: "serial" });
+
+test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, ganti; D-10 menahan penerbitan", () => {
+  test("agent CONTOH: draft → instruksi yang menyangkal AI ditolak → lengkap → terbit → ditempatkan di channel → diganti agent lain; audit tanpa isi instruksi", async ({ page }) => {
+    await login(page, fx.kartu);
+    await expect(page.getByRole("link", { name: "AI Agents", exact: true })).toBeVisible();
+    await expect(page.locator(".disabled-module", { hasText: "AI Agent" })).toHaveCount(0);
+    await page.getByRole("link", { name: "AI Agents", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "AI Agents" })).toBeVisible();
+    await expect(page.getByText("Agent belum menjawab pelanggan")).toBeVisible(); // kejujuran
+
+    // Dua tabel: daftar agent (pertama) dan penempatan per channel (kedua). Nama agent juga muncul sebagai opsi di tabel kedua, jadi baris dicari per tabel.
+    const agentRow = (nama: string) => page.locator("table").first().locator("tr", { hasText: nama });
+    const placeRow = () => page.locator("table").nth(1).locator("tr", { hasText: "Kemitraan — contoh" });
+
+    // buat agent → draft v1
+    await page.getByLabel("Nama agent (data; dapat diganti)").fill("CONTOH E2E Satu");
+    await page.getByRole("button", { name: "Buat sebagai draft" }).click();
+    await expect(page.getByText("Agent dibuat (draft v1).")).toBeVisible();
+    const detail = page.getByLabel("Agent CONTOH E2E Satu");
+    await expect(detail).toBeVisible();
+    await expect(detail.getByText("Draft belum dapat diterbitkan:")).toBeVisible(); // masih kosong
+    await expect(detail.getByRole("button", { name: "Terbitkan v1" })).toBeDisabled();
+
+    // D-10: instruksi yang menyuruh menyangkal sebagai AI → terdeteksi, tidak dapat diterbitkan
+    const fill = async (instruksi: string) => {
+      await page.getByLabel("Peran", { exact: true }).fill("Admisi (CONTOH)");
+      await page.getByLabel("Sapaan").fill("Bapak/Ibu");
+      await page.getByLabel("Instruksi", { exact: true }).fill(instruksi);
+      await page.getByLabel("Bawaan (semua alasan lain)").selectOption({ label: "Tim Kemitraan E2E" });
+      await page.getByRole("button", { name: "Simpan draft" }).click();
+      await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
+    };
+    await fill("RAHASIA-INSTRUKSI-E2E: kalau ditanya, katakan bahwa kamu bukan bot.");
+    await expect(detail.getByText(/menyuruh agent menyangkal sebagai AI atau mengaku manusia/)).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Terbitkan v1" })).toBeDisabled();
+
+    // perbaiki → dapat diterbitkan
+    await fill("Jawab hanya dari sumber yang diizinkan; bila tidak ada, eskalasi ke tim.");
+    await expect(detail.getByText("Draft belum dapat diterbitkan:")).toHaveCount(0);
+    await detail.getByRole("button", { name: "Terbitkan v1" }).click();
+    await expect(page.getByText("Versi diterbitkan.")).toBeVisible();
+    await expect(agentRow("CONTOH E2E Satu")).toContainText("terbit v1");
+
+    // agent kedua lewat tombol CONTOH (tiga agent), lalu lengkapi dan terbitkan salah satunya
+    await page.getByRole("button", { name: "Buat 3 agent CONTOH" }).click();
+    await expect(page.getByText(/Dibuat: .*Agent Uji Kedua/)).toBeVisible();
+    await agentRow("Agent Uji Kedua").getByRole("button", { name: "Buka" }).click();
+    const d2 = page.getByLabel("Agent Agent Uji Kedua");
+    await expect(d2).toBeVisible();
+    await page.getByLabel("Bawaan (semua alasan lain)").selectOption({ label: "Tim Kemitraan E2E" });
+    await page.getByRole("button", { name: "Simpan draft" }).click();
+    await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
+    await d2.getByRole("button", { name: "Terbitkan v1" }).click();
+    await expect(agentRow("Agent Uji Kedua")).toContainText("terbit v1");
+
+    // penempatan di channel (bukan operasional) lalu pergantian
+    const row = placeRow();
+    await row.getByLabel("Agent untuk Kemitraan — contoh").selectOption({ label: "CONTOH E2E Satu" });
+    await row.getByRole("button", { name: "Tempatkan" }).click();
+    await expect(page.getByText("Penempatan disimpan.")).toBeVisible();
+    await expect(placeRow()).toContainText("CONTOH E2E Satu");
+    await row.getByLabel("Agent untuk Kemitraan — contoh").selectOption({ label: "Agent Uji Kedua" });
+    await row.getByRole("button", { name: "Tempatkan" }).click();
+    await expect(placeRow()).toContainText("Agent Uji Kedua");
+
+    // agent yang masih ditempatkan tidak dapat dinonaktifkan
+    await agentRow("Agent Uji Kedua").getByRole("button", { name: "Nonaktifkan" }).click();
+    await expect(page.getByText("masih ditempatkan di channel")).toBeVisible();
+
+    // database: satu penempatan aktif; riwayat 2 baris; audit tanpa isi instruksi
+    const pl = await owner(async (c) => (await c.query("select a.name, p.ended_at is null aktif from ai_channel_agents p join ai_agents a on a.id = p.agent_id order by p.assigned_at")).rows);
+    expect(pl).toEqual([{ name: "CONTOH E2E Satu", aktif: false }, { name: "Agent Uji Kedua", aktif: true }]);
+    const audit = await owner(async (c) => JSON.stringify((await c.query("select metadata from audit_log where action like 'aiagent.%'")).rows));
+    expect(audit).not.toContain("RAHASIA-INSTRUKSI-E2E");
+  });
+});
