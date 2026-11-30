@@ -21,6 +21,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const cardsOn = await isFeatureEnabled("ai_agents"); // Tahap 4: Kartu Program & Jadwal Aktif (modul lain Tahap 4 tetap "belum tersedia")
   const seeCards = cardsOn && (p.can("programcard.manage") || p.can("programcard.publish"));
   const seeKnowledge = cardsOn && (p.can("knowledge.manage") || p.can("knowledge.publish"));
+  const seeAgents = cardsOn && (p.can("agent.view") || p.can("agent.manage") || p.can("agent.publish") || p.canAny("agent.place"));
   const admin: [string, string, boolean][] = [
     ["/pengguna", "Pengguna", p.can("user.manage")],
     ["/peran", "Peran & izin", p.can("role.manage") || p.can("user.manage")],
@@ -30,6 +31,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ["/kartu-program", "Kartu Program", seeCards],
     ["/jadwal-aktif", "Jadwal Aktif", seeCards],
     ["/knowledge", "Knowledge", seeKnowledge],
+    ["/ai-agents", "AI Agents", seeAgents],
     ["/audit", "Audit log", p.can("audit.view")],
     ["/integrasi", "Alat uji integrasi", p.canAny("integration.test")],
     ["/pengaturan", "Pengaturan organisasi", ctx.user.isSuperAdmin || p.can("user.manage") || p.can("role.manage")],
@@ -48,8 +50,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <div className="sec">Administrasi</div>
             {admin.filter(([, , show]) => show).map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
             <div className="sec">Modul tahap berikutnya</div>
-            {/* Saat flag ai_agents menyala, Kartu Program, Jadwal Aktif, dan Knowledge ada di menu Administrasi; entri gabungan "Kartu Program & Knowledge" tidak lagi ditampilkan. */}
-            {FUTURE.filter((m) => !(m.slug === "kartu-program" && cardsOn)).map((m) => (
+            {/* Saat flag ai_agents menyala, Kartu Program, Jadwal Aktif, Knowledge, dan AI Agents ada di menu Administrasi; entri "AI Agent" dan "Kartu Program & Knowledge" tidak lagi ditampilkan. */}
+            {FUTURE.filter((m) => !(cardsOn && (m.slug === "kartu-program" || m.slug === "ai-agent"))).map((m) => (
               <Link key={m.slug} href={`/belum-tersedia/${m.slug}`} className="disabled-module">{m.label} <NotAvailable stage={m.stage} /></Link>
             ))}
           </nav>

@@ -15,7 +15,7 @@ export type { CardParseResult, ParsedCard, PriceRule, ProgramType } from "./card
 export { MAX_CSV_CHARS, MAX_CSV_ROWS, batchKey, parseCsv, validateJadwalRecords } from "./jadwal-csv";
 export type { CsvParseResult, JadwalInput, JadwalRowReport } from "./jadwal-csv";
 export { kelengkapanBatch } from "./kelengkapan";
-export { applyCardImport, archiveCard, createCard, getCard, importCard, listCards, planCardImport, publishCard, publishProblems, updateCardDraft } from "./cards";
+export { applyCardImport, archiveCard, createCard, getCard, importCard, listCards, planCardImport, publishCard, publishProblems, setCardAgents, updateCardDraft } from "./cards";
 export type { CardImportAction, CardImportReport, CardInput, DraftPatch } from "./cards";
 export { applyJadwalPlan, archiveBatch, deleteDraftBatch, importJadwal, listBatches, offerChanged, planJadwalImport, publishBatches, updateBatch } from "./jadwal";
 export type { BatchFilters, BatchPatch, ImportAction, JadwalImportReport } from "./jadwal";
