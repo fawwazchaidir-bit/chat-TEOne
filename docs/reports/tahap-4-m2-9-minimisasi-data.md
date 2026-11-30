@@ -3,7 +3,7 @@
 > Format AGENTS.md §12 (ringkas). **Bukan keputusan gate; tanpa tag.** Semua bukti berstatus **Terbukti simulasi** (PostgreSQL 16 nyata, data **sintetis**; tanpa jaringan, tanpa kunci, tanpa panggilan nyata ke OpenRouter). **Tidak ada data pelanggan asli** di kode, tes, atau log.
 
 ## 1. Ringkasan hasil
-Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletion` (tidak ada jalur untuk melewatinya): telepon, email, alamat, dan nomor identitas disamarkan pada pesan non-sistem; hanya 10 pesan non-sistem terakhir yang dikirim (`AI_MAX_CONTEXT_TURNS`); hitungan (bukan isi) dicatat di `ai_runs.redactions`. Keputusan desain: ADR-0019.
+Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletion` (tidak ada jalur untuk melewatinya): telepon, email, alamat, dan nomor identitas disamarkan pada pesan non-sistem; hanya 10 pesan non-sistem terakhir yang dikirim (`AI_MAX_CONTEXT_TURNS`); hitungan (bukan isi) dicatat di `ai_runs.redactions`. Keputusan desain: ADR-0020.
 
 ## 2. Repository, branch, commit
 `fawwazchaidir-bit/chat-TEOne` · branch `tahap-4-minimisasi-data` (dari `main` `93002aa`). Tag diusulkan: **tidak ada**.
@@ -15,7 +15,7 @@ Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletio
 | Dibiarkan: harga, tanggal, angka pendek, nama kota, kata "jalan" biasa | **Terbukti simulasi** |
 | Dipasang di `runCompletion` (tak dapat dilewati); provider hanya menerima teks tersamar; `system` utuh; riwayat dipangkas ke N terakhir | **Terbukti simulasi** (integrasi + provider penangkap) |
 | `ai_runs.redactions` (hitungan, tanpa isi) + `prompt_chars` = yang benar-benar dikirim + kebal ubah (TE030) | **Terbukti simulasi** |
-| Penyamaran **nama orang**, angka dieja kata, alamat tanpa penanda | **Belum dibuat / di luar lingkup butir ini** (ADR-0019 §7; butuh persetujuan pemilik untuk nama) |
+| Penyamaran **nama orang**, angka dieja kata, alamat tanpa penanda | **Belum dibuat / di luar lingkup butir ini** (ADR-0020 §7; butuh persetujuan pemilik untuk nama) |
 | Efektivitas pada percakapan WhatsApp **nyata** (tingkat lolos/terlewat) | **Belum dapat diuji** — dilarang memakai data asli (AGENTS.md §3.5); dinilai lewat set uji sintetis/UAT |
 | Pembaruan Kebijakan Privasi bagian 3–4 sebelum AI aktif (D-09 §4) | **Belum dibuat** — tindakan pemilik, prasyarat sebelum AI menjawab pelanggan |
 
@@ -32,10 +32,10 @@ Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletio
 AGENTS.md §8 (data minimum ke provider; catat penggunaan) — **sebagian**: mekanisme dan pencatatan ada; efektivitas pada data nyata belum terukur. CCP 4.6 (batas biaya) tidak disentuh (butir 8).
 
 ## 6. Regresi
-Tidak ada tes dihapus/di-skip/dilemahkan. Penyesuaian: daftar jurnal migrasi pada `tahap2-migration-retention` +0012. Tes lama `tahap4-ai-runs` (`prompt_chars`) tetap lulus tanpa perubahan.
+Tidak ada tes dihapus/di-skip/dilemahkan. Penyesuaian: daftar jurnal migrasi pada `tahap2-migration-retention` +0013. Tes lama `tahap4-ai-runs` (`prompt_chars`) tetap lulus tanpa perubahan.
 
 ## 7. Perubahan database
-Migrasi **0012** (maju saja, expand-only): `ALTER TABLE ai_runs ADD COLUMN redactions jsonb NOT NULL DEFAULT '{}'` + penggantian fungsi penjaga `te_ai_run_guard` (menambah `redactions` ke kolom yang tak boleh berubah). Diuji pada DB kosong dan snapshot 0000–0011 (baris lama → `{}`; 0 kehilangan data; idempoten).
+Migrasi **0013** (maju saja, expand-only): `ALTER TABLE ai_runs ADD COLUMN redactions jsonb NOT NULL DEFAULT '{}'` + penggantian fungsi penjaga `te_ai_run_guard` (menambah `redactions` ke kolom yang tak boleh berubah). Diuji pada DB kosong dan snapshot 0000–0011 (baris lama → `{}`; 0 kehilangan data; idempoten).
 
 ## 8. Environment
 Development saja. **Staging dan production tidak diubah.** Variabel baru opsional: `AI_MAX_CONTEXT_TURNS` (bawaan 10). Tanpa dependensi baru. Flag `ai_agents` tetap default mati.
@@ -43,7 +43,7 @@ Development saja. **Staging dan production tidak diubah.** Variabel baru opsiona
 ## 9. Temuan
 | ID | Prioritas | Temuan | Status |
 |---|---|---|---|
-| M2-9-A | **Tinggi** (risiko) | Penyamaran adalah **heuristik**; nama orang tidak disamarkan dan angka dieja kata lolos. Jangan diklaim "data pribadi tidak terkirim" — klaim yang benar: "pola umum telepon/email/alamat/identitas disamarkan" | Dicatat — ADR-0019; ukur dengan set uji (Minggu 3–4) |
+| M2-9-A | **Tinggi** (risiko) | Penyamaran adalah **heuristik**; nama orang tidak disamarkan dan angka dieja kata lolos. Jangan diklaim "data pribadi tidak terkirim" — klaim yang benar: "pola umum telepon/email/alamat/identitas disamarkan" | Dicatat — ADR-0020; ukur dengan set uji (Minggu 3–4) |
 | M2-9-B | Sedang | Kebijakan Privasi bagian 3–4 belum diperbarui (data dikirim ke OpenRouter/penyedia model) | Terbuka — **pemilik**, sebelum AI aktif |
 | M2-9-C | Rendah | Penyamaran berlebih pada pola ambigu (mis. nomor pesanan ≥ 9 digit; "Jalan Anda …" di awal frasa) | Diterima (lebih aman); model diminta eskalasi bila butuh data tersamar |
 | M2-9-D | Rendah | Peran `system` tidak disamarkan; aman hanya jika pipeline menaruh data pelanggan di peran `user` | Mengikat pipeline Minggu 3 (butir 10) |

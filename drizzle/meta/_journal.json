@@ -89,8 +89,15 @@
     {
       "idx": 12,
       "version": "7",
-      "when": 1796075166464,
-      "tag": "0012_tahap4_minimisasi_data",
+      "when": 1796076487167,
+      "tag": "0012_tahap4_penjaga_biaya",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796078622635,
+      "tag": "0013_tahap4_minimisasi_data",
       "breakpoints": true
     }
   ]

@@ -4,11 +4,14 @@
  * - Proses mati setelah panggilan ⇒ baris tetap `berjalan` = biaya BELUM DIKETAHUI (penjaga biaya butir 8 menghitungnya konservatif).
  * - Tidak menyimpan isi prompt maupun jawaban (hanya jumlah karakter). Tidak ada percobaan ulang.
  * Minimisasi data (butir 9) selalu diterapkan DI SINI (tidak dapat dilewati pemanggil): telepon/email/alamat/identitas disamarkan dan riwayat dipangkas ke N pesan terakhir; hanya HITUNGAN yang dicatat.
- * Penjaga biaya (batas bulanan, butir 8) akan membungkus fungsi ini SEBELUM penyedia dipanggil; belum ada pada butir ini.
+ * Penjaga biaya (butir 8, ADR-0019): pencatatan = reservasi atomik terhadap batas bulanan (`budget.ts`). Diblokir ⇒ provider TIDAK dipanggil (baris `gagal`/`anggaran`)
+ * dan `tripBudget` menghentikan AI. Penolakan kredit oleh penyedia (402 → `kredit_habis`) diperlakukan sebagai batas tercapai.
  */
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { aiRuns } from "@/db/schema";
+import { tripBudget } from "../budget-trip";
+import { reserveRun } from "./budget";
 import { getEnv } from "@/lib/env";
 import { minimizeRequest } from "../privacy";
 import { getProvider } from "./index";
@@ -38,11 +41,16 @@ export async function runCompletion(input: RunInput): Promise<RunOutcome> {
   const db = getDb();
   let runId: string;
   try {
-    const [row] = await db.insert(aiRuns).values({
-      purpose: input.purpose, environment: env, provider: provider.name, requestedModel: request.model.slice(0, 160),
-      agentId: input.agentId ?? null, agentVersionId: input.agentVersionId ?? null, sourceVersions: input.sourceVersions ?? [], promptChars, createdBy: input.createdBy ?? null, redactions: report,
-    }).returning({ id: aiRuns.id });
-    runId = row!.id;
+    const gate = await reserveRun({
+      purpose: input.purpose, environment: env, provider: provider.name, requestedModel: request.model.slice(0, 160), agentId: input.agentId ?? null,
+      agentVersionId: input.agentVersionId ?? null, sourceVersions: input.sourceVersions ?? [], promptChars, createdBy: input.createdBy ?? null, redactions: report,
+    });
+    if (gate.kind === "blocked") {
+      // Penyedia TIDAK dipanggil. Batas bulanan tercapai ⇒ hentikan AI (catatan terbuka sudah ada bila `penjaga_terbuka`).
+      if (gate.reason === "batas_bulanan") { try { await tripBudget("batas_bulanan"); } catch { /* dicoba lagi pada panggilan berikutnya; panggilan ini tetap diblokir */ } }
+      return { runId: gate.runId, result: fail("anggaran", gate.reason === "penjaga_terbuka" ? "AI dihentikan oleh penjaga biaya; menunggu Super Admin" : "Batas biaya bulanan tercapai; panggilan tidak dilakukan") };
+    }
+    runId = gate.runId;
   } catch {
     return { runId: null, result: fail("pencatatan", "Gagal mencatat pemakaian AI; panggilan tidak dilakukan") };
   }
@@ -62,6 +70,7 @@ export async function runCompletion(input: RunInput): Promise<RunOutcome> {
   } catch {
     // Baris tetap `berjalan` (konservatif untuk biaya). Hasil tetap dikembalikan agar jawaban yang sudah dibayar tidak hilang; pemanggil melihat runId untuk telusur.
   }
+  if (!result.ok && result.category === "kredit_habis") { try { await tripBudget("kredit_provider_habis"); } catch { /* panggilan berikutnya dicoba lagi */ } }
   return { runId, result };
 }
 

@@ -38,11 +38,13 @@ const read = (f: string) => readFileSync(join(root, f), "utf8");
 
 const CALL_IDENTIFIERS = /\b(runCompletion|getProvider|createOpenRouterProvider|createMockProvider)\b/;
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+/** Berkas provider yang TIDAK dapat memanggil penyedia (hanya tipe / akses DB penjaga biaya): boleh diimpor modul lain. Segala yang lain (index, runner, openrouter, mock) = jalur ke provider. */
+const SAFE_PROVIDER_FILES = /(^|\/)provider\/(budget|types)$/;
 /** Spesifier impor/ekspor-dari/impor dinamis/require yang menunjuk folder provider (bukan `import type`). */
 const providerSpecifiers = (src: string) => {
   const code = stripComments(src);
   const found: string[] = [];
-  for (const m of code.matchAll(/(?:^|\n)\s*(import|export)\s+(type\s+)?[^;]*?from\s+["']([^"']+)["']/g)) if (!m[2] && /(^|\/)provider(\/|$)/.test(m[3]!)) found.push(m[3]!);
+  for (const m of code.matchAll(/(?:^|\n)\s*(import|export)\s+(type\s+)?[^;]*?from\s+["']([^"']+)["']/g)) if (!m[2] && /(^|\/)provider(\/|$)/.test(m[3]!) && !SAFE_PROVIDER_FILES.test(m[3]!)) found.push(m[3]!);
   for (const m of code.matchAll(/(?:import|require)\(\s*["']([^"']+)["']\s*\)/g)) if (/(^|\/)provider(\/|$)/.test(m[1]!) || /ai-agents/.test(m[1]!)) found.push(m[1]!);
   return found;
 };
@@ -79,6 +81,10 @@ describe("@tahap-4 pemanggil provider AI: daftar resmi beku", () => {
     expect(providerSpecifiers(`export * from "./provider/runner";`)).toEqual(["./provider/runner"]);
     expect(providerSpecifiers(`const m = await import("@/modules/ai-agents/provider");`)).toEqual(["@/modules/ai-agents/provider"]);
     expect(providerSpecifiers(`import type { A } from "./provider/types";`)).toEqual([]);
+    expect(providerSpecifiers(`import { readSpend } from "./provider/budget";`)).toEqual([]); // DB penjaga biaya: tidak dapat memanggil penyedia
+    expect(providerSpecifiers(`import { runCompletion } from "./provider/runner";`)).toEqual(["./provider/runner"]);
+    expect(providerSpecifiers(`import { x } from "./provider/openrouter";`)).toEqual(["./provider/openrouter"]);
+    expect(providerSpecifiers(`import { x } from "./provider";`)).toEqual(["./provider"]);
   });
 });
 
@@ -101,9 +107,16 @@ describe("@tahap-4 jalur ke adapter: hanya runner.ts, dengan penyamaran sebelum 
     expect(code.match(/provider\.complete\(/g)).toHaveLength(1);
   });
 
-  it("runner.ts mencatat `ai_runs` sebelum memanggil provider (tanpa catatan = tanpa panggilan)", () => {
+  it("runner.ts: penyamaran data → reservasi/pencatatan `ai_runs` (penjaga biaya) → baru provider; tanpa catatan tidak ada panggilan", () => {
     const code = stripComments(read(`${PROVIDER_DIR}runner.ts`));
-    expect(code.indexOf("insert(aiRuns)")).toBeGreaterThan(-1);
-    expect(code.indexOf("insert(aiRuns)")).toBeLessThan(code.indexOf("provider.complete("));
+    const iMin = code.indexOf("minimizeRequest(");
+    const iReserve = code.indexOf("reserveRun(");
+    const iCall = code.indexOf("provider.complete(");
+    expect(iMin).toBeGreaterThan(-1);
+    expect(iReserve).toBeGreaterThan(iMin);
+    expect(iCall).toBeGreaterThan(iReserve);
+    const budget = stripComments(read(`${PROVIDER_DIR}budget.ts`));
+    expect(budget).toMatch(/pg_advisory_xact_lock/);
+    expect(budget).toMatch(/insert\(aiRuns\)\.values\(base\)/); // satu-satunya penulisan baris `berjalan`
   });
 });

@@ -41,6 +41,11 @@ const schema = z.object({
   /** ASUMSI awal D-09 (`claude-haiku-5-5`); format ID penyedia BELUM diverifikasi ke katalog resmi — dapat diganti tanpa kode, dan per agent. */
   // ── Tahap 4 butir 9: minimisasi data. Jumlah pesan non-sistem terakhir yang boleh dikirim ke model (D-09 §4 "maks. N giliran terakhir"; ASUMSI N=10).
   AI_MAX_CONTEXT_TURNS: z.coerce.number().int().min(1).max(50).default(10),
+  // ── Tahap 4 butir 8 (ADR-0019): penjaga biaya. Batas GABUNGAN staging+production (USD 20) dijaga di akun OpenRouter (keputusan pemilik 30 Nov); aplikasi
+  // menegakkan batas yang SAMA untuk lingkungan ini dari `ai_runs` (lapis kedua) dan menganggap penolakan kredit penyedia (402) sebagai batas tercapai.
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(1000).default(20),
+  // Perkiraan konservatif per panggilan yang biayanya BELUM diketahui / sedang berjalan (cadangan). ASUMSI 0,05 ≈ batas atas satu panggilan model kecil (maks. 8192 token keluaran).
+  AI_UNKNOWN_RUN_COST_USD: z.coerce.number().positive().max(10).default(0.05),
   AI_DEFAULT_MODEL: z.string().max(120).regex(MODEL_ID_RE, "AI_DEFAULT_MODEL tidak sah").default("anthropic/claude-haiku-5-5"),
 });
 

@@ -16,7 +16,8 @@ import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, recipientAllowed } from "@/modules/conversations-messages";
+import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, recipientAllowed, setAiState } from "@/modules/conversations-messages";
+import { evaluateReplyLimit } from "./reply-limit";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 
 export const SIM_TEXT = "[SIMULASI] Terima kasih, pesan Anda sudah kami terima. Ini balasan uji otomatis, bukan balasan AI sungguhan.";
@@ -71,6 +72,13 @@ export async function runAutomationJob(jobId: string): Promise<{ status: string;
       const el = evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs } });
       if (!el.eligible) return { cancel: `tidak_layak:${el.reason}` };
       if (!evaluateWindow(conv.lastCustomerMessageAt).open) return { cancel: "jendela_tertutup" };
+      // D-29: batas balasan AI per percakapan per jam → AI Off + eskalasi ke admin (dalam transaksi yang sama; percakapan terkunci).
+      const rl = await evaluateReplyLimit(tx, conv.id);
+      if (rl.exceeded) {
+        await setAiState(tx, conv.id, { to: "off", reason: "eskalasi" }, { audit: ACTOR, actorId: null, label: ACTOR.actorLabel }, { locked: conv });
+        await writeAudit(tx, { ...ACTOR, action: "conversation.ai_escalated", objectType: "conversation", objectId: conv.id, metadata: { reason: "batas_balasan_ai", count: rl.count, limit: rl.limit } });
+        return { cancel: "batas_balasan_ai" };
+      }
       const [idn] = await tx.select({ v: contactIdentities.identityValue }).from(contactIdentities).where(and(eq(contactIdentities.contactId, conv.contactId), eq(contactIdentities.identityType, "wa_id")));
       if (!idn) return { cancel: "tanpa_identitas_wa" };
       if (!(await recipientAllowed(tx, conn, idn.v))) return { cancel: "penerima_di_luar_daftar_uji" };

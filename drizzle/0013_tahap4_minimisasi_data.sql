@@ -1,4 +1,5 @@
-ALTER TABLE "ai_runs" ADD COLUMN "redactions" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "ai_runs" ADD COLUMN "redactions" jsonb DEFAULT '{}'::jsonb NOT NULL;
+--> statement-breakpoint
 
 -- Migrasi kustom Tahap 4 butir 9 (maju saja): hitungan minimisasi data (`redactions`) ikut menjadi kolom identitas panggilan yang tidak boleh diubah
 -- setelah dicatat. Fungsi penjaga TE030 (0011) diganti, bukan ditambah; perilaku lainnya tidak berubah.

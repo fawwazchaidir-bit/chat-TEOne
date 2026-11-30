@@ -1,5 +1,5 @@
 {
-  "id": "beca31e2-7c36-406d-913f-18a16f67dd45",
+  "id": "c98c62a3-afef-4446-8b9f-4aeb8b946c25",
   "prevId": "c2cf1b1c-0b35-4099-b958-3897e7fa24a6",
   "version": "7",
   "dialect": "postgresql",
@@ -381,6 +381,150 @@
       },
       "isRLSEnabled": false
     },
+    "public.ai_budget_trips": {
+      "name": "ai_budget_trips",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spent_usd": {
+          "name": "spent_usd",
+          "type": "numeric(12, 6)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "limit_usd": {
+          "name": "limit_usd",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unknown_runs": {
+          "name": "unknown_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "escalated_conversations": {
+          "name": "escalated_conversations",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "acknowledged_at": {
+          "name": "acknowledged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acknowledged_by": {
+          "name": "acknowledged_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolved_by": {
+          "name": "resolved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolve_note": {
+          "name": "resolve_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ai_budget_trips_open_idx": {
+          "name": "ai_budget_trips_open_idx",
+          "columns": [
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ai_budget_trips\".\"resolved_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_budget_trips_created_idx": {
+          "name": "ai_budget_trips_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_budget_trips_environment": {
+          "name": "ai_budget_trips_environment",
+          "value": "\"ai_budget_trips\".\"environment\" IN ('development','test','staging','production')"
+        },
+        "ai_budget_trips_reason": {
+          "name": "ai_budget_trips_reason",
+          "value": "\"ai_budget_trips\".\"reason\" IN ('batas_bulanan','kredit_provider_habis')"
+        },
+        "ai_budget_trips_numbers": {
+          "name": "ai_budget_trips_numbers",
+          "value": "\"ai_budget_trips\".\"spent_usd\" >= 0 AND \"ai_budget_trips\".\"limit_usd\" > 0 AND \"ai_budget_trips\".\"unknown_runs\" >= 0 AND \"ai_budget_trips\".\"escalated_conversations\" >= 0"
+        },
+        "ai_budget_trips_resolve_consistency": {
+          "name": "ai_budget_trips_resolve_consistency",
+          "value": "(\"ai_budget_trips\".\"resolved_at\" IS NULL AND \"ai_budget_trips\".\"resolved_by\" IS NULL AND \"ai_budget_trips\".\"resolve_note\" IS NULL) OR (\"ai_budget_trips\".\"resolved_at\" IS NOT NULL AND \"ai_budget_trips\".\"resolved_by\" IS NOT NULL AND length(btrim(coalesce(\"ai_budget_trips\".\"resolve_note\", ''))) > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.ai_channel_agents": {
       "name": "ai_channel_agents",
       "schema": "",
@@ -654,13 +798,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "redactions": {
-          "name": "redactions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
         }
       },
       "indexes": {
@@ -3975,6 +4112,13 @@
           "notNull": true,
           "default": "'Asia/Jakarta'"
         },
+        "ai_reply_limit_per_hour": {
+          "name": "ai_reply_limit_per_hour",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 20
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -4002,6 +4146,10 @@
         "org_settings_max_channels": {
           "name": "org_settings_max_channels",
           "value": "\"org_settings\".\"max_channels\" >= 1 AND \"org_settings\".\"max_channels\" <= 100"
+        },
+        "org_settings_ai_reply_limit": {
+          "name": "org_settings_ai_reply_limit",
+          "value": "\"org_settings\".\"ai_reply_limit_per_hour\" >= 1 AND \"org_settings\".\"ai_reply_limit_per_hour\" <= 1000"
         }
       },
       "isRLSEnabled": false

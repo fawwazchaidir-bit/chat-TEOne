@@ -124,12 +124,14 @@ describe("@tahap-4 agents: syarat terbit (ditegakkan kode)", () => {
 describe("@tahap-4 agents: batas modul (AGENTS.md §5, ADR-0017)", () => {
   const dir = join(__dirname, "../../src/modules/ai-agents");
   const ALLOWED = [/^\.\//, /^node:crypto$/, /^@\/db\//, /^drizzle-orm$/, /^zod$/, /^@\/lib\/(errors|env)$/, /^@\/modules\/(audit|feature-flags)$/, /^@\/modules\/shared\/context$/];
+  // ADR-0019: HANYA `budget-trip.ts` (tindakan batas biaya) boleh memakai modul kill-switch dan mesin status AI (conversations-messages); berkas lain tetap tidak boleh.
+  const EXTRA: Record<string, RegExp[]> = { "budget-trip.ts": [/^@\/modules\/(conversations-messages|kill-switch)$/] };
   it("hanya mengimpor yang diizinkan: tanpa Meta, outbox, inbox, otomatisasi, provider AI, knowledge/program-cards (lewat tabel, bukan modul), jaringan", () => {
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
       const src = readFileSync(join(dir, f), "utf8");
       for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)) {
         const spec = (m[1] ?? m[2])!;
-        expect(ALLOWED.some((re) => re.test(spec)), `${f} mengimpor ${spec}`).toBe(true);
+        expect([...ALLOWED, ...(EXTRA[f] ?? [])].some((re) => re.test(spec)), `${f} mengimpor ${spec}`).toBe(true);
       }
       expect(/\bfetch\s*\(|XMLHttpRequest|node:(http|https|net|dns|child_process)/.test(src), `${f} memakai jaringan/proses`).toBe(false);
       for (const ch of src) { const c = ch.codePointAt(0)!; expect((c < 0x20 && c !== 9 && c !== 10) || (c >= 0x7f && c <= 0x9f) || c === 0xfeff || (c >= 0x200b && c <= 0x200f) || c === 0xa0, `${f} U+${c.toString(16)}`).toBe(false); }
