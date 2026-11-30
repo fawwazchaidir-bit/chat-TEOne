@@ -6,7 +6,7 @@
 Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletion` (tidak ada jalur untuk melewatinya): telepon, email, alamat, dan nomor identitas disamarkan pada pesan non-sistem; hanya 10 pesan non-sistem terakhir yang dikirim (`AI_MAX_CONTEXT_TURNS`); hitungan (bukan isi) dicatat di `ai_runs.redactions`. Keputusan desain: ADR-0020.
 
 ## 2. Repository, branch, commit
-`fawwazchaidir-bit/chat-TEOne` · branch `tahap-4-minimisasi-data` (dari `main` `93002aa`). Tag diusulkan: **tidak ada**.
+`fawwazchaidir-bit/chat-TEOne` · branch `tahap-4-minimisasi-data`, **bertumpuk di atas branch PR #24 (butir 8, `tahap-4-penjaga-biaya`)** — merge #24 lebih dulu (permintaan pemilik: butir 8 dulu, lalu butir 9). Tag diusulkan: **tidak ada**.
 
 ## 3. Status fitur (istilah §4)
 | Butir | Status |
@@ -20,7 +20,7 @@ Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletio
 | Pembaruan Kebijakan Privasi bagian 3–4 sebelum AI aktif (D-09 §4) | **Belum dibuat** — tindakan pemilik, prasyarat sebelum AI menjawab pelanggan |
 
 ## 4. Hasil pengujian
-**Tes baru `@tahap-4`:** 46 unit (`tahap4-privacy-units`) + 4 integrasi (`tahap4-minimisasi`) + 4 migrasi (`tahap4-minimisasi-migration`) + 7 pembatasan pemanggil provider (`tahap4-provider-callers`) = **61**; baseline `@tahap-4` 274 → **335** Vitest, Playwright tetap **3** (tidak ada UI baru). **Tes baru `@tahap-1`:** 4 (pengecualian G3 sempit di `guards.test.ts`); baseline `@tahap-1` 182 → **186**.
+**Tes baru `@tahap-4`:** 46 unit (`tahap4-privacy-units`) + 4 integrasi (`tahap4-minimisasi`) + 4 migrasi (`tahap4-minimisasi-migration`) + 7 pembatasan pemanggil provider (`tahap4-provider-callers`) = **61**; baseline `@tahap-4` 308 (setelah butir 8) → **369** Vitest, Playwright tetap **3** (tidak ada UI baru). **Tes baru `@tahap-1`:** 4 (pengecualian G3 sempit di `guards.test.ts`); baseline `@tahap-1` 182 → **186**.
 **Uji mutasi manual: 8 dari 8 mutan tertangkap:** runner tidak memanggil minimisasi · email tidak disamarkan · penjaga harga dihapus · pemangkasan giliran dimatikan · `system` ikut disamarkan · ambang digit 9→12 · `prompt_chars` dari masukan mentah · `redactions` tidak dicatat. (Mutan penjaga harga **lolos pada percobaan pertama** karena kasus uji kurang; ditambah tiga kasus `Rp 1500000000`/`Rp. 12500000000`/`USD 1234567890` lalu tertangkap.)
 **Verifikasi penuh:** lihat bagian 12 (diisi setelah `scripts/verify-all.sh` selesai).
 **Nyata:** tidak ada.
@@ -55,7 +55,12 @@ Development saja. **Staging dan production tidak diubah.** Variabel baru opsiona
 Tidak ada akses Meta/Halo AI; tidak ada nomor operasional; data uji sintetis (domain `.test`, nomor/alamat karangan); guard nomor operasional dan secret scan dijalankan di verifikasi penuh dan di CI.
 
 ## 12. Prasyarat berikutnya
-**Gerbang pemanggil provider:** tidak ada simulator/alur jawab/alat set uji yang boleh memanggil provider sebelum butir 8 dan 9 di-merge dan **diaudit** (ditegakkan `tahap4-provider-callers.test.ts`). Merge PR ini sebelum butir 8 (butir 8 memperluas `runner.ts` yang sama dan memakai migrasi 0013). Pemilik: perbarui Kebijakan Privasi bagian 3–4 sebelum AI aktif; putuskan apakah nama pelanggan perlu diganti sapaan umum (D-09 §4 "bila disetujui").
+**Gerbang pemanggil provider:** tidak ada simulator/alur jawab/alat set uji yang boleh memanggil provider sebelum butir 8 dan 9 di-merge dan **diaudit** (ditegakkan `tahap4-provider-callers.test.ts`). Merge PR #24 (butir 8) lebih dulu; PR ini akan di-retarget ke `main` setelah itu. Pemilik: perbarui Kebijakan Privasi bagian 3–4 sebelum AI aktif; putuskan apakah nama pelanggan perlu diganti sapaan umum (D-09 §4 "bila disetujui").
 
 ### Verifikasi penuh
-_(diisi setelah `verify-all` selesai)_
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh` pada commit `9c3efbe` (sebelum commit dokumen ini): **10 dari 11 langkah LULUS, 0 gagal, 1 tidak dapat dijalankan.**
+- LULUS: lint · typecheck · guard nomor operasional (termasuk pengecualian G3 per baris) · secret scan lokal · npm audit produksi · build · **Vitest 914 lulus / 0 gagal / 0 dilewati** · **E2E Playwright 13 lulus** (7 placeholder resmi "BELUM TERSEDIA") · penjaga akhir dengan E2E · drill backup-restore.
+- **TIDAK DAPAT DIJALANKAN (bukan bukti lulus):** `gitleaks` seluruh riwayat — alatnya tidak ada di sandbox ini; dijalankan di CI.
+- Baseline (Vitest / E2E): `@tahap-1` **186**/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **369**/3.
+- Sebelum digabung dengan butir 8: dua putaran gagal karena guard G3 (nomor karangan di tes) dan tes batas modul provider — diperbaiki (lihat bagian 4 dan ADR-0020 §8–9).
+- Setelah digabung dengan butir 8: mutasi runner diulang (kirim input mentah, minimisasi dibuang, `redactions` tidak dicatat, `redactions` tidak ditulis reservasi) — 4 dari 4 tertangkap.
