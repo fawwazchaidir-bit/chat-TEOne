@@ -82,6 +82,13 @@ describe("@tahap-4 penjaga biaya: sifat struktural kode", () => {
     expect(trip).toMatch(/setAiState\(tx, c\.id, \{ to: "off", reason: "eskalasi" \}/);
     expect(trip).not.toMatch(/update\(conversations\)/);
   });
+  it("budget-trip.ts hanya memakai dua fungsi status dari conversations-messages (setAiState, evaluateWindow) dan satu dari kill-switch — tanpa jalur kirim/outbox/Meta", () => {
+    const code = readFileSync(join(root, "src/modules/ai-agents/budget-trip.ts"), "utf8");
+    const named = (mod: string) => [...code.matchAll(new RegExp(`import \\{([^}]*)\\} from "${mod.replace(/[/]/g, "\\/")}"`, "g"))].flatMap((m) => m[1]!.split(",").map((x) => x.trim()).filter(Boolean)).sort();
+    expect(named("@/modules/conversations-messages")).toEqual(["evaluateWindow", "setAiState"]);
+    expect(named("@/modules/kill-switch")).toEqual(["engageKillSwitchBySystem"]);
+    expect(code).not.toMatch(/sendOutbound|executeSend|dispatchOutbox|whatsapp-adapter|fetch\(/);
+  });
   it("D-29: pemeriksaan batas balasan ada di titik komit job dan SEBELUM pesan dicatat", () => {
     const j = src("src/modules/automation/jobs.ts");
     const iRl = j.indexOf("evaluateReplyLimit(tx, conv.id)");
