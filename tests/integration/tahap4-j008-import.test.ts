@@ -98,23 +98,25 @@ describe("@tahap-4 alat impor J0-08", () => {
     await expect(importJ008({ dir: "/tidak/ada/folder", apply: false })).rejects.toThrow(/Folder tidak ditemukan/);
   });
 
-  it("DATA NYATA J0-08 di repository: dry-run lalu terapkan → 11 kartu draft, 13 KODE, agent Chelsea (CONTOH), knowledge shared, semua draft; jadwal tidak diimpor (hanya template CONTOH)", async () => {
+  it("DATA NYATA J0-08 di repository: dry-run lalu terapkan → 11 kartu draft, 13 KODE, agent Chelsea (CONTOH), knowledge shared, 13 baris Jadwal Aktif dari pemilik (30 Nov), semua draft", async () => {
     const dir = path.resolve(__dirname, "../../docs/tahap-4/data-j0-08");
     const dry = await importJ008({ dir, apply: false });
-    expect(dry).toMatchObject({ ok: true, applied: false, agent: { status: "akan_diproses", name: "Chelsea" }, knowledge: { status: "akan_diproses" }, jadwal: null });
+    expect(dry).toMatchObject({ ok: true, applied: false, agent: { status: "akan_diproses", name: "Chelsea" }, knowledge: { status: "akan_diproses" }, jadwal: { file: "jadwal-aktif.csv", ok: true, diterima: 13, ditolak: 0 } }); // kartu jadwal dari pemilik 30 Nov kini ada di repository (sebelumnya hanya template CONTOH → jadwal: null)
     expect(dry.cards.filter((c) => c.ok)).toHaveLength(dry.cards.length);
     expect(await counts()).toEqual({ c: 0, b: 0, a: 0, k: 0 });
     const r = await importJ008({ dir, apply: true, actorLabel: "cli:uji-nyata" });
-    expect(r).toMatchObject({ ok: true, applied: true, agent: { status: "baru", name: "Chelsea" }, knowledge: { status: "baru" } });
-    expect(await counts()).toEqual({ c: 11, b: 0, a: 1, k: 1 });
+    expect(r).toMatchObject({ ok: true, applied: true, agent: { status: "baru", name: "Chelsea" }, knowledge: { status: "baru" }, jadwal: { ok: true, diterima: 13, ditolak: 0, counts: { baru: 13, diperbarui: 0, kembali_ke_draft: 0, tidak_berubah: 0 } } });
+    expect(await counts()).toEqual({ c: 11, b: 13, a: 1, k: 1 }); // 13 baris Jadwal Aktif masuk sebagai DRAFT; tidak ada yang terbit otomatis
     expect((await q("select count(*)::int n from program_card_codes"))[0].n).toBe(13);
     expect((await q("select count(*)::int n from program_card_versions where status = 'draft'"))[0].n).toBe(11);
     expect((await q("select count(*)::int n from program_card_versions where status <> 'draft'"))[0].n).toBe(0);
+    expect((await q("select publish_status, count(*)::int n from program_batches group by 1"))).toEqual([{ publish_status: "draft", n: 13 }]); // tidak ada baris jadwal yang terbit otomatis
     expect((await q("select a.is_sample, v.status from ai_agents a join ai_agent_versions v on v.agent_id = a.id"))[0]).toEqual({ is_sample: true, status: "draft" });
     expect((await q("select count(*)::int n from ai_agent_version_sources"))[0].n).toBe(12); // 11 kartu + 1 knowledge
     expect((await q("select count(*)::int n from ai_channel_agents"))[0].n).toBe(0); // tidak ditempatkan di channel mana pun
     const again = await importJ008({ dir, apply: true });
-    expect(again).toMatchObject({ ok: true, agent: { status: "tidak_berubah" }, knowledge: { status: "tidak_berubah" } });
+    expect(again).toMatchObject({ ok: true, agent: { status: "tidak_berubah" }, knowledge: { status: "tidak_berubah" }, jadwal: { counts: { baru: 0, tidak_berubah: 13 } } });
+    expect((await q("select count(*)::int n from program_batches"))[0].n).toBe(13); // idempoten: tidak ada baris jadwal baru
     expect((await q("select count(*)::int n from program_card_versions"))[0].n).toBe(11); // idempoten: tidak ada versi baru
   });
 
