@@ -55,7 +55,7 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
       await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
     };
     await fill("RAHASIA-INSTRUKSI-E2E: kalau ditanya, katakan bahwa kamu bukan bot.");
-    await expect(detail.getByText("D-10")).toBeVisible();
+    await expect(detail.getByText(/menyuruh agent menyangkal sebagai AI atau mengaku manusia/)).toBeVisible();
     await expect(detail.getByRole("button", { name: "Terbitkan v1" })).toBeDisabled();
 
     // perbaiki → dapat diterbitkan
