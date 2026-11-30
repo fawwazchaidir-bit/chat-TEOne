@@ -75,7 +75,7 @@ Diturunkan dari kalimat pemilik di Agent Spec dan kartu, **hanya** dengan membua
 | J8-14 | **Tertutup 30 Nov** (pemilik: "cut-off semua bulan Desember"; dikoreksi di `jadwal-aktif.csv`) | Cut-off sebelum hari ini padahal pelatihan masih akan datang: TOTL6-5 (cut-off 3 Nov, pelatihan 5 Des), PHACCP-JKT19 (25 Nov, pelatihan 17–18 Des), KPW-17 dan KPK-17 (13 Nov, pelatihan 16–17 Des). Kemungkinan salah ketik bulan. Kode akan menganggapnya **tutup** (aman), sehingga AI menjawab WAITLIST padahal batch mungkin masih dijual | Pemilik mengoreksi cut-off |
 | J8-15 | Sedang | Kolom template yang tidak ada di berkas: Skema (selain CHEF), Metode (CHEF, DPW, PHACCP), Durasi & jam diklat, Kuota, Flyer | Isi Metode dan Durasi bila ingin muncul di brief; kosong = baris brief dihapus otomatis |
 | J8-16 | Info | KOP tidak punya baris → semua pertanyaan KOP menjadi WAITLIST | Konfirmasi memang belum ada jadwal |
-| J8-17 | **Tinggi** (butuh konfirmasi) | Setelah koreksi, cut-off PHACCP-JKT19 = **25 Des 2026**, padahal pelatihan 17–18 Des dan uji 19 Des. Kode akan menawarkan batch ini sampai 25 Des, **6 hari setelah kegiatan selesai** | Pemilik memastikan cut-off (kemungkinan 15 Des, ±2 hari sebelum pelatihan seperti batch lain) |
+| J8-17 | **Tertutup 30 Nov** (pemilik: "cut-off PHACCP 15 Desember"; dikoreksi) | Setelah koreksi, cut-off PHACCP-JKT19 = **25 Des 2026**, padahal pelatihan 17–18 Des dan uji 19 Des. Kode akan menawarkan batch ini sampai 25 Des, **6 hari setelah kegiatan selesai** | Pemilik memastikan cut-off (kemungkinan 15 Des, ±2 hari sebelum pelatihan seperti batch lain) |
 
 Validasi ulang setelah koreksi (30 Nov 2026 09.00 WIB): **11 baris terbuka efektif**, 2 belum ada jadwal, 0 cut-off lewat.
 
