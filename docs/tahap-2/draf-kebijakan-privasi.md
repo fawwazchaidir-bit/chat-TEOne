@@ -82,9 +82,7 @@ Data Pribadi yang kami kumpulkan digunakan untuk:
 
 **Pengawasan manusia.** Staf kami dapat melihat dan mengambil alih percakapan, dan penggunaan AI dapat dihentikan seketika oleh kami (termasuk otomatis ketika batas biaya tercapai). AI tidak digunakan untuk memutuskan hal yang berdampak hukum terhadap Anda (misalnya kelulusan, penerbitan sertifikat, atau harga khusus); keputusan tersebut ditangani staf. **[VERIFIKASI]**
 
-**Pemberitahuan bahwa Anda dilayani AI. [HUKUM — ada ketegangan dengan keputusan D-10]** Keputusan pemilik D-10: asisten **tidak menyebut dirinya AI dan tidak mengaku manusia**; bila Anda bertanya langsung, percakapan diteruskan ke staf. Konsekuensinya, **tempat pengungkapan penggunaan AI adalah Kebijakan Privasi ini** (publik, dapat dibaca sebelum menghubungi). Penasihat hukum perlu menilai apakah itu cukup menurut UU PDP, atau perlu ditambah pemberitahuan singkat di sapaan pertama. Pilihan yang disiapkan:
-- **Opsi A (sesuai D-10 saat ini):** pengungkapan hanya di Kebijakan Privasi + pertanyaan langsung dieskalasi ke staf.
-- **Opsi B:** tambah satu kalimat di sapaan pertama (mis. "Saya asisten virtual Trilogika…") — **mengubah D-10**, perlu keputusan pemilik.
+**Pemberitahuan bahwa Anda dilayani AI.** Keputusan pemilik (D-10, D-41 — Opsi A): pengungkapan penggunaan AI dilakukan **di Kebijakan Privasi ini**. Dalam percakapan, asisten tidak menyebut dirinya AI dan tidak mengaku sebagai manusia; bila Anda bertanya langsung apakah Anda berbicara dengan mesin, **percakapan diteruskan ke staf kami**. **[HUKUM: penasihat hukum menilai apakah pengungkapan di kebijakan ini cukup menurut UU PDP; bila dinilai kurang, keputusan D-41 ditinjau ulang (menambah satu kalimat pemberitahuan di sapaan pertama) sebelum AI diaktifkan.]**
 
 **Hak Anda terkait AI.** Anda dapat meminta untuk dilayani staf kami dan dapat menggunakan hak pada bagian 7 (akses, perbaikan, penghapusan, menarik persetujuan, keberatan atas pemrosesan otomatis sebagaimana diatur UU PDP). **[HUKUM: rumusan hak keberatan atas pemrosesan otomatis; VERIFIKASI: kemampuan "minta dilayani staf" di sistem]**
 
@@ -165,7 +163,8 @@ Kebijakan Privasi ini disusun untuk memberikan informasi yang jelas dan mudah di
 ## Tambahan catatan untuk pemilik — revisi bagian 3–4 untuk AI (Tahap 4; tidak dipublikasikan)
 1. **Kapan dipublikasikan:** sebelum AI menjawab pelanggan nyata (D-09 §4). Selama AI belum aktif, kalimat lama ("saat ini kami tidak menggunakan layanan AI") tetap benar dan **tidak boleh** diganti lebih awal.
 2. **Alur sapaan (D-38):** AI menanyakan nama dan kota; nama/kota yang diketik pelanggan ikut terkirim ke penyedia (bagian dari isi pesan). Yang **tidak** dikirim: nomor WhatsApp dan nama profil WhatsApp. Teks di atas sudah mengikuti ini; jangan menuliskan "nama tidak dikirim".
-3. **Hal yang tidak boleh diklaim lebih dari kenyataan sistem:** penyamaran data = heuristik (nama orang tidak disamarkan; angka yang dieja dengan kata dan alamat tanpa penanda tidak tertangkap); retensi/pelatihan oleh penyedia belum diverifikasi; "minta dilayani staf" dan eskalasi dibangun pada Tahap 4 butir 10–12.
-4. **Tinjauan penasihat hukum (wajib):** dasar hukum pemrosesan oleh AI, pengungkapan penggunaan AI vs D-10, transfer data ke luar Indonesia (OpenRouter + penyedia model), hak keberatan atas pemrosesan otomatis, dan kebutuhan persetujuan eksplisit.
-5. **Bagian 2 (jenis data)** juga perlu satu butir tambahan: "nama dan kota asal yang Anda sampaikan dalam percakapan". Tidak diubah di PR ini (di luar bagian 3–4).
-6. **Perlu dicek di akun OpenRouter (tindakan pemilik/operator):** pengaturan data pelatihan/logging benar-benar mati; syarat retensi penyedia; tautan kebijakan resmi.
+3. **Keputusan pemilik 30 Nov: Opsi A (D-41)** — pengungkapan AI hanya di kebijakan ini; sapaan tidak menyebut AI.
+4. **Hal yang tidak boleh diklaim lebih dari kenyataan sistem:** penyamaran data = heuristik (nama orang tidak disamarkan; angka yang dieja dengan kata dan alamat tanpa penanda tidak tertangkap); retensi/pelatihan oleh penyedia belum diverifikasi; "minta dilayani staf" dan eskalasi dibangun pada Tahap 4 butir 10–12.
+5. **Tinjauan penasihat hukum (wajib):** dasar hukum pemrosesan oleh AI, kecukupan pengungkapan Opsi A (D-41), transfer data ke luar Indonesia (OpenRouter + penyedia model), hak keberatan atas pemrosesan otomatis, dan kebutuhan persetujuan eksplisit.
+6. **Bagian 2 (jenis data)** juga perlu satu butir tambahan: "nama dan kota asal yang Anda sampaikan dalam percakapan". Tidak diubah di PR ini (di luar bagian 3–4).
+7. **Perlu dicek di akun OpenRouter (tindakan pemilik/operator):** pengaturan data pelatihan/logging benar-benar mati; syarat retensi penyedia; tautan kebijakan resmi.
