@@ -111,6 +111,7 @@ describe("@tahap-4 alat impor J0-08", () => {
     expect((await q("select count(*)::int n from program_card_versions where status = 'draft'"))[0].n).toBe(11);
     expect((await q("select count(*)::int n from program_card_versions where status <> 'draft'"))[0].n).toBe(0);
     expect((await q("select publish_status, count(*)::int n from program_batches group by 1"))).toEqual([{ publish_status: "draft", n: 13 }]); // tidak ada baris jadwal yang terbit otomatis
+    expect((await q("select count(*)::int n from program_batches where kode ilike 'CONTOH%' or batch_code ilike 'CONTOH%'"))[0].n).toBe(0); // baris/ template CONTOH tidak ikut diimpor (audit PR #23)
     expect((await q("select a.is_sample, v.status from ai_agents a join ai_agent_versions v on v.agent_id = a.id"))[0]).toEqual({ is_sample: true, status: "draft" });
     expect((await q("select count(*)::int n from ai_agent_version_sources"))[0].n).toBe(12); // 11 kartu + 1 knowledge
     expect((await q("select count(*)::int n from ai_channel_agents"))[0].n).toBe(0); // tidak ditempatkan di channel mana pun
