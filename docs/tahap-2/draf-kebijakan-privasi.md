@@ -57,10 +57,36 @@ Data Pribadi yang kami kumpulkan digunakan untuk:
 6. Peningkatan mutu layanan,
 7. Keperluan evaluasi internal dan pengembangan program pelatihan, serta
 8. **Menjaga keamanan sistem, mencegah penyalahgunaan, dan memenuhi kewajiban audit.** **[BARU]**
+9. **Menjawab pertanyaan awal calon peserta melalui asisten virtual berbasis kecerdasan buatan (AI)**, termasuk menanyakan nama dan kota asal Anda agar sapaan dan informasi program sesuai. **[BARU — REVISI TAHAP 4]**
 
 **Kami tidak menjual Data Pribadi Anda dan tidak menggunakan isi percakapan WhatsApp Anda untuk iklan pihak ketiga.** **[BARU]**
 
-**Kecerdasan buatan (AI)** **[BARU]** — saat ini kami tidak menggunakan layanan AI pihak ketiga untuk memproses percakapan Anda. Bila kelak digunakan (misalnya asisten virtual), kami akan memberitahukannya di percakapan dan memperbarui Kebijakan Privasi ini sebelum mulai berlaku, termasuk penyedia yang digunakan dan data minimum yang dikirim.
+### Asisten virtual berbasis kecerdasan buatan (AI) **[BARU — REVISI TAHAP 4, perlu ditinjau penasihat hukum]**
+
+> **Catatan penyusun (hapus sebelum publikasi):** teks di bawah menggantikan kalimat lama "saat ini kami tidak menggunakan layanan AI pihak ketiga…". **Jangan dipublikasikan sebelum AI benar-benar aktif**, dan setiap kalimat harus sesuai perilaku sistem saat itu. Penanda **[VERIFIKASI]** = fakta yang harus dicek ulang terhadap sistem/akun pada hari publikasi. Penanda **[HUKUM]** = butuh keputusan/tinjauan penasihat hukum.
+
+**Apa yang kami lakukan.** Pada nomor WhatsApp resmi tertentu, pertanyaan awal Anda dapat dijawab oleh **asisten virtual berbasis kecerdasan buatan (AI)**. Asisten ini menanyakan nama dan kota asal Anda, lalu menyapa sesuai jawaban Anda; bila Anda belum menyebut nama, sapaannya "Bapak/Ibu". Asisten **tidak membaca nama profil WhatsApp Anda untuk menyapa**. Informasi harga, jadwal, persyaratan, dan tautan pendaftaran **diambil dari data program resmi kami, bukan dikarang oleh AI**. Untuk hal di luar itu, keluhan, atau permintaan yang memerlukan keputusan, percakapan **diteruskan ke staf kami**, dan staf dapat mengambil alih percakapan kapan saja. **[VERIFIKASI: perilaku peneruskan ke staf dibangun di Tahap 4 butir 10–12]**
+
+**Data apa yang diproses AI dan dikirim ke penyedia.** Agar AI dapat menjawab, **teks percakapan yang sedang berjalan** (paling banyak 10 pesan terakhir) dikirim ke penyedia layanan AI (lihat bagian 4). Ini **termasuk nama dan kota yang Anda ketik sendiri** dalam percakapan, dan informasi lain yang Anda tuliskan.
+
+| Dikirim ke penyedia AI | **Tidak** dikirim ke penyedia AI |
+|---|---|
+| Teks pesan percakapan yang sedang berjalan (maks. 10 pesan terakhir), termasuk nama/kota yang Anda tulis sendiri | Nomor WhatsApp Anda dan nama profil WhatsApp Anda |
+| Informasi program yang relevan dari data program resmi kami | Foto, dokumen, audio, atau video (pada tahap awal) |
+| | Catatan internal staf, kata sandi, kunci/rahasia sistem |
+| | Percakapan lama di luar 10 pesan terakhir |
+
+**Penyamaran otomatis.** Sebelum dikirim, sistem kami berusaha **menyamarkan secara otomatis** nomor telepon, alamat email, alamat tempat tinggal, dan nomor identitas/rekening yang Anda tuliskan di pesan. **Penyamaran ini berbasis pola dan tidak menjamin 100%** — mohon **tidak menuliskan data sensitif** (mis. nomor KTP, nomor rekening, kata sandi) dalam percakapan dengan asisten virtual. **[VERIFIKASI: perilaku penyamaran saat publikasi]**
+
+**Bagaimana data digunakan oleh penyedia.** Kami mengatur akun penyedia agar **isi percakapan tidak digunakan untuk melatih model** dan tidak disimpan untuk keperluan pencatatan oleh penyedia, sejauh pengaturan tersebut tersedia. **[VERIFIKASI: pengaturan akun dan syarat penyedia pada hari publikasi — jangan dipublikasikan sebelum dicek; tidak diketahui sistem ini]** Kami sendiri mencatat **metadata pemakaian** (model yang menjawab, jumlah token, biaya, waktu) untuk pengawasan biaya dan mutu; catatan pemakaian ini **tidak menyimpan salinan isi percakapan**, sedangkan percakapan itu sendiri disimpan di sistem TE One sesuai jangka waktu pada bagian 6.
+
+**Pengawasan manusia.** Staf kami dapat melihat dan mengambil alih percakapan, dan penggunaan AI dapat dihentikan seketika oleh kami (termasuk otomatis ketika batas biaya tercapai). AI tidak digunakan untuk memutuskan hal yang berdampak hukum terhadap Anda (misalnya kelulusan, penerbitan sertifikat, atau harga khusus); keputusan tersebut ditangani staf. **[VERIFIKASI]**
+
+**Pemberitahuan bahwa Anda dilayani AI. [HUKUM — ada ketegangan dengan keputusan D-10]** Keputusan pemilik D-10: asisten **tidak menyebut dirinya AI dan tidak mengaku manusia**; bila Anda bertanya langsung, percakapan diteruskan ke staf. Konsekuensinya, **tempat pengungkapan penggunaan AI adalah Kebijakan Privasi ini** (publik, dapat dibaca sebelum menghubungi). Penasihat hukum perlu menilai apakah itu cukup menurut UU PDP, atau perlu ditambah pemberitahuan singkat di sapaan pertama. Pilihan yang disiapkan:
+- **Opsi A (sesuai D-10 saat ini):** pengungkapan hanya di Kebijakan Privasi + pertanyaan langsung dieskalasi ke staf.
+- **Opsi B:** tambah satu kalimat di sapaan pertama (mis. "Saya asisten virtual Trilogika…") — **mengubah D-10**, perlu keputusan pemilik.
+
+**Hak Anda terkait AI.** Anda dapat meminta untuk dilayani staf kami dan dapat menggunakan hak pada bagian 7 (akses, perbaikan, penghapusan, menarik persetujuan, keberatan atas pemrosesan otomatis sebagaimana diatur UU PDP). **[HUKUM: rumusan hak keberatan atas pemrosesan otomatis; VERIFIKASI: kemampuan "minta dilayani staf" di sistem]**
 
 ## 4. Pihak Ketiga yang Memproses Data **[BARU]**
 Kami hanya membagikan Data Pribadi kepada pihak berikut, sebatas yang diperlukan:
@@ -68,8 +94,12 @@ Kami hanya membagikan Data Pribadi kepada pihak berikut, sebatas yang diperlukan
 2. **Penyedia server/hosting** tempat aplikasi TE One berjalan, berdasarkan perjanjian yang mewajibkan kerahasiaan.
 3. **Penyedia penyimpanan cadangan (backup)** — salinan cadangan disimpan **dalam keadaan terenkripsi**, sehingga penyedia tidak dapat membaca isinya.
 4. **Instansi berwenang** (LSP, BNSP, Dinas Ketenagakerjaan, atau aparat penegak hukum) bila diwajibkan peraturan.
+5. **OpenRouter** — perantara teknis (gateway) yang menerima teks percakapan dari sistem kami dan meneruskannya ke penyedia model AI. **[BARU — REVISI TAHAP 4]** Syarat dan kebijakan privasi OpenRouter: [VERIFIKASI: tautan resmi pada hari publikasi].
+6. **Penyedia model AI yang menjawab** — perusahaan yang menjalankan model AI (misalnya Anthropic, Google, atau OpenAI, tergantung model yang kami pilih; **nama penyedia dan model yang benar-benar menjawab dicatat pada setiap panggilan**). **[BARU — REVISI TAHAP 4; daftar final setelah pemilihan model dari uji set soal (D-21) — jangan menulis nama penyedia yang tidak dipakai]**
 
-Karena layanan WhatsApp dan sebagian penyedia di atas dapat memproses data **di luar wilayah Indonesia**, kami memastikan transfer tersebut dilakukan sesuai ketentuan UU PDP mengenai transfer Data Pribadi ke luar wilayah hukum Indonesia. **[BARU — perlu ditinjau penasihat hukum]**
+**Data yang dikirim ke pihak nomor 5 dan 6** terbatas pada yang dijelaskan di bagian 3 (teks percakapan berjalan, maks. 10 pesan terakhir, dengan penyamaran otomatis; **tanpa** nomor WhatsApp dan nama profil). Pihak-pihak ini memproses data **hanya untuk menghasilkan jawaban**; kami mengatur agar data tidak dipakai melatih model. **Jangka waktu penyimpanan oleh OpenRouter/penyedia model:** [DIISI setelah ketentuan penyedia diperiksa — **tidak boleh dikarang**; periksa dan cantumkan juga di dokumen D-18]. **[VERIFIKASI + HUKUM]**
+
+Karena layanan WhatsApp, OpenRouter, penyedia model AI, dan sebagian penyedia di atas dapat memproses data **di luar wilayah Indonesia**, kami memastikan transfer tersebut dilakukan sesuai ketentuan UU PDP mengenai transfer Data Pribadi ke luar wilayah hukum Indonesia. **[BARU — perlu ditinjau penasihat hukum]**
 
 ## 5. Kerahasiaan dan Keamanan Data Pribadi **[DIREVISI]**
 Trilogika Edutama berkomitmen untuk menjaga kerahasiaan Data Pribadi Anda. Kami tidak akan membagikan, menjual, atau menyewakan Data Pribadi Anda kepada pihak ketiga tanpa persetujuan Anda, kecuali sebagaimana dijelaskan pada bagian 4 atau jika diwajibkan oleh hukum atau peraturan yang berlaku.
@@ -129,3 +159,13 @@ Kebijakan Privasi ini disusun untuk memberikan informasi yang jelas dan mudah di
 4. **Untuk App Review Meta:** isi kolom *Privacy Policy URL* di App settings dengan URL halaman ini; bagian 8 dapat dipakai juga sebagai *Data Deletion Instructions URL* (tautkan ke `#bagian-8` bila website mendukung anchor).
 5. Bagian bertanda "perlu ditinjau penasihat hukum": transfer data ke luar Indonesia dan angka retensi (D-18 production masih arah, belum final).
 6. Bila nanti menggunakan AI (Tahap 4, D-09/D-10), bagian 3 dan 4 wajib diperbarui **sebelum** AI aktif.
+
+---
+
+## Tambahan catatan untuk pemilik — revisi bagian 3–4 untuk AI (Tahap 4; tidak dipublikasikan)
+1. **Kapan dipublikasikan:** sebelum AI menjawab pelanggan nyata (D-09 §4). Selama AI belum aktif, kalimat lama ("saat ini kami tidak menggunakan layanan AI") tetap benar dan **tidak boleh** diganti lebih awal.
+2. **Alur sapaan (D-38):** AI menanyakan nama dan kota; nama/kota yang diketik pelanggan ikut terkirim ke penyedia (bagian dari isi pesan). Yang **tidak** dikirim: nomor WhatsApp dan nama profil WhatsApp. Teks di atas sudah mengikuti ini; jangan menuliskan "nama tidak dikirim".
+3. **Hal yang tidak boleh diklaim lebih dari kenyataan sistem:** penyamaran data = heuristik (nama orang tidak disamarkan; angka yang dieja dengan kata dan alamat tanpa penanda tidak tertangkap); retensi/pelatihan oleh penyedia belum diverifikasi; "minta dilayani staf" dan eskalasi dibangun pada Tahap 4 butir 10–12.
+4. **Tinjauan penasihat hukum (wajib):** dasar hukum pemrosesan oleh AI, pengungkapan penggunaan AI vs D-10, transfer data ke luar Indonesia (OpenRouter + penyedia model), hak keberatan atas pemrosesan otomatis, dan kebutuhan persetujuan eksplisit.
+5. **Bagian 2 (jenis data)** juga perlu satu butir tambahan: "nama dan kota asal yang Anda sampaikan dalam percakapan". Tidak diubah di PR ini (di luar bagian 3–4).
+6. **Perlu dicek di akun OpenRouter (tindakan pemilik/operator):** pengaturan data pelatihan/logging benar-benar mati; syarat retensi penyedia; tautan kebijakan resmi.
