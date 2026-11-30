@@ -6,7 +6,7 @@
  * D-03 (Diputuskan 26 Nov 2026: nomor uji …6319, channel Kemitraan Uji; perilaku kode tidak berubah): pada channel mode-uji, pengirim/penerima di luar daftar uji → event dikarantina seminimal mungkin
  * (payload dibuang, tidak ada kontak/pesan), tidak diproses otomatisasi, dan DILAPORKAN (audit + hitungan di alat uji).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { channelConnections, contacts, conversations, leadSources, media, messages } from "@/db/schema";
 import type { Executor } from "@/db/client";
 import { writeAudit } from "@/modules/audit";
@@ -14,6 +14,7 @@ import { IdentityConflictError, upsertContact, type IdentityInput } from "@/modu
 import { contactMatchesMessage, mergeHistoryProgress, type ClaimedEvent, type MessageFragment, type NormalizedEvent } from "@/modules/whatsapp-adapter";
 import { upsertConversation } from "./conversations";
 import { automationEligible } from "./events";
+import { REVIEW_REASON } from "./review-reasons";
 import { setAiState } from "./ai-state";
 import { dispatchOutbox, enqueueCustomerMessage } from "./outbox";
 import { fetchInboundMedia } from "./media";
@@ -151,7 +152,12 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
         after.push(() => dispatchOutbox().then(() => undefined));
       } else if (r.inserted && !proven) {
         // Urutan/waktu tak dapat dipastikan saat AI Aktif → tandai untuk ditinjau; JANGAN diproses (Tahap 3 §9).
-        await tx.update(conversations).set({ reviewFlag: "urutan_tidak_pasti" }).where(and(eq(conversations.id, conversationId), eq(conversations.aiStatus, "aktif")));
+        await tx.update(conversations).set({ reviewFlag: REVIEW_REASON.urutanTidakPasti }).where(and(eq(conversations.id, conversationId), eq(conversations.aiStatus, "aktif")));
+      } else if (r.inserted && proven) {
+        // D-26 (T3-F04; Diputuskan 28 Nov 2026): waktu TERBUKTI tetapi pesan tiba > AUTOMATION_MAX_AGE_MS setelah waktunya → tidak diproses otomatisasi
+        // (cabang `automationEligible` di atas tidak ditempuh) dan ditandai "perlu ditinjau". Hanya saat AI Aktif (bila AI Off, manusia yang menangani) dan
+        // tanda yang sudah ada TIDAK ditimpa. Penggolongan ulang history→langsung (`r.inserted` salah) tidak pernah menandai.
+        await tx.update(conversations).set({ reviewFlag: REVIEW_REASON.pesanTerlambat }).where(and(eq(conversations.id, conversationId), eq(conversations.aiStatus, "aktif"), isNull(conversations.reviewFlag)));
       }
       return { kind: "processed", after };
     }

@@ -38,7 +38,7 @@ Tahap 4 baru berisi **struktur** (PR #6): skema + migrasi 0007–0008, 9 izin te
 | G4-A02 | **Tinggi** (jadwal) | D-04 diubah: **go-live dengan AI (mode B)**; D-14: Kemitraan live ≤ ±6 Jan 2027, freeze 7–14 Jan. Prompt Tahap 4 menargetkan Gate 4 ±2 Feb 2027. Dengan 0 kode perilaku per 27 Nov, Gate 4 sebelum 6 Jan sangat berisiko | Pemilik memilih: AI menyusul setelah go-live (flag mati) **atau** pertahankan AI dengan lingkup minimum dan menerima risiko jadwal secara tertulis | Pemilik |
 | G4-A03 | Sedang | Hasil uji model berasal dari antarmuka chat (bukan API, tanpa ulangan); Haiku lulus jawaban benar tipis (91,4% vs 90%) | Harness API 3× ulang setelah D-09; penilaian auditor | Developer + auditor |
 | G4-A04 | Sedang | Definisi "jadwal belum lewat" (ADR-0010 §5) belum dikonfirmasi; D-25 secara efektif memakai cut-off | Konfirmasi: cut-off D-25 menggantikan "tanggal mulai" | Pemilik |
-| G4-A05 | Rendah | Set uji `set-uji-ai-chelsea.xlsx` (kunci) berada di repo yang sama dengan harness yang akan dibuat — risiko kontaminasi | Harness dilarang membaca berkas kunci; test statis | Developer |
+| G4-A05 | **Tertutup 29 Nov** (D-33: kunci dipindah keluar repo) | Set uji `set-uji-ai-chelsea.xlsx` (kunci) berada di repo yang sama dengan harness yang akan dibuat — risiko kontaminasi | Harness dilarang membaca berkas kunci; test statis | Developer |
 
 ## Pembaruan 28 Nov 2026 (keputusan pemilik)
 - **G4-A02:** pemilik memilih **Opsi B** (go-live dengan AI mode B) dan menerima risiko jadwal secara tertulis (D-28). Target audit Gate 4: ≤ 31 Des 2026. Urutan kerja: `docs/prompts/perintah-developer-tahap-4-opsi-b.md`.
