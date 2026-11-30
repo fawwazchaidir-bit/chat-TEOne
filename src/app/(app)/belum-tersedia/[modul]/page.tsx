@@ -17,7 +17,8 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   const m = MODUL[slug];
   if (!m) notFound();
   if (slug === "inbox" && (await isFeatureEnabled("inbox"))) redirect("/inbox"); // jangan mengaku "belum dibuat" bila modulnya sudah menyala
-  if (slug === "kartu-program" && (await isFeatureEnabled("ai_agents"))) redirect("/kartu-program"); // Kartu Program ada (Tahap 4); knowledge belum
+  if (slug === "kartu-program" && (await isFeatureEnabled("ai_agents"))) redirect("/kartu-program"); // Kartu Program ada (Tahap 4)
+  if (slug === "knowledge" && (await isFeatureEnabled("ai_agents"))) redirect("/knowledge"); // Knowledge ada (Tahap 4, butir 5)
   return (
     <>
       <PageHeader title={m.nama} sub={<NotAvailable stage={m.stage} />} />
