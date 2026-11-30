@@ -235,6 +235,7 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
   it("tidak membawa konektor tidak resmi, dan belum membangun AI nyata/label/pipeline/follow-up (inbox sah sejak Tahap 3 — ADR-0007)", () => {
     const pkg = JSON.parse(read(path.join(root, "package.json")));
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
-    expect(src.some((f) => /ai-agents|pipelines|follow-up|program-cards|\/labels\/|\/templates\//.test(rel(f)))).toBe(false);
+    // ADR-0014: `program-cards` kini sah (Tahap 4). Larangan ai-agents/pipelines/follow-up/labels/templates TETAP penuh.
+    expect(src.some((f) => /ai-agents|pipelines|follow-up|\/labels\/|\/templates\//.test(rel(f)))).toBe(false);
   });
 });
