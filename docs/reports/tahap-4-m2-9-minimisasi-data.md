@@ -20,10 +20,13 @@ Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletio
 | Pembaruan Kebijakan Privasi bagian 3–4 sebelum AI aktif (D-09 §4) | **Belum dibuat** — tindakan pemilik, prasyarat sebelum AI menjawab pelanggan |
 
 ## 4. Hasil pengujian
-**Tes baru `@tahap-4`:** 46 unit (`tahap4-privacy-units`) + 4 integrasi (`tahap4-minimisasi`) + 4 migrasi (`tahap4-minimisasi-migration`) = **54**; baseline `@tahap-4` 274 → **328** Vitest, Playwright tetap **3** (tidak ada UI baru).
+**Tes baru `@tahap-4`:** 46 unit (`tahap4-privacy-units`) + 4 integrasi (`tahap4-minimisasi`) + 4 migrasi (`tahap4-minimisasi-migration`) + 7 pembatasan pemanggil provider (`tahap4-provider-callers`) = **61**; baseline `@tahap-4` 274 → **335** Vitest, Playwright tetap **3** (tidak ada UI baru). **Tes baru `@tahap-1`:** 4 (pengecualian G3 sempit di `guards.test.ts`); baseline `@tahap-1` 182 → **186**.
 **Uji mutasi manual: 8 dari 8 mutan tertangkap:** runner tidak memanggil minimisasi · email tidak disamarkan · penjaga harga dihapus · pemangkasan giliran dimatikan · `system` ikut disamarkan · ambang digit 9→12 · `prompt_chars` dari masukan mentah · `redactions` tidak dicatat. (Mutan penjaga harga **lolos pada percobaan pertama** karena kasus uji kurang; ditambah tiga kasus `Rp 1500000000`/`Rp. 12500000000`/`USD 1234567890` lalu tertangkap.)
 **Verifikasi penuh:** lihat bagian 12 (diisi setelah `scripts/verify-all.sh` selesai).
 **Nyata:** tidak ada.
+
+**Pembatasan pemanggil provider (permintaan pemilik):** 5 dari 5 mutan tertangkap — pemanggil baru di `src/app`, skrip simulator baru, kirim input mentah ke provider, `.complete(` di luar `runner.ts`, minimisasi dibuang dari runner.
+**Pengecualian guard G3 (disetujui pemilik: opsi 1, per baris):** 18 baris tes bernomor karangan diberi `guard-operational:allow-g3`; guard menyatakan lulus (511 berkas). Pengecualian hanya G3, per baris, hanya di `tests/`; G2/G4/G5 tak terbebas (diuji).
 
 ## 5. CCP Tahap 4 yang disentuh
 AGENTS.md §8 (data minimum ke provider; catat penggunaan) — **sebagian**: mekanisme dan pencatatan ada; efektivitas pada data nyata belum terukur. CCP 4.6 (batas biaya) tidak disentuh (butir 8).
@@ -52,7 +55,7 @@ Development saja. **Staging dan production tidak diubah.** Variabel baru opsiona
 Tidak ada akses Meta/Halo AI; tidak ada nomor operasional; data uji sintetis (domain `.test`, nomor/alamat karangan); guard nomor operasional dan secret scan dijalankan di verifikasi penuh dan di CI.
 
 ## 12. Prasyarat berikutnya
-Merge PR ini sebelum butir 8 (butir 8 memperluas `runner.ts` yang sama dan memakai migrasi 0013). Pemilik: perbarui Kebijakan Privasi bagian 3–4 sebelum AI aktif; putuskan apakah nama pelanggan perlu diganti sapaan umum (D-09 §4 "bila disetujui").
+**Gerbang pemanggil provider:** tidak ada simulator/alur jawab/alat set uji yang boleh memanggil provider sebelum butir 8 dan 9 di-merge dan **diaudit** (ditegakkan `tahap4-provider-callers.test.ts`). Merge PR ini sebelum butir 8 (butir 8 memperluas `runner.ts` yang sama dan memakai migrasi 0013). Pemilik: perbarui Kebijakan Privasi bagian 3–4 sebelum AI aktif; putuskan apakah nama pelanggan perlu diganti sapaan umum (D-09 §4 "bila disetujui").
 
 ### Verifikasi penuh
 _(diisi setelah `verify-all` selesai)_

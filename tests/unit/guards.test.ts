@@ -50,6 +50,45 @@ describe("@tahap-1 guard nomor operasional (CI)", () => {
     expect(run(GUARD, falseVal).code).toBe(0);
   });
 
+  // G3 (pengecualian sempit): `guard-operational:allow-g3` hanya per BARIS, hanya di bawah tests/, hanya untuk G3 (bukan G2/G4).
+  // Nomor di bawah KARANGAN dan dirakit saat runtime (berkas test ini sendiri tidak boleh memuat nomor lengkap).
+  const fake = ["0812", "3456", "7890"].join("-");
+  const MARK = "guard-operational:allow-g3";
+  it("G3: nomor lengkap TANPA tanda → GAGAL; dengan tanda pada barisnya di tests/ → lulus", () => {
+    const bad = tmp({ "tests/x.test.ts": `const n = "${fake}";\n` });
+    const rb = run(GUARD, bad);
+    expect(rb.code).toBe(1);
+    expect(rb.out).toContain("[G3]");
+    const ok = tmp({ "tests/x.test.ts": `const n = "${fake}"; // ${MARK} — nomor karangan uji penyamaran\n` });
+    expect(run(GUARD, ok).code).toBe(0);
+  });
+  it("G3: tanda hanya membebaskan barisnya sendiri; baris lain di berkas yang sama tetap ditangkap (lokasi baris tepat)", () => {
+    const dir = tmp({ "tests/x.test.ts": `const a = "${fake}"; // ${MARK}\nconst b = "${fake}";\n// ${MARK}\nconst c = "${fake}";\n` });
+    const r = run(GUARD, dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("tests/x.test.ts:2");
+    expect(r.out).toContain("tests/x.test.ts:4"); // tanda di baris SEBELUMNYA tidak berlaku
+    expect(r.out).not.toContain("tests/x.test.ts:1");
+  });
+  it("G3: tanda TIDAK berlaku di luar tests/ (src, scripts, docs, db, config)", () => {
+    for (const f of ["src/a.ts", "scripts/a.mjs", "docs/a.md", "db/a.sql", "config/a.json", "latest/tests/a.ts"]) {
+      const r = run(GUARD, tmp({ [f]: `x ${fake} // ${MARK}\n` }));
+      expect(r.code, f).toBe(1);
+      expect(r.out, f).toContain("[G3]");
+    }
+  });
+  it("G3: tanda TIDAK membebaskan G2 (akhiran operasional) maupun G4 (hash terdaftar)", () => {
+    const g2 = tmp({ "tests/x.test.ts": `const n = "${["0812", "3419", "6319"].join("-")}"; // ${MARK}\n` });
+    const r2 = run(GUARD, g2);
+    expect(r2.code).toBe(1);
+    expect(r2.out).toContain("[G2]");
+    const h = createHash("sha256").update(["62", "812", "3456", "7890"].join("")).digest("hex");
+    const g4 = tmp({ "tests/x.test.ts": `const n = "${fake}"; // ${MARK}\n` });
+    const r4 = run(GUARD, g4, { OPERATIONAL_NUMBER_HASHES: h });
+    expect(r4.code).toBe(1);
+    expect(r4.out).toContain("[G4]");
+  });
+
   // G2-B08: akhiran operasional = 6 digit terakhir nomor Admisi/Hotline. Nomor sintetis di bawah hanya MENIRU akhirannya
   // (awalan acak, bukan nomor sungguhan) dan dibangun saat runtime agar berkas test ini tidak memuat nomor lengkap.
   const ADMISI = ["19", "6319"].join(""); // 6 digit terakhir Admisi

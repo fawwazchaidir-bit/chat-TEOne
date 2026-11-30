@@ -10,25 +10,25 @@ const r = (s: string) => redactText(s);
 
 describe("@tahap-4 privasi: nomor telepon", () => {
   it.each([
-    ["081234567890", "0812…"],
-    ["0812-3456-7890", "tanda hubung"],
-    ["0812 3456 7890", "spasi"],
-    ["+62 812 3456 7890", "+62 + spasi"],
-    ["+6281234567890", "+62 rapat"],
-    ["6281234567890", "62 tanpa plus"],
+    ["081234567890", "0812…"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    ["0812-3456-7890", "tanda hubung"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    ["0812 3456 7890", "spasi"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    ["+62 812 3456 7890", "+62 + spasi"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    ["+6281234567890", "+62 rapat"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    ["6281234567890", "62 tanpa plus"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
     ["(021) 555-1234", "telepon kantor berkode area"],
     ["021-5551234", "kode area + tanda hubung"],
-    ["0812.3456.7890", "titik pemisah"],
+    ["0812.3456.7890", "titik pemisah"], // guard-operational:allow-g3 — nomor karangan uji penyamaran
   ])("menyamarkan %s (%s)", (num) => {
     const out = r(`Hubungi saya di ${num} ya`);
     expect(out.text).toBe(`Hubungi saya di ${PLACEHOLDER.telepon} ya`);
     expect(out.counts).toEqual({ ...EMPTY_COUNTS, telepon: 1 });
   });
   it("tautan wa.me berisi nomor ikut disamarkan; sisa URL tetap", () => {
-    expect(r("klik wa.me/6281234567890?text=halo").text).toBe(`klik wa.me/${PLACEHOLDER.telepon}?text=halo`);
+    expect(r("klik wa.me/6281234567890?text=halo").text).toBe(`klik wa.me/${PLACEHOLDER.telepon}?text=halo`); // guard-operational:allow-g3 — nomor karangan uji penyamaran
   });
   it("dua nomor dalam satu pesan dihitung dua", () => {
-    expect(r("0811-1111-1111 atau 0822 2222 2222").counts.telepon).toBe(2);
+    expect(r("0811-1111-1111 atau 0822 2222 2222").counts.telepon).toBe(2); // guard-operational:allow-g3 — nomor karangan uji penyamaran
   });
 });
 
@@ -105,7 +105,7 @@ describe("@tahap-4 privasi: yang TIDAK boleh rusak (harga, tanggal, angka pendek
 
 describe("@tahap-4 privasi: sifat umum", () => {
   const samples = [
-    "Halo 0812-3456-7890, email ani@contoh.test, Jl. Melati No. 3, Bandung",
+    "Halo 0812-3456-7890, email ani@contoh.test, Jl. Melati No. 3, Bandung", // guard-operational:allow-g3 — nomor karangan uji penyamaran
     "Alamat saya: Jl. Kenanga 5\nNIK 3201234567890001",
     "tidak ada data pribadi di sini, Rp 1.500.000",
   ];
@@ -132,11 +132,11 @@ const baseReq = (messages: CompletionRequest["messages"]): CompletionRequest => 
 describe("@tahap-4 privasi: minimizeRequest (batas giliran + penyamaran pada peran non-sistem)", () => {
   it("peran system utuh (tidak disamarkan); user dan assistant disamarkan", () => {
     const { request, report } = minimizeRequest(baseReq([
-      { role: "system", content: "Admisi: hubungi 0811-0000-0000 atau admisi@contoh.test" },
-      { role: "user", content: "no saya 0812-3456-7890" },
+      { role: "system", content: "Admisi: hubungi 0811-0000-0000 atau admisi@contoh.test" }, // guard-operational:allow-g3 — nomor karangan uji penyamaran
+      { role: "user", content: "no saya 0812-3456-7890" }, // guard-operational:allow-g3 — nomor karangan uji penyamaran
       { role: "assistant", content: "baik, kami catat ani@contoh.test" },
     ]));
-    expect(request.messages[0]!.content).toBe("Admisi: hubungi 0811-0000-0000 atau admisi@contoh.test");
+    expect(request.messages[0]!.content).toBe("Admisi: hubungi 0811-0000-0000 atau admisi@contoh.test"); // guard-operational:allow-g3 — nomor karangan uji penyamaran
     expect(request.messages[1]!.content).toBe(`no saya ${PLACEHOLDER.telepon}`);
     expect(request.messages[2]!.content).toBe(`baik, kami catat ${PLACEHOLDER.email}`);
     expect(report).toEqual({ telepon: 1, email: 1, alamat: 0, identitas: 0, turnDipangkas: 0 });
@@ -150,7 +150,7 @@ describe("@tahap-4 privasi: minimizeRequest (batas giliran + penyamaran pada per
   });
   it("bawaan N = 10; data pribadi pada pesan yang DIPANGKAS tidak ikut dihitung (tidak dikirim sama sekali)", () => {
     expect(DEFAULT_MAX_TURNS).toBe(10);
-    const msgs: CompletionRequest["messages"] = [{ role: "user", content: "no lama 0811-1111-1111" }];
+    const msgs: CompletionRequest["messages"] = [{ role: "user", content: "no lama 0811-1111-1111" }]; // guard-operational:allow-g3 — nomor karangan uji penyamaran
     for (let i = 0; i < 10; i++) msgs.push({ role: "user", content: `isi ${i}` });
     const { request, report } = minimizeRequest(baseReq(msgs));
     expect(request.messages).toHaveLength(10);
@@ -158,7 +158,7 @@ describe("@tahap-4 privasi: minimizeRequest (batas giliran + penyamaran pada per
     expect(report).toMatchObject({ telepon: 0, turnDipangkas: 1 });
   });
   it("tidak mengubah masukan (objek asli utuh) dan N tidak sah dipaksa ≥ 1", () => {
-    const input = baseReq([{ role: "user", content: "0812-3456-7890" }, { role: "user", content: "halo" }]);
+    const input = baseReq([{ role: "user", content: "0812-3456-7890" }, { role: "user", content: "halo" }]); // guard-operational:allow-g3 — nomor karangan uji penyamaran
     const snap = JSON.stringify(input);
     const out = minimizeRequest(input, { maxTurns: 0 });
     expect(JSON.stringify(input)).toBe(snap);

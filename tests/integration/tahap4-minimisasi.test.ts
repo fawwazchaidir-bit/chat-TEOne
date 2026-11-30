@@ -24,7 +24,7 @@ const req = (messages: CompletionRequest["messages"]): CompletionRequest => ({ m
 describe("@tahap-4 minimisasi data di runCompletion", () => {
   it("provider menerima teks tersamar (telepon, email, alamat, identitas); system utuh; hitungan tercatat; isi asli tidak ada di baris ai_runs", async () => {
     const { seen, provider } = capture();
-    const raw = "Saya Ani, 0812-3456-7890, ani@contoh.test, NIK 3201234567890001, alamat saya: Jl. Melati No. 3 Bandung"; // alamat berlabel menyamarkan sampai akhir baris → diletakkan terakhir
+    const raw = "Saya Ani, 0812-3456-7890, ani@contoh.test, NIK 3201234567890001, alamat saya: Jl. Melati No. 3 Bandung"; // alamat berlabel menyamarkan sampai akhir baris → diletakkan terakhir // guard-operational:allow-g3 — nomor karangan uji penyamaran
     const { runId } = await runCompletion({ purpose: "simulasi", provider, request: req([{ role: "system", content: "Instruksi CONTOH" }, { role: "user", content: raw }]) });
     expect(seen).toHaveLength(1);
     const sent = JSON.stringify(seen[0]);
@@ -40,7 +40,7 @@ describe("@tahap-4 minimisasi data di runCompletion", () => {
   it("riwayat dipangkas ke AI_MAX_CONTEXT_TURNS pesan non-sistem terakhir; pesan yang dipangkas (beserta datanya) tidak pernah sampai ke provider", async () => {
     process.env.AI_MAX_CONTEXT_TURNS = "3"; resetEnvCacheForTests();
     const { seen, provider } = capture();
-    const msgs: CompletionRequest["messages"] = [{ role: "system", content: "S" }, { role: "user", content: "no lama 0811-1111-1111" }];
+    const msgs: CompletionRequest["messages"] = [{ role: "system", content: "S" }, { role: "user", content: "no lama 0811-1111-1111" }]; // guard-operational:allow-g3 — nomor karangan uji penyamaran
     for (let i = 1; i <= 4; i++) msgs.push({ role: "user", content: `isi ${i}` });
     const { runId } = await runCompletion({ purpose: "simulasi", provider, request: req(msgs) });
     expect(seen[0]!.messages.map((m) => m.content)).toEqual(["S", "isi 2", "isi 3", "isi 4"]);
