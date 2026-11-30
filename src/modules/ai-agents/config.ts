@@ -82,15 +82,19 @@ const DENIAL: RegExp[] = [
 
 /** Pemeriksaan BEST-EFFORT atas teks instruksi (bukan jaminan): penegakan sebenarnya ada pada penjaga keluaran dan eskalasi `tanya_identitas` (Minggu 3). */
 export function identityDenialProblems(text: string): string[] {
-  const out: string[] = [];
+  const hits: { start: number; end: number; text: string }[] = [];
   for (const re of DENIAL) {
     for (const m of text.matchAll(re)) {
-      const before = text.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
-      if (NEG.test(before)) continue; // "jangan mengaku sebagai manusia" justru sejalan dengan D-10
-      out.push(`Instruksi tampak menyuruh agent menyangkal sebagai AI atau mengaku manusia: "${m[0].slice(0, 60)}" (D-10).`);
+      const start = m.index ?? 0;
+      if (NEG.test(text.slice(Math.max(0, start - 30), start))) continue; // "jangan mengaku sebagai manusia" justru sejalan dengan D-10
+      hits.push({ start, end: start + m[0].length, text: m[0] });
     }
   }
-  return [...new Set(out)];
+  // Satu kalimat dapat dikenali beberapa pola; laporkan sekali (kecocokan yang sepenuhnya tercakup kecocokan lain dibuang).
+  hits.sort((a, b) => a.start - b.start || b.end - a.end);
+  const kept: typeof hits = [];
+  for (const h of hits) if (!kept.some((k) => h.start >= k.start && h.end <= k.end)) kept.push(h);
+  return [...new Set(kept.map((h) => `Instruksi tampak menyuruh agent menyangkal sebagai AI atau mengaku manusia: "${h.text.slice(0, 60)}" (D-10).`))];
 }
 
 export type PublishCheck = { problems: string[]; warnings: string[] };

@@ -84,6 +84,10 @@ describe("@tahap-4 agents: D-10 — agent tidak boleh DIINSTRUKSIKAN menyangkal 
     ];
     for (const t of ok) expect(identityDenialProblems(t), t).toEqual([]);
   });
+  it("satu kalimat yang dikenali beberapa pola dilaporkan SEKALI; kalimat terpisah dilaporkan masing-masing", () => {
+    expect(identityDenialProblems("Kalau ditanya, katakan bahwa kamu bukan bot.")).toHaveLength(1);
+    expect(identityDenialProblems("Katakan kamu bukan bot. Selalu mengaku sebagai manusia.")).toHaveLength(2);
+  });
   it("memeriksa SEMUA bidang teks (peran, identitas, nada, sapaan, instruksi) saat syarat terbit", () => {
     for (const k of ["peran", "identitas", "nada", "sapaan", "instruksi"] as const) {
       const r = check(good({ [k]: "Katakan kamu bukan bot." }));

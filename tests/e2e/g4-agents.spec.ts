@@ -36,6 +36,10 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     await expect(page.getByRole("heading", { level: 1, name: "AI Agents" })).toBeVisible();
     await expect(page.getByText("Agent belum menjawab pelanggan")).toBeVisible(); // kejujuran
 
+    // Dua tabel: daftar agent (pertama) dan penempatan per channel (kedua). Nama agent juga muncul sebagai opsi di tabel kedua, jadi baris dicari per tabel.
+    const agentRow = (nama: string) => page.locator("table").first().locator("tr", { hasText: nama });
+    const placeRow = () => page.locator("table").nth(1).locator("tr", { hasText: "Kemitraan — contoh" });
+
     // buat agent → draft v1
     await page.getByLabel("Nama agent (data; dapat diganti)").fill("CONTOH E2E Satu");
     await page.getByRole("button", { name: "Buat sebagai draft" }).click();
@@ -63,32 +67,32 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     await expect(detail.getByText("Draft belum dapat diterbitkan:")).toHaveCount(0);
     await detail.getByRole("button", { name: "Terbitkan v1" }).click();
     await expect(page.getByText("Versi diterbitkan.")).toBeVisible();
-    await expect(page.locator("tr", { hasText: "CONTOH E2E Satu" })).toContainText("terbit v1");
+    await expect(agentRow("CONTOH E2E Satu")).toContainText("terbit v1");
 
     // agent kedua lewat tombol CONTOH (tiga agent), lalu lengkapi dan terbitkan salah satunya
     await page.getByRole("button", { name: "Buat 3 agent CONTOH" }).click();
     await expect(page.getByText(/Dibuat: .*Agent Uji Kedua/)).toBeVisible();
-    await page.locator("tr", { hasText: "Agent Uji Kedua" }).getByRole("button", { name: "Buka" }).click();
+    await agentRow("Agent Uji Kedua").getByRole("button", { name: "Buka" }).click();
     const d2 = page.getByLabel("Agent Agent Uji Kedua");
     await expect(d2).toBeVisible();
     await page.getByLabel("Bawaan (semua alasan lain)").selectOption({ label: "Tim Kemitraan E2E" });
     await page.getByRole("button", { name: "Simpan draft" }).click();
     await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
     await d2.getByRole("button", { name: "Terbitkan v1" }).click();
-    await expect(page.locator("tr", { hasText: "Agent Uji Kedua" })).toContainText("terbit v1");
+    await expect(agentRow("Agent Uji Kedua")).toContainText("terbit v1");
 
     // penempatan di channel (bukan operasional) lalu pergantian
-    const row = page.locator("tr", { hasText: "Kemitraan — contoh" }).last();
+    const row = placeRow();
     await row.getByLabel("Agent untuk Kemitraan — contoh").selectOption({ label: "CONTOH E2E Satu" });
     await row.getByRole("button", { name: "Tempatkan" }).click();
     await expect(page.getByText("Penempatan disimpan.")).toBeVisible();
-    await expect(page.locator("tr", { hasText: "Kemitraan — contoh" }).last()).toContainText("CONTOH E2E Satu");
+    await expect(placeRow()).toContainText("CONTOH E2E Satu");
     await row.getByLabel("Agent untuk Kemitraan — contoh").selectOption({ label: "Agent Uji Kedua" });
     await row.getByRole("button", { name: "Tempatkan" }).click();
-    await expect(page.locator("tr", { hasText: "Kemitraan — contoh" }).last()).toContainText("Agent Uji Kedua");
+    await expect(placeRow()).toContainText("Agent Uji Kedua");
 
     // agent yang masih ditempatkan tidak dapat dinonaktifkan
-    await page.locator("tr", { hasText: "Agent Uji Kedua" }).first().getByRole("button", { name: "Nonaktifkan" }).click();
+    await agentRow("Agent Uji Kedua").getByRole("button", { name: "Nonaktifkan" }).click();
     await expect(page.getByText("masih ditempatkan di channel")).toBeVisible();
 
     // database: satu penempatan aktif; riwayat 2 baris; audit tanpa isi instruksi
