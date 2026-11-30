@@ -75,3 +75,6 @@ Tidak ada akses Meta/Halo AI; tidak ada nomor operasional; data uji sintetis (do
 - Baseline (Vitest / E2E): `@tahap-1` **186**/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **369**/3.
 - Sebelum digabung dengan butir 8: dua putaran gagal karena guard G3 (nomor karangan di tes) dan tes batas modul provider — diperbaiki (lihat bagian 4 dan ADR-0020 §8–9).
 - Setelah digabung dengan butir 8: mutasi runner diulang (kirim input mentah, minimisasi dibuang, `redactions` tidak dicatat, `redactions` tidak ditulis reservasi) — 4 dari 4 tertangkap.
+
+### Verifikasi penuh setelah perbaikan audit (commit `29222cb`)
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks`, alat tidak ada di sandbox; bukan bukti lulus). **Vitest 946 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline `@tahap-4` naik 369 → **401** (+32 tes: F-1 5, F-2/F-3b/F-3 di unit penyamaran); `@tahap-1` 186, `@tahap-2` 258, `@tahap-3` 101 tidak berubah.
