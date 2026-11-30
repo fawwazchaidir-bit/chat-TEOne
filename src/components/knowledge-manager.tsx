@@ -93,6 +93,7 @@ export function KnowledgeManager({ items, agents, canManage, canPublish }: { ite
         <strong>Knowledge belum dipakai AI</strong> (<Badge kind="na">Belum tersedia</Badge> — pemakaian oleh agent dibuat pada tahap berikutnya). Hanya versi <strong>terbit</strong> dari sumber <strong>aktif</strong> yang kelak boleh dibaca, dan hanya oleh agent yang <strong>dipilih</strong> versi agent itu <em>dan</em> <strong>diizinkan</strong> sumbernya. Harga, jadwal, dan link <strong>tidak</strong> diambil dari sini (hanya dari Kartu Program/Jadwal Aktif). Jangan unggah data pelanggan atau rahasia.
       </div>
 
+      <Feedback error={a.error} ok={a.ok} />
       {canManage && (
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Tambah sumber</h2>
@@ -109,7 +110,6 @@ export function KnowledgeManager({ items, agents, canManage, canPublish }: { ite
               <><label htmlFor="kn-file">Berkas {KIND[nw.kind]} (maks {MAX_FILE_BYTES / 1048576} MB)</label><input id="kn-file" type="file" accept={ACCEPT[nw.kind]} onChange={(e: ChangeEvent<HTMLInputElement>) => { setFile(e.target.files?.[0] ?? null); a.setError(null); }} />
                 <p className="small muted">PDF harus berbasis teks (hasil scan/gambar ditolak; OCR di luar lingkup). Berkas yang terlindungi kata sandi ditolak.</p></>
             )}
-            <Feedback error={a.error} ok={a.ok} />
             <button type="submit" disabled={a.pending}>Simpan sebagai draft</button>
           </form>
         </div>
@@ -154,8 +154,7 @@ export function KnowledgeManager({ items, agents, canManage, canPublish }: { ite
                 <><label htmlFor="ed-file">Ganti berkas (opsional)</label><input id="ed-file" type="file" accept={ACCEPT[detail.source.kind]} onChange={(e) => setEditFile(e.target.files?.[0] ?? null)} />
                   <details open><summary>Isi hasil ekstraksi (hanya baca)</summary><pre className="mono small" style={{ whiteSpace: "pre-wrap" }}>{detail.draftText ?? detail.publishedText ?? "(kosong)"}</pre></details></>
               )}
-              <Feedback error={a.error} ok={a.ok} />
-              <button type="submit" disabled={a.pending}>Simpan draft</button>
+                <button type="submit" disabled={a.pending}>Simpan draft</button>
             </form>
           ) : (
             <details open><summary>Isi (hanya baca)</summary><pre className="mono small" style={{ whiteSpace: "pre-wrap" }}>{detail.draftText ?? detail.publishedText ?? "(kosong)"}</pre></details>

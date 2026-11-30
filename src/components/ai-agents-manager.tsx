@@ -67,12 +67,12 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
         <strong>Agent belum menjawab pelanggan</strong> (<Badge kind="na">Belum tersedia</Badge> — pipeline jawab dibuat pada Minggu 3). Halaman ini mengatur agent, sumber yang boleh dibaca, dan penempatannya. Sumber dibaca hanya bila <strong>dua pihak setuju</strong>: versi agent <em>memilih</em> sumber dan sumber <em>mengizinkan</em> agent. Harga, jadwal, dan link hanya dari Kartu Program/Jadwal Aktif.
       </div>
 
+      <Feedback error={a.error} ok={a.ok} />
       {canManage && (
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Buat agent</h2>
           <form onSubmit={create} aria-label="Buat agent">
             <div className="row"><div><label htmlFor="ag-name">Nama agent (data; dapat diganti)</label><input id="ag-name" required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></div></div>
-            <Feedback error={a.error} ok={a.ok} />
             <button type="submit" disabled={a.pending}>Buat sebagai draft</button>{" "}
             <button type="button" className="secondary" disabled={a.pending || isProduction} onClick={() => void samples()} title={isProduction ? "Tidak tersedia di production" : undefined}>Buat 3 agent CONTOH</button>
           </form>
@@ -143,8 +143,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                     <select id={`es-${r}`} value={form.team[r] ?? ""} onChange={(e) => setF("team", { ...form.team, [r]: e.target.value })}><option value="">{r === "default" ? "— pilih tim (wajib) —" : "— memakai bawaan —"}</option>{options.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
                 ))}
               </fieldset>
-              <Feedback error={a.error} ok={a.ok} />
-              <button type="submit" disabled={a.pending}>Simpan draft</button>
+                <button type="submit" disabled={a.pending}>Simpan draft</button>
             </form>
           ) : <p className="muted">Tidak ada konfigurasi untuk ditampilkan.</p>}
 
