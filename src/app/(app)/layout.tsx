@@ -4,6 +4,7 @@ import { CsrfProvider } from "@/components/client";
 import { LogoutButton } from "@/components/auth-forms";
 import { NotAvailable } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
+import { getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 
 const FUTURE = [
@@ -17,6 +18,7 @@ const FUTURE = [
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireFull();
   const p = ctx.perms;
+  const openTrip = ctx.user.isSuperAdmin ? await getOpenTrip() : null; // notifikasi Super Admin: batas biaya AI tercapai (butir 8)
   const inboxOn = await isFeatureEnabled("inbox");
   const cardsOn = await isFeatureEnabled("ai_agents"); // Tahap 4: Kartu Program & Jadwal Aktif (modul lain Tahap 4 tetap "belum tersedia")
   const seeCards = cardsOn && (p.can("programcard.manage") || p.can("programcard.publish"));
@@ -65,7 +67,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <LogoutButton />
           </div>
         </aside>
-        <main className="main">{children}</main>
+        <main className="main">
+          {openTrip && (
+            <div className="card" role="alert" style={{ borderColor: "var(--bad, #b00020)" }}>
+              <strong>AI dihentikan: {TRIP_LABEL[openTrip.reason as TripReason]}.</strong> {openTrip.escalatedConversations} percakapan berjalan dieskalasi ke admin. AI tidak menyala kembali sendiri.{" "}
+              <Link href="/pengaturan">Tinjau di Pengaturan organisasi</Link>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </CsrfProvider>
   );

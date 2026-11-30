@@ -39,6 +39,11 @@ const schema = z.object({
   /** `deny` = tiap permintaan meminta penyedia yang TIDAK menyimpan/melatih dari data (lapis kedua; D-09 juga mematikan opsi di akun). `tidak_dikirim` = jangan kirim preferensi itu. */
   OPENROUTER_DATA_COLLECTION: z.enum(["deny", "tidak_dikirim"]).default("deny"),
   /** ASUMSI awal D-09 (`claude-haiku-5-5`); format ID penyedia BELUM diverifikasi ke katalog resmi — dapat diganti tanpa kode, dan per agent. */
+  // ── Tahap 4 butir 8 (ADR-0019): penjaga biaya. Batas GABUNGAN staging+production (USD 20) dijaga di akun OpenRouter (keputusan pemilik 30 Nov); aplikasi
+  // menegakkan batas yang SAMA untuk lingkungan ini dari `ai_runs` (lapis kedua) dan menganggap penolakan kredit penyedia (402) sebagai batas tercapai.
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(1000).default(20),
+  // Perkiraan konservatif per panggilan yang biayanya BELUM diketahui / sedang berjalan (cadangan). ASUMSI 0,05 ≈ batas atas satu panggilan model kecil (maks. 8192 token keluaran).
+  AI_UNKNOWN_RUN_COST_USD: z.coerce.number().positive().max(10).default(0.05),
   AI_DEFAULT_MODEL: z.string().max(120).regex(MODEL_ID_RE, "AI_DEFAULT_MODEL tidak sah").default("anthropic/claude-haiku-5-5"),
 });
 

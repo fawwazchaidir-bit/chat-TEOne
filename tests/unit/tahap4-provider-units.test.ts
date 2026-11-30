@@ -225,7 +225,7 @@ describe("@tahap-4 provider: batas modul (AGENTS.md §5, ADR-0018)", () => {
     expect(mentions.sort()).toEqual(["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"]);
   });
   it("folder provider hanya mengimpor yang diizinkan (tanpa Meta, outbox, inbox, otomatisasi, knowledge, program-cards); tanpa karakter tersembunyi", () => {
-    const ALLOWED = [/^\.\//, /^drizzle-orm$/, /^@\/db\//, /^@\/lib\/env$/];
+    const ALLOWED = [/^\.\//, /^drizzle-orm$/, /^@\/db\//, /^@\/lib\/env$/, /^\.\.\/budget-trip$/]; // ../budget-trip = tindakan batas biaya (ADR-0019): menyalakan kill switch + eskalasi lewat antarmuka modul
     const dir = join(root, "src/modules/ai-agents/provider");
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
       const src = readFileSync(join(dir, f), "utf8");

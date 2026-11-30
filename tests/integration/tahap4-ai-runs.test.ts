@@ -104,6 +104,7 @@ describe("@tahap-4 ai_runs: kegagalan dicatat dengan kategori, tanpa percobaan u
       const row = (await q("select * from ai_runs where id = $1", [runId]))[0];
       expect(row, label).toMatchObject({ status: "gagal", error_category: cat, http_status: status, cost_usd: null, finished_at: expect.anything() });
       expect(JSON.stringify(row), label).not.toContain("PROMPT-RAHASIA-UJI");
+      await ownerQuery("truncate ai_budget_trips"); // butir 8: 402 (kredit_habis) kini membuka catatan batas biaya yang memblokir panggilan berikutnya; perilaku itu diuji di tahap4-budget.test.ts
     }
   });
   it("timeout → gagal 'timeout'", async () => {

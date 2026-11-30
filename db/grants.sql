@@ -17,6 +17,7 @@ $$;
 DO $$
 BEGIN
   IF to_regclass('public.ai_runs') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_runs FROM teone_app; END IF;
+  IF to_regclass('public.ai_budget_trips') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_budget_trips FROM teone_app; END IF;
 END
 $$;
 -- Aplikasi tidak boleh menyentuh riwayat migrasi.
