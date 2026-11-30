@@ -13,5 +13,11 @@ BEGIN
   IF to_regclass('public.conversation_notes') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON conversation_notes FROM teone_app; END IF;
 END
 $$;
+-- Tahap 4 butir 7: catatan pemakaian AI tidak boleh dihapus aplikasi (trigger di migrasi 0011 menegakkannya juga untuk pemilik; UPDATE tetap ada untuk menyelesaikan baris `berjalan`).
+DO $$
+BEGIN
+  IF to_regclass('public.ai_runs') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_runs FROM teone_app; END IF;
+END
+$$;
 -- Aplikasi tidak boleh menyentuh riwayat migrasi.
 REVOKE ALL ON SCHEMA drizzle FROM teone_app;

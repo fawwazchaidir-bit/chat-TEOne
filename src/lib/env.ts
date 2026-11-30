@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** ID model penyedia (mis. `vendor/nama-model:varian`). Bukan rahasia; dibatasi karakternya agar tidak dapat menyelundupkan apa pun ke URL/badan permintaan. */
+export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*(\/[A-Za-z0-9][A-Za-z0-9._:-]*){0,2}$/;
+
 const schema = z.object({
   APP_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
@@ -26,6 +29,17 @@ const schema = z.object({
   WORKER_INLINE: z.enum(["true", "false"]).default("true"),
   /** Tahap 3: jeda (ms) sebelum job AI SIMULASI dijalankan — hanya untuk uji kill switch/pengambilalihan; 0 = langsung. */
   AI_SIM_DELAY_MS: z.coerce.number().int().min(0).max(600000).default(0),
+  // ── Tahap 4 butir 7 (ADR-0018): adapter provider AI. `mock` (bawaan) tidak memakai jaringan; `openrouter` butuh OPENROUTER_API_KEY dari secret store
+  //    per lingkungan (TIDAK PERNAH dicatat, disimpan di DB, atau dikembalikan ke UI). Mock tidak diizinkan di production (dijaga kode).
+  AI_PROVIDER: z.enum(["mock", "openrouter"]).default("mock"),
+  OPENROUTER_API_KEY: z.string().min(8).optional(),
+  /** Hanya `openrouter.ai` (https) di staging/production; localhost (mock server uji) hanya di non-production. */
+  OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
+  OPENROUTER_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
+  /** `deny` = tiap permintaan meminta penyedia yang TIDAK menyimpan/melatih dari data (lapis kedua; D-09 juga mematikan opsi di akun). `tidak_dikirim` = jangan kirim preferensi itu. */
+  OPENROUTER_DATA_COLLECTION: z.enum(["deny", "tidak_dikirim"]).default("deny"),
+  /** ASUMSI awal D-09 (`claude-haiku-5-5`); format ID penyedia BELUM diverifikasi ke katalog resmi — dapat diganti tanpa kode, dan per agent. */
+  AI_DEFAULT_MODEL: z.string().max(120).regex(MODEL_ID_RE, "AI_DEFAULT_MODEL tidak sah").default("anthropic/claude-haiku-5-5"),
 });
 
 export type Env = z.infer<typeof schema>;
