@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { MODEL_ID_RE } from "@/lib/env";
 
 /** Alasan eskalasi (D-10, D-20, D-22, D-23, D-29, D-30). Pesan pengantar per alasan dibuat pada Minggu 3 (butir 12); di sini hanya alasan → tim tujuan. */
 export const ESCALATION_REASONS = ["default", "tanya_identitas", "batas_balasan_ai", "minta_manusia", "keluhan", "di_luar_knowledge", "bantuan_pendaftaran", "komersial", "waitlist", "lead_b2b", "haccp_akhir"] as const;
@@ -33,6 +34,8 @@ export const agentConfigV1 = z.object({
   sapaan: z.string().trim().max(200).default(""),
   emoji: z.object({ mode: z.enum(["tidak", "terbatas"]).default("terbatas"), diizinkan: z.array(z.string().refine(isSingleEmoji, "Bukan satu emoji.")).max(10).default([]) }).strict().default({ mode: "terbatas", diizinkan: [] }),
   batasGaya: z.object({ maksKalimat: z.number().int().min(1).max(20), maksKataPerKalimat: z.number().int().min(3).max(100), maksPertanyaan: z.number().int().min(0).max(5) }).strict().default({ maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 }),
+  /** ID model penyedia untuk agent ini (D-09: tanpa penguncian penyedia; UAT membandingkan model). Kosong = bawaan lingkungan (`AI_DEFAULT_MODEL`). */
+  model: z.string().trim().max(120).refine((v) => v === "" || MODEL_ID_RE.test(v), "ID model tidak sah.").default(""),
   instruksi: z.string().max(20_000).default(""),
   eskalasi: z.array(z.object({ alasan: z.enum(ESCALATION_REASONS), timId: z.uuid().nullable() }).strict()).max(ESCALATION_REASONS.length).default([])
     .refine((a) => new Set(a.map((x) => x.alasan)).size === a.length, "Alasan eskalasi tidak boleh ganda."),

@@ -125,6 +125,9 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                 <div><label htmlFor="cf-sapaan">Sapaan</label><input id="cf-sapaan" value={form.sapaan} maxLength={200} onChange={(e) => setF("sapaan", e.target.value)} /></div>
               </div>
               <div className="row">
+                <div><label htmlFor="cf-model">Model (opsional; kosong = bawaan lingkungan)</label><input id="cf-model" value={form.model} maxLength={120} placeholder="vendor/nama-model" onChange={(e) => setF("model", e.target.value)} /></div>
+              </div>
+              <div className="row">
                 <div><label htmlFor="cf-emoji-mode">Emoji</label><select id="cf-emoji-mode" value={form.emoji.mode} onChange={(e) => setF("emoji", { ...form.emoji, mode: e.target.value as "tidak" | "terbatas" })}><option value="terbatas">Terbatas pada daftar</option><option value="tidak">Tidak memakai emoji</option></select></div>
                 <div><label htmlFor="cf-emoji">Emoji yang diizinkan (pisahkan spasi)</label><input id="cf-emoji" value={form.emojiText} onChange={(e) => setF("emojiText", e.target.value)} /></div>
               </div>
