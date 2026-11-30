@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, type Executor } from "@/db/client";
 import {
-  aiAgents, aiAgentVersionSources, aiAgentVersions, aiChannelAgents, channels, knowledgeSourceAgents, knowledgeSources, programCardAgents, programCards, programCardVersions, teams,
+  aiAgents, aiAgentVersionSources, aiAgentVersions, aiChannelAgents, aiRuns, channels, knowledgeSourceAgents, knowledgeSources, programCardAgents, programCards, programCardVersions, teams,
 } from "@/db/schema";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { getEnv } from "@/lib/env";
@@ -98,6 +98,8 @@ export async function deleteAgent(ctx: Ctx, id: string) {
     if (nonDraft.length > 0) reasons.push("sudah pernah diterbitkan (riwayat versi harus tetap ada)");
     const owned = await tx.select({ id: knowledgeSources.id }).from(knowledgeSources).where(eq(knowledgeSources.ownerAgentId, id));
     if (owned.length > 0) reasons.push("memiliki knowledge khusus agent");
+    const [{ n: runs }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(aiRuns).where(eq(aiRuns.agentId, id))) as [{ n: number }];
+    if (runs > 0) reasons.push("memiliki catatan pemakaian AI (tidak boleh dihapus)");
     if (reasons.length > 0) throw conflict("AGENT_TIDAK_DAPAT_DIHAPUS", `Agent tidak dapat dihapus: ${reasons.join("; ")}. Nonaktifkan saja.`, { reasons });
     const vids = (await tx.select({ id: aiAgentVersions.id }).from(aiAgentVersions).where(eq(aiAgentVersions.agentId, id))).map((v) => v.id);
     if (vids.length > 0) {

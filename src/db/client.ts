@@ -45,6 +45,8 @@ export const PG_ERR = {
   BATCH_VERSION_BUMP: "TE020", BATCH_KODE_IMMUTABLE: "TE021", BATCH_ONLY_DRAFT_DELETE: "TE022",
   // Tahap 4 (migrasi 0010): data penawaran pada baris jadwal TERBIT tidak berubah selagi terbit; baris tutup tidak dibuka lagi tanpa terbit ulang.
   BATCH_TERBIT_LOCKED: "TE023",
+  // Tahap 4 butir 7 (migrasi 0011): catatan pemakaian AI (`ai_runs`) hanya bertambah; satu-satunya perubahan sah = `berjalan` → `ok`/`gagal` sekali.
+  AI_RUN_LOCKED: "TE030",
 } as const;
 
 export function pgErrorCode(e: unknown): string | undefined {

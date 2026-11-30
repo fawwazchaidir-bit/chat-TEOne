@@ -512,7 +512,13 @@ describe("@tahap-4 agents: hapus agent (hanya yang belum pernah dipakai)", () =>
     const owner = (await w.both.post("/api/v1/ai-agents", { name: "Pemilik knowledge" })).body.id as string;
     await rawKnowledge("Milik", "isi", { scope: "agent", owner });
     expect((await w.both.delete(`/api/v1/ai-agents/${owner}`)).body.error.details.reasons).toEqual(["memiliki knowledge khusus agent"]);
-    expect((await q("select count(*)::int n from ai_agents"))[0].n).toBe(3);
+    // butir 7: agent yang pernah dipakai panggilan model (ai_runs, termasuk simulasi pada draft) tidak boleh dihapus — catatan pemakaian tidak boleh yatim
+    const used = (await w.both.post("/api/v1/ai-agents", { name: "Pernah dipanggil" })).body.id as string;
+    await ownerQuery("insert into ai_runs(purpose, environment, provider, requested_model, agent_id) values('simulasi','test','mock','m',$1)", [used]);
+    const blocked = await w.both.delete(`/api/v1/ai-agents/${used}`);
+    expect([blocked.status, blocked.body.error.code]).toEqual([409, "AGENT_TIDAK_DAPAT_DIHAPUS"]);
+    expect(blocked.body.error.details.reasons.join()).toContain("catatan pemakaian AI");
+    expect((await q("select count(*)::int n from ai_agents"))[0].n).toBe(4);
   });
 });
 
