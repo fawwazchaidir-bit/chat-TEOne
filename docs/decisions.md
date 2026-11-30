@@ -117,15 +117,3 @@ Kolom: 7 kolom yang telah disepakati (Judul, Status, Chat terkait, Deskripsi, Pr
 
 Angka-angka di atas **usulan**, bukan nasihat hukum.
 
----
-
-## Keputusan tambahan — jawaban pemilik 29 Nov 2026 atas ASUMSI Tahap 4 butir 2–4
-
-Dicatat dari jawaban pemilik atas daftar ASUMSI di PR [#13](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/13), [#14](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/14), dan [#15](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/15) (jawaban: **"oke setuju"** untuk keempatnya). Bagian ini sengaja diletakkan di akhir berkas agar tidak bentrok dengan baris tabel Ringkasan yang ditambah branch auditor (D-32, D-33); boleh dipindahkan ke tabel Ringkasan saat merge.
-
-| ID | Keputusan | Usulan default | Dibutuhkan sebelum | Status | Keputusan akhir | Oleh / tanggal |
-|---|---|---|---|---|---|---|
-| D-27 (diperbarui) | Arti cut-off "23.59 WIB" | Pembanding strik | Tahap 4 | **Diputuskan** | Cut-off "23.59 WIB" = batch **tutup pada 23:59:00**, bukan 23:59:59 (ADR-0014). Pemilik yang ingin sampai akhir menit mengisi `23:59:59`. *(Sudah tercatat pada baris D-27 di branch auditor; ditulis ulang di sini hanya sebagai bukti jawaban.)* | Pemilik proyek / 29 Nov 2026 |
-| D-34 | Siapa yang boleh menerbitkan Kartu Program dan baris JADWAL AKTIF | Penerbit boleh orang yang sama dengan pengimpor | Tahap 4 butir 3 | **Diputuskan** | Penerbit **boleh sama** dengan pengimpor (tidak ada syarat dua orang). Izin tetap terpisah: `programcard.manage` (impor/ubah) dan `programcard.publish` (terbitkan/arsipkan). ADR-0015 | Pemilik proyek / 29 Nov 2026 |
-| D-35 | Perilaku saat data penawaran pada baris JADWAL AKTIF yang sudah **terbit** diubah | Otomatis kembali ke draft | Tahap 4 butir 3 | **Diputuskan** | Baris terbit yang data penawarannya (tanggal, harga, DP, link, cut-off, dll.) diubah **otomatis kembali ke draft** dan tidak ditawarkan sampai diterbitkan ulang (bukan menolak perubahan). Menutup (Tutup/Penuh) tidak mengembalikan ke draft. Ditegakkan layanan + pemicu database TE023. ADR-0015 | Pemilik proyek / 29 Nov 2026 |
-| D-36 | Alasan "perlu ditinjau" pada satu percakapan (D-26) | Satu alasan; alasan lama tidak ditimpa | Tahap 4 butir 4 | **Diputuskan** | Satu percakapan menampilkan **satu** alasan "perlu ditinjau"; alasan yang sudah ada **tidak ditimpa** oleh alasan baru. Setelah ditinjau, alasan berikutnya dapat muncul | Pemilik proyek / 29 Nov 2026 |
