@@ -260,7 +260,7 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
                 <Badge kind={i.aiStatus === "aktif" ? "sample" : "na"}>{i.aiStatus === "aktif" ? "AI Aktif" : "AI Off"}</Badge>
                 {i.escalated && <Badge kind="bad">Eskalasi</Badge>}
                 {i.strayLead && <Badge kind="warn">Lead nyasar</Badge>}
-                {i.reviewFlag && <Badge kind="warn">Perlu ditinjau</Badge>}
+                {i.reviewFlag && <span title={reviewReasonText(i.reviewFlag)}><Badge kind="warn">Perlu ditinjau</Badge></span>}
                 {i.teamName && <Badge>{i.teamName}</Badge>}
                 {i.assigneeName && <span className="small muted">PIC: {i.assigneeName}</span>}
               </div>
@@ -314,7 +314,7 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
         <div><h2 style={{ margin: 0 }}>{c.contactName ?? "Tanpa nama"}</h2><div className="small muted">{c.identity ?? "—"} · {c.channelName}</div></div>
         <div className="small">{detail.window.open ? <Badge kind="ok">Jendela layanan terbuka{detail.window.closesAt ? ` s.d. ${timeLabel(detail.window.closesAt)}` : ""}</Badge> : <Badge kind="bad">Jendela layanan tertutup</Badge>}</div>
       </header>
-      {c.reviewFlag && <Notice kind="warn">Urutan/waktu pesan tidak dapat dipastikan sehingga otomatisasi TIDAK memprosesnya. Tinjau lalu tandai selesai. <ReviewButton id={c.id} onDone={onChanged} /></Notice>}
+      {c.reviewFlag && <Notice kind="warn">{reviewReasonText(c.reviewFlag)} Tinjau lalu tandai selesai. <ReviewButton id={c.id} onDone={onChanged} /></Notice>}
       <div className="thread-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
         {thread.hasMore && <p className="small muted">Menampilkan {thread.messages.length} pesan terbaru.</p>}
         {merged.length === 0 && <p className="muted">Belum ada pesan.</p>}
@@ -325,6 +325,13 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
       <Composer detail={detail} onSent={onChanged} />
     </>
   );
+}
+
+/** Alasan tanda "perlu ditinjau" (nilai = `REVIEW_REASON` di modul conversations-messages; tidak diimpor karena berkas ini komponen klien). */
+function reviewReasonText(flag: string): string {
+  if (flag === "pesan_terlambat") return "Pesan pelanggan tiba lebih dari 10 menit setelah waktunya, sehingga otomatisasi TIDAK memprosesnya (D-26).";
+  if (flag === "urutan_tidak_pasti") return "Urutan/waktu pesan tidak dapat dipastikan sehingga otomatisasi TIDAK memprosesnya.";
+  return "Percakapan ini ditandai untuk ditinjau.";
 }
 
 function ReviewButton({ id, onDone }: { id: string; onDone: () => void }) {
