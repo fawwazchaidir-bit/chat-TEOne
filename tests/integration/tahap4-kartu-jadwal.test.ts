@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { JADWAL_HEADER } from "@/modules/program-cards";
+import { batchDbError } from "@/modules/program-cards/jadwal";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { makeChannel, makeRole, makeUser, loginFull } from "../helpers/fixtures";
 import { enableFlag } from "../helpers/inbox";
@@ -419,6 +420,62 @@ describe("@tahap-4 JADWAL AKTIF: terbit/draft — data penawaran pada baris TERB
     expect(by["CONTOH-KURANG"]!.kelengkapan).toEqual(["investasi", "link pendaftaran"]);
     const filtered = (await w.both.get("/api/v1/program-batches?kode=contoh-a&publish=draft")).body.items as { batchCode: string }[];
     expect(filtered.map((i) => i.batchCode)).toEqual(["CONTOH-KURANG"]);
+  });
+});
+
+describe("@tahap-4 audit B-1: mengubah KOTA / SKEMA / KODE BATCH pada baris TERBIT → kembali ke draft (bukan HTTP 500)", () => {
+  const publishAll = async (c: { post: (p: string, b?: unknown) => Promise<R> }) => { const ids = (await q("select id from program_batches where publish_status = 'draft'")).map((x) => x.id); return c.post("/api/v1/program-batch-publications", { ids }); };
+  const fields: [string, string, string, string][] = [["kota", "Kota", "Bandung", "city"], ["skema", "Skema", "Skema Baru", "skema"], ["batchCode", "Kode batch", "CONTOH-777", "batch_code"]];
+
+  for (const [field, , value, column] of fields) {
+    it(`PATCH ${field} pada baris terbit → 200, kembaliKeDraft true, nilai berubah, versi naik 1, tidak ditawarkan sampai terbit ulang`, async () => {
+      const w = await world();
+      await importBatches(w.both, csv([base({ Kota: "Jakarta", Skema: "Skema Lama" })]));
+      await publishAll(w.both);
+      const row = (await q("select id, version from program_batches"))[0];
+      const r = await w.manage.patch(`/api/v1/program-batches/${row.id}`, { expectedVersion: row.version, [field]: value });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toMatchObject({ publishStatus: "draft", kembaliKeDraft: true, version: row.version + 1 });
+      const after = (await q(`select publish_status, published_by, published_at, ${column === "city" ? "kota" : column} as v from program_batches`))[0];
+      expect(after).toEqual({ publish_status: "draft", published_by: null, published_at: null, v: value });
+      const item = (await w.manage.get("/api/v1/program-batches")).body.items.find((i: { id: string }) => i.id === row.id);
+      expect(item).toMatchObject({ publishStatus: "draft", offerable: false });
+      expect((await publishAll(w.both)).body.published).toBe(1); // dapat diterbitkan ulang
+    });
+  }
+
+  it("ketiga bidang itu pada baris DRAFT tetap diubah biasa (tanpa 'kembali ke draft'); nilai yang sama = tidak ada perubahan penawaran", async () => {
+    const w = await world();
+    await importBatches(w.both, csv([base({ Kota: "Jakarta" })]));
+    const row = (await q("select id, version from program_batches"))[0];
+    const r = await w.manage.patch(`/api/v1/program-batches/${row.id}`, { expectedVersion: row.version, kota: "Bandung" });
+    expect(r.body).toMatchObject({ publishStatus: "draft", kembaliKeDraft: false });
+    await publishAll(w.both);
+    const row2 = (await q("select id, version from program_batches"))[0];
+    const same = await w.manage.patch(`/api/v1/program-batches/${row2.id}`, { expectedVersion: row2.version, kota: "Bandung", internalNote: "catatan baru" });
+    expect(same.body).toMatchObject({ publishStatus: "terbit", kembaliKeDraft: false }); // kota sama; catatan internal bukan data penawaran
+  });
+
+  it("identitas baris bentrok dengan baris lain → 409 BARIS_SUDAH_ADA (bukan 500)", async () => {
+    const w = await world();
+    await importBatches(w.both, csv([base({ Kota: "Jakarta" }), base({ Kota: "Bandung" })]));
+    await publishAll(w.both);
+    const rows = await q("select id, version, kota from program_batches order by kota");
+    const r = await w.manage.patch(`/api/v1/program-batches/${rows[0].id}`, { expectedVersion: rows[0].version, kota: "Jakarta" });
+    expect([r.status, r.body.error.code]).toEqual([409, "BARIS_SUDAH_ADA"]);
+  });
+
+  it("penjaga DB TE020–TE023 dipetakan ke 409 yang jelas (lapisan kedua), galat lain tidak ikut dipetakan", () => {
+    const e = (code: string) => Object.assign(new Error("x"), { code });
+    const code = (c: string) => batchDbError(e(c));
+    expect([code("TE020")?.status, code("TE020")?.code]).toEqual([409, "VERSION_CONFLICT"]);
+    expect([code("TE021")?.status, code("TE021")?.code]).toEqual([409, "KODE_TIDAK_DAPAT_DIUBAH"]);
+    expect([code("TE022")?.status, code("TE022")?.code]).toEqual([409, "BARIS_BUKAN_DRAFT"]);
+    expect([code("TE023")?.status, code("TE023")?.code]).toEqual([409, "BARIS_TERBIT_TERKUNCI"]);
+    expect(batchDbError(e("23505"))).toBeNull();
+    expect(batchDbError(e("TE010"))).toBeNull(); // penjaga versi agent/kartu bukan urusan batch
+    expect(batchDbError(new Error("bukan galat DB"))).toBeNull();
+    expect(batchDbError(Object.assign(new Error("dibungkus"), { cause: { code: "TE023" } }))?.code).toBe("BARIS_TERBIT_TERKUNCI"); // drizzle membungkus galat driver
   });
 });
 

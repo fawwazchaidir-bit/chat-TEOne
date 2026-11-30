@@ -5,7 +5,7 @@
  * Izin GLOBAL (cakupan semua channel): `programcard.manage` untuk impor/ubah/hapus draft; `programcard.publish` untuk terbit/arsip. Fitur di balik flag `ai_agents`.
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { getDb, pgErrorCode, type Executor } from "@/db/client";
+import { getDb, PG_ERR, pgErrorCode, type Executor } from "@/db/client";
 import { programBatches, programCardCodes } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
@@ -28,8 +28,22 @@ async function gate(ctx: Ctx, kind: "view" | "manage" | "publish") {
 const allowSample = () => getEnv().APP_ENV !== "production";
 
 // ───────────── perbandingan ─────────────
-const OFFER_FIELDS = ["program", "trainingDates", "durationText", "examDate", "examLocation", "method", "priceText", "dpText", "quotaText", "registrationUrl", "isSample"] as const;
+const OFFER_FIELDS = ["batchCode", "program", "skema", "kota", "trainingDates", "durationText", "examDate", "examLocation", "method", "priceText", "dpText", "quotaText", "registrationUrl", "isSample"] as const;
 type OfferComparable = Pick<BatchRow, (typeof OFFER_FIELDS)[number] | "cutoffAt" | "manualStatus" | "flyerRef" | "internalNote">;
+
+/**
+ * Penjaga DB (TE020–TE023) dipetakan ke 409 yang dapat dipahami (lapisan kedua di bawah pemeriksaan layanan; temuan audit B-1: sebelumnya 500 `INTERNAL`).
+ * Mengembalikan galat untuk dilempar, atau `null` bila bukan galat penjaga batch.
+ */
+export function batchDbError(e: unknown): ReturnType<typeof conflict> | null {
+  switch (pgErrorCode(e)) {
+    case PG_ERR.BATCH_VERSION_BUMP: return conflict("VERSION_CONFLICT", "Versi baris tidak sesuai. Muat ulang lalu ulangi perubahan.");
+    case PG_ERR.BATCH_KODE_IMMUTABLE: return conflict("KODE_TIDAK_DAPAT_DIUBAH", "KODE jadwal tidak dapat diubah; buat baris baru dengan KODE yang benar.");
+    case PG_ERR.BATCH_ONLY_DRAFT_DELETE: return conflict("BARIS_BUKAN_DRAFT", "Hanya baris draft yang dapat dihapus; baris terbit/diarsipkan adalah riwayat.");
+    case PG_ERR.BATCH_TERBIT_LOCKED: return conflict("BARIS_TERBIT_TERKUNCI", "Data penawaran pada baris yang sedang terbit tidak dapat diubah langsung; kembalikan baris ke draft lebih dulu.");
+    default: return null;
+  }
+}
 
 /** Apakah data PENAWARAN berubah (atau baris tutup dibuka kembali)? Perubahan semacam itu pada baris terbit mewajibkan terbit ulang. */
 export function offerChanged(old: OfferComparable, next: OfferComparable): boolean {
@@ -145,7 +159,7 @@ export async function importJadwal(ctx: Ctx, input: { text: string; dryRun: bool
     const counts = await applyJadwalPlan(tx, actor, plan);
     await writeAudit(tx, { ...actor.audit, action: "programbatch.imported", objectType: "program_batches", objectId: "", metadata: { rows: rows.length, diterima: accepted.length, ditolak: rejected, ...counts } });
     return { plan, counts };
-  });
+  }).catch((e) => { throw batchDbError(e) ?? e; });
   return { ok: true, applied: true, delimiter: parsed.delimiter, rows: shape(done.plan), counts: { ...base, ...done.counts } };
 }
 
@@ -184,7 +198,7 @@ export async function updateBatch(ctx: Ctx, id: string, expectedVersion: number,
       await tx.update(programBatches).set({ ...set, ...(demote ? { publishStatus: "draft", publishedBy: null, publishedAt: null } : {}), version: row.version + 1, updatedBy: actor.by, updatedAt: new Date() }).where(eq(programBatches.id, id));
     } catch (e) {
       if (pgErrorCode(e) === "23505") throw conflict("BARIS_SUDAH_ADA", "Sudah ada baris dengan KODE, Kode batch, Skema, dan Kota yang sama.");
-      throw e;
+      throw batchDbError(e) ?? e;
     }
     await writeAudit(tx, { ...actor.audit, action: "programbatch.updated", objectType: "program_batch", objectId: id, metadata: { kode: row.kode, fields: Object.keys(set), kembaliKeDraft: demote, version: row.version + 1 } });
     return { id, version: row.version + 1, publishStatus: demote ? "draft" : row.publishStatus, kembaliKeDraft: demote };
@@ -235,7 +249,7 @@ export async function deleteDraftBatch(ctx: Ctx, id: string) {
     const [r] = await tx.select().from(programBatches).where(eq(programBatches.id, id)).for("update");
     if (!r) throw notFound("Baris jadwal tidak ditemukan.");
     if (r.publishStatus !== "draft") throw conflict("BARIS_BUKAN_DRAFT", "Hanya baris draft yang dapat dihapus; baris terbit/diarsipkan adalah riwayat.");
-    await tx.delete(programBatches).where(eq(programBatches.id, id));
+    await tx.delete(programBatches).where(eq(programBatches.id, id)).catch((e) => { throw batchDbError(e) ?? e; });
     await writeAudit(tx, { ...actor.audit, action: "programbatch.deleted", objectType: "program_batch", objectId: id, metadata: { kode: r.kode } });
     return { id };
   });
