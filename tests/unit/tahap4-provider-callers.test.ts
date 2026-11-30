@@ -10,7 +10,7 @@
  * Menambah pemanggil = mengubah daftar di berkas ini lewat PR yang disetujui pemilik, SETELAH audit butir 8 dan 9 tercatat. Jangan melonggarkan tes ini
  * tanpa ADR (AGENTS.md §10.2).
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -118,5 +118,58 @@ describe("@tahap-4 jalur ke adapter: hanya runner.ts, dengan penyamaran sebelum 
     const budget = stripComments(read(`${PROVIDER_DIR}budget.ts`));
     expect(budget).toMatch(/pg_advisory_xact_lock/);
     expect(budget).toMatch(/insert\(aiRuns\)\.values\(base\)/); // satu-satunya penulisan baris `berjalan`
+  });
+});
+
+// ───────────── Perbaikan temuan audit PR #25 (F-1): jalan pintas yang sebelumnya lolos ─────────────
+describe("@tahap-4 pembatas pemanggil (audit F-1): kunci/host penyedia, impor namespace, impor dinamis", () => {
+  /** Hanya dua berkas yang boleh tahu kunci dan host penyedia. */
+  const KEY_HOLDERS = ["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"];
+  const ALL = [...FILES, ...walk(join(root, PROVIDER_DIR.slice(0, -1))).filter((f) => f.startsWith(PROVIDER_DIR))];
+  // Nama variabel kunci/URL, host, dan bentuk terpecah ("open"+"router", "open", "router") — diperiksa pada TEKS MENTAH (komentar juga).
+  const SECRET_OR_HOST = /OPENROUTER_(?:API_KEY|BASE_URL)|openrouter\.ai|open["'`\s+]{1,8}router/i;
+  const detect = (src: string) => SECRET_OR_HOST.test(src);
+
+  it("`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, host `openrouter.ai`, dan bentuk terpecahnya hanya muncul di env.ts dan provider/openrouter.ts (src/, scripts/, akar repository)", () => {
+    const offenders = ALL.filter((f) => !KEY_HOLDERS.includes(f) && detect(read(f)));
+    expect(offenders, `Berkas yang menyentuh kunci/host penyedia di luar adapter: ${offenders.join(", ")} — jalan pintas yang melewati penjaga biaya dan penyamaran data`).toEqual([]);
+    for (const f of KEY_HOLDERS) expect(existsSync(join(root, f)), f).toBe(true);
+  });
+
+  it("tidak ada akses env terhitung `process.env[...]` di src/ dan scripts/ (cara merakit nama kunci saat runtime)", () => {
+    const offenders = ALL.filter((f) => /process\.env\s*\[/.test(stripComments(read(f))));
+    expect(offenders).toEqual([]);
+  });
+
+  it("tidak ada `import(...)`/`require(...)` dengan argumen terhitung (bukan string literal); satu-satunya pengecualian = skrip pelapor tes", () => {
+    const ALLOW = ["scripts/run-test-report.mjs"];
+    const offenders = ALL.filter((f) => !ALLOW.includes(f) && /\b(?:import|require)\s*\(\s*(?!["'`][^"'`$]*["'`]\s*\))/.test(stripComments(read(f))));
+    expect(offenders).toEqual([]);
+  });
+
+  it("tidak ada `import * as …` atau `export * …` dari barrel `ai-agents` / folder provider di luar modul ai-agents sendiri", () => {
+    const NS = /(?:import\s*\*\s*as\s+\w+|export\s*\*(?:\s+as\s+\w+)?)\s+from\s+["'][^"']*(?:modules\/ai-agents|\/provider)(?:\/[^"']*)?["']/;
+    const offenders = ALL.filter((f) => !f.startsWith("src/modules/ai-agents/") && NS.test(stripComments(read(f))));
+    expect(offenders).toEqual([]);
+  });
+
+  it("uji diri: pola menangkap ketiga jalan pintas dari audit + variannya, dan tidak menangkap kode sah", () => {
+    // 1. namespace import + akses terhitung
+    const NS = /(?:import\s*\*\s*as\s+\w+|export\s*\*(?:\s+as\s+\w+)?)\s+from\s+["'][^"']*(?:modules\/ai-agents|\/provider)(?:\/[^"']*)?["']/;
+    expect(NS.test(`import * as ai from "@/modules/ai-agents";`)).toBe(true);
+    expect(NS.test(`export * as runner from "./provider/runner";`)).toBe(true);
+    expect(NS.test(`import * as OTPAuth from "otpauth";`)).toBe(false);
+    // 2. fetch langsung ke penyedia
+    expect(detect(`fetch("https://openrouter.ai/api/v1/chat/completions", { headers: { authorization: "x" } })`)).toBe(true);
+    expect(detect("const k = process.env.OPENROUTER_API_KEY")).toBe(true);
+    expect(detect(`const h = "open" + "router.ai"`)).toBe(true);
+    expect(detect(`fetch("https://graph.facebook.com/v21.0/x")`)).toBe(false);
+    // 3. impor dinamis terhitung
+    const DYN = /\b(?:import|require)\s*\(\s*(?!["'`][^"'`$]*["'`]\s*\))/;
+    expect(DYN.test(`const m = await import(p)`)).toBe(true);
+    expect(DYN.test("await import(`${base}/provider`)")).toBe(true);
+    expect(DYN.test(`await import("./x" + y)`)).toBe(true);
+    expect(DYN.test(`await import("./x")`)).toBe(false);
+    expect(/process\.env\s*\[/.test(`process.env["OPENROUTER_" + "API_KEY"]`)).toBe(true);
   });
 });

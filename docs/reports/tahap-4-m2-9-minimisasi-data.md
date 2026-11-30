@@ -28,6 +28,17 @@ Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletio
 **Pembatasan pemanggil provider (permintaan pemilik):** 5 dari 5 mutan tertangkap — pemanggil baru di `src/app`, skrip simulator baru, kirim input mentah ke provider, `.complete(` di luar `runner.ts`, minimisasi dibuang dari runner.
 **Pengecualian guard G3 (disetujui pemilik: opsi 1, per baris):** 18 baris tes bernomor karangan diberi `guard-operational:allow-g3`; guard menyatakan lulus (511 berkas). Pengecualian hanya G3, per baris, hanya di `tests/`; G2/G4/G5 tak terbebas (diuji).
 
+### Perbaikan setelah audit independen PR #25 (`docs/gates/audit-pr23-28-2026-12-01.md`)
+| ID | Perbaikan | Bukti |
+|---|---|---|
+| F-1 (sedang) | Pembatas pemanggil: kunci/host penyedia hanya di `env.ts` + `provider/openrouter.ts`; tanpa `process.env[...]`, tanpa `import()`/`require()` terhitung, tanpa `import * as`/`export *` dari barrel `ai-agents`; uji diri | 5 tes baru; **7 dari 7 mutan jalan pintas tertangkap** (namespace + akses terhitung, fetch langsung, kunci langsung, host dirakit, impor dinamis, env terhitung, re-export berantai) |
+| F-3 (sedang) | Pola dibatasi + pemotongan 4.096 karakter sebelum penyamaran + `pesanDipotong` | Masukan adversarial 200.000 karakter (13 pola) < 250 ms; 4.096 karakter < 100 ms |
+| F-2 (sedang) | NFKC + angka Arab-Indic/Persia, pemisah `/ _` + emoji, email berspasi dan `at … dot`, `jl` huruf kecil | 15+ kasus uji baru |
+| F-3b (rendah) | "Desa Wisata", "Kecamatan", "Perum Perhutani", beberapa tahun tidak lagi disamarkan | 6 kasus uji + 2 pembanding (kartu 4 kelompok, alamat jalan lengkap tetap tersamar) |
+| F-5 (rendah, butir 8) | Tidak diubah: menunggu hasil `ai:probe` | — |
+**Uji mutasi tambahan: 11 dari 11 mutan penyamaran tertangkap** (tanpa pemotongan, tanpa NFKC, tanpa digit Arab-Indic, pemisah `/ _` dihapus, emoji dihapus, spasi di sekitar `@` dihapus, email kata dimatikan, `jl` huruf kecil dimatikan, filter tahun dimatikan, perumahan tanpa syarat, `pesanDipotong` tidak dihitung).
+**Batas jujur yang tetap:** penyamaran = heuristik; keluaran model/riwayat panjang harus dijaga pipeline butir 10 (jangan menggabungkan riwayat menjadi satu pesan).
+
 ## 5. CCP Tahap 4 yang disentuh
 AGENTS.md §8 (data minimum ke provider; catat penggunaan) — **sebagian**: mekanisme dan pencatatan ada; efektivitas pada data nyata belum terukur. CCP 4.6 (batas biaya) tidak disentuh (butir 8).
 

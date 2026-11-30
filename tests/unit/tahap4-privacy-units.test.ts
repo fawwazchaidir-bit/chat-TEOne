@@ -139,7 +139,7 @@ describe("@tahap-4 privasi: minimizeRequest (batas giliran + penyamaran pada per
     expect(request.messages[0]!.content).toBe("Admisi: hubungi 0811-0000-0000 atau admisi@contoh.test"); // guard-operational:allow-g3 — nomor karangan uji penyamaran
     expect(request.messages[1]!.content).toBe(`no saya ${PLACEHOLDER.telepon}`);
     expect(request.messages[2]!.content).toBe(`baik, kami catat ${PLACEHOLDER.email}`);
-    expect(report).toEqual({ telepon: 1, email: 1, alamat: 0, identitas: 0, turnDipangkas: 0 });
+    expect(report).toEqual({ telepon: 1, email: 1, alamat: 0, identitas: 0, turnDipangkas: 0, pesanDipotong: 0 });
   });
   it("hanya N pesan non-sistem TERAKHIR yang dikirim; urutan dan pesan system dipertahankan; jumlah yang dipangkas dilaporkan", () => {
     const msgs: CompletionRequest["messages"] = [{ role: "system", content: "S" }];
@@ -167,5 +167,95 @@ describe("@tahap-4 privasi: minimizeRequest (batas giliran + penyamaran pada per
   it("parameter lain (model, maxTokens, temperature) dibawa apa adanya", () => {
     const { request } = minimizeRequest({ model: "x/y", maxTokens: 7, temperature: 0.3, messages: [{ role: "user", content: "a" }] });
     expect(request).toMatchObject({ model: "x/y", maxTokens: 7, temperature: 0.3 });
+  });
+});
+
+// ───────────── Perbaikan temuan audit PR #25 (F-2, F-3, F-3b). Data SINTETIS. ─────────────
+describe("@tahap-4 privasi (audit F-2): pola yang sebelumnya lolos kini disamarkan", () => {
+  it.each([
+    ["angka lebar penuh", "nomor saya ０８１２３４５６７８９０ ya"],
+    ["angka lebar penuh + tanda hubung lebar penuh", "nomor saya ０８１２－３４５６－７８９０ ya"],
+    ["angka Arab-Indic", "nomor saya ٠٨١٢٣٤٥٦٧٨٩٠ ya"],
+    ["angka Persia", "nomor saya ۰۸۱۲۳۴۵۶۷۸۹۰ ya"],
+    ["pemisah garis miring", "nomor saya 0812/3456/7890 ya"],
+    ["pemisah garis bawah", "nomor saya 0812_3456_7890 ya"],
+    ["emoji di tengah nomor", "nomor saya 0812📞3456📞7890 ya"],
+  ])("telepon: %s", (_n, text) => {
+    const out = r(text);
+    expect(out.text, text).toBe(`nomor saya ${PLACEHOLDER.telepon} ya`);
+    expect(out.counts.telepon).toBe(1);
+  });
+  it.each([
+    ["spasi di sekitar @", "email budi.santoso @ contoh.test ya"],
+    ["@ lebar penuh", "email budi.santoso＠contoh.test ya"],
+    ["at … dot tanpa kurung", "email budi at contoh dot test ya"],
+    ["at … titik tanpa kurung", "email budi at contoh titik test ya"],
+    ["(at) (dot) berkurung", "email budi (at) contoh (dot) test ya"],
+  ])("email: %s", (_n, text) => {
+    const out = r(text);
+    expect(out.text, text).toBe(`email ${PLACEHOLDER.email} ya`);
+    expect(out.counts.email).toBe(1);
+  });
+  it("alamat dengan singkatan huruf kecil (jl/jln/gg) disamarkan", () => {
+    for (const a of ["jl kaliurang km 5", "jln melati 3", "gg mawar 2"]) expect(r(`rumah di ${a} dekat pasar`).text, a).toContain(PLACEHOLDER.alamat);
+  });
+  it("perumahan dengan blok/nomor disamarkan; kalimat biasa dengan 'at' dan '@' tidak", () => {
+    expect(r("Perumahan Mawar Blok C no 5").text).toBe(PLACEHOLDER.alamat);
+    expect(r("kita at rumah saja, hubungi @ kantor besok. Besok ya").text).toBe("kita at rumah saja, hubungi @ kantor besok. Besok ya");
+  });
+  it("normalisasi idempoten; tidak menambah penyamaran pada teks ASCII biasa", () => {
+    for (const s of ["nomor ０８１２３４５６７８９０ dan budi＠contoh.test", "teks biasa Rp 1.500.000 tgl 15-12-2026"]) { const once = r(s).text; expect(r(once)).toEqual({ text: once, counts: EMPTY_COUNTS }); }
+  });
+});
+
+describe("@tahap-4 privasi (audit F-3b): tidak menyamarkan berlebihan", () => {
+  it.each([
+    "Desa Wisata Nglanggeran",
+    "Kecamatan Gamping",
+    "Kelurahan Sukamaju dan Kota Bandung",
+    "Perum Perhutani",
+    "angkatan 2019 2020 2021 2022",
+    "angkatan 2019-2020-2021-2022",
+  ])("dibiarkan: %s", (s) => {
+    expect(r(s)).toEqual({ text: s, counts: EMPTY_COUNTS });
+  });
+  it("kelurahan/kecamatan tetap tersamar bila mengikuti alamat jalan", () => {
+    const out = r("Jl. Melati No. 12, Kel. Sukamaju, Kec. Cibeunying, Kota Bandung");
+    expect(out.text).toBe(PLACEHOLDER.alamat);
+  });
+  it("nomor kartu 4 kelompok (bukan tahun) tetap disamarkan", () => {
+    expect(r("kartu 4111 1111 1111 1111").counts.identitas).toBe(1);
+  });
+});
+
+describe("@tahap-4 privasi (audit F-3): waktu linear, pesan panjang dipotong", () => {
+  const adversarial = (n: number): [string, string][] => [
+    ["a×n", "a".repeat(n)], ["'1.'×n/2", "1.".repeat(n / 2)], ["Alamat: + x×n", `Alamat: ${"x".repeat(n)}`], ["'1-'×n/2", "1-".repeat(n / 2)],
+    ["@×n", "@".repeat(n)], ["spasi×n", " ".repeat(n)], ["0×n", "0".repeat(n)], ["'jl '×n/3", "jl ".repeat(n / 3)], ["[ALAMAT]×n/8", "[ALAMAT]".repeat(n / 8)],
+    ["'a@'×n/2", "a@".repeat(n / 2)], ["'a at '×n/5", "a at ".repeat(n / 5)], ["'1 '×n/2", "1 ".repeat(n / 2)], ["'Rp '×n/3", "Rp ".repeat(n / 3)],
+  ];
+  const time = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
+  it("masukan adversarial 200.000 karakter selesai < 250 ms (sebelumnya ±134 detik)", () => {
+    for (const [name, s] of adversarial(200_000)) expect(time(() => redactText(s)), name).toBeLessThan(250);
+  });
+  it("kasus terburuk pada batas 4.096 karakter pun cepat (< 100 ms)", () => {
+    for (const [name, s] of adversarial(4096)) expect(time(() => redactText(s)), name).toBeLessThan(100);
+  });
+  it("pesan > 4.096 karakter dipotong SEBELUM penyamaran: panjang keluaran ≤ 4.096, ditandai, data pribadi sesudah batas tidak pernah diproses/dikirim", () => {
+    const text = `${"x".repeat(4100)} 0812-3456-7890 ani@contoh.test`; // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    const out = r(text);
+    expect(out.dipotong).toBe(true);
+    expect(out.text.length).toBeLessThanOrEqual(4096);
+    expect(out.text).not.toMatch(/ani@|0812/);
+    expect(r("x".repeat(4096)).dipotong).toBeUndefined();
+    expect(r(out.text)).toEqual({ text: out.text, counts: EMPTY_COUNTS }); // idempoten
+  });
+  it("minimizeRequest: satu pesan 200.000 karakter → cepat, terpotong, dilaporkan (pesanDipotong), tidak ikut utuh ke provider", () => {
+    let res!: ReturnType<typeof minimizeRequest>;
+    const ms = time(() => { res = minimizeRequest(baseReq([{ role: "user", content: "a".repeat(200_000) }, { role: "user", content: "halo" }])); });
+    expect(ms).toBeLessThan(250);
+    expect(res.report.pesanDipotong).toBe(1);
+    expect(res.request.messages[0]!.content.length).toBe(4096);
+    expect(res.request.messages[1]!.content).toBe("halo");
   });
 });

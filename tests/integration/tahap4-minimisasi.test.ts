@@ -32,7 +32,7 @@ describe("@tahap-4 minimisasi data di runCompletion", () => {
     expect(seen[0]!.messages[0]!.content).toBe("Instruksi CONTOH");
     expect(seen[0]!.messages[1]!.content).toContain("[NOMOR_TELEPON]");
     const row = (await q("select * from ai_runs where id = $1", [runId]))[0];
-    expect(row.redactions).toEqual({ telepon: 1, email: 1, alamat: 1, identitas: 1, turnDipangkas: 0 });
+    expect(row.redactions).toEqual({ telepon: 1, email: 1, alamat: 1, identitas: 1, turnDipangkas: 0, pesanDipotong: 0 });
     expect(row.prompt_chars).toBe(seen[0]!.messages.reduce((n, m) => n + m.content.length, 0)); // yang BENAR-BENAR dikirim
     expect(JSON.stringify(row)).not.toMatch(/0812|ani@contoh|Melati|3201234567890001/);
   });
@@ -45,14 +45,14 @@ describe("@tahap-4 minimisasi data di runCompletion", () => {
     const { runId } = await runCompletion({ purpose: "simulasi", provider, request: req(msgs) });
     expect(seen[0]!.messages.map((m) => m.content)).toEqual(["S", "isi 2", "isi 3", "isi 4"]);
     expect(JSON.stringify(seen[0])).not.toContain("0811");
-    expect((await q("select redactions from ai_runs where id = $1", [runId]))[0].redactions).toEqual({ telepon: 0, email: 0, alamat: 0, identitas: 0, turnDipangkas: 2 });
+    expect((await q("select redactions from ai_runs where id = $1", [runId]))[0].redactions).toEqual({ telepon: 0, email: 0, alamat: 0, identitas: 0, turnDipangkas: 2, pesanDipotong: 0 });
   });
 
   it("tanpa data pribadi: hitungan nol, teks tidak berubah", async () => {
     const { seen, provider } = capture();
     const { runId } = await runCompletion({ purpose: "probe", provider, request: req([{ role: "user", content: "Apakah kelas ini ada sertifikat BNSP? Harga Rp 1.500.000?" }]) });
     expect(seen[0]!.messages[0]!.content).toBe("Apakah kelas ini ada sertifikat BNSP? Harga Rp 1.500.000?");
-    expect((await q("select redactions from ai_runs where id = $1", [runId]))[0].redactions).toEqual({ telepon: 0, email: 0, alamat: 0, identitas: 0, turnDipangkas: 0 });
+    expect((await q("select redactions from ai_runs where id = $1", [runId]))[0].redactions).toEqual({ telepon: 0, email: 0, alamat: 0, identitas: 0, turnDipangkas: 0, pesanDipotong: 0 });
   });
 
   it("kolom redactions tidak dapat diubah saat baris diselesaikan (TE030) dan baris lama (sebelum 0012) bernilai {}", async () => {
