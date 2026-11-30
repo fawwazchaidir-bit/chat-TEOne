@@ -62,4 +62,9 @@ Tidak ada akses Meta/Halo AI; mock Graph lokal; tidak ada nomor operasional di k
 Pemilik: konfirmasi definisi "percakapan berjalan" (M2-8-D). Merge PR ini sebelum PR butir 9 (migrasi butir 9 menjadi 0013; pembatasan pemanggil provider dan penyamaran data menyusul di PR itu). **Gerbang:** tidak ada simulator/alur jawab/alat set uji yang boleh memanggil provider sebelum kedua PR di-merge **dan diaudit**. Butir 10 memakai `runCompletion` + titik komit job.
 
 ### Verifikasi penuh
-_(diisi setelah `verify-all` selesai)_
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh` pada commit `bd5784e` (sebelum commit dokumen ini): **10 dari 11 langkah LULUS, 0 gagal, 1 tidak dapat dijalankan.**
+- LULUS: lint · typecheck · guard nomor operasional · secret scan lokal · npm audit produksi (0 kerentanan) · build · **Vitest 849 lulus / 0 gagal / 0 dilewati** · **E2E Playwright 13 lulus** (7 placeholder resmi "BELUM TERSEDIA", bukan bukti) · penjaga akhir dengan E2E · drill backup-restore.
+- **TIDAK DAPAT DIJALANKAN (bukan bukti lulus):** `gitleaks` seluruh riwayat — alatnya tidak ada di sandbox ini; dijalankan di CI.
+- Percobaan pertama E2E gagal dijalankan karena jalur Chromium bawaan Playwright tidak ada di sandbox ini; diulang dengan `PW_CHROMIUM_PATH`. Dua putaran lebih awal gagal karena tes saya sendiri (batas modul `ai-agents` dan hitungan audit global pada tes kill switch Tahap 3) — diperbaiki, lihat bagian 6.
+- Baseline (Vitest / E2E): `@tahap-1` 182/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **308**/3 — semua ≥ baseline.
+- **Belum diuji:** tampilan banner Super Admin dan panel Pengaturan di peramban (tidak ada E2E untuknya; M2-8-C).
