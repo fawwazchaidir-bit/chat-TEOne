@@ -1,0 +1,58 @@
+# Laporan — Tahap 4 Opsi B, Minggu 2 butir 9: minimisasi data sebelum ke model
+
+> Format AGENTS.md §12 (ringkas). **Bukan keputusan gate; tanpa tag.** Semua bukti berstatus **Terbukti simulasi** (PostgreSQL 16 nyata, data **sintetis**; tanpa jaringan, tanpa kunci, tanpa panggilan nyata ke OpenRouter). **Tidak ada data pelanggan asli** di kode, tes, atau log.
+
+## 1. Ringkasan hasil
+Semua permintaan ke model kini melewati `minimizeRequest` di dalam `runCompletion` (tidak ada jalur untuk melewatinya): telepon, email, alamat, dan nomor identitas disamarkan pada pesan non-sistem; hanya 10 pesan non-sistem terakhir yang dikirim (`AI_MAX_CONTEXT_TURNS`); hitungan (bukan isi) dicatat di `ai_runs.redactions`. Keputusan desain: ADR-0019.
+
+## 2. Repository, branch, commit
+`fawwazchaidir-bit/chat-TEOne` · branch `tahap-4-minimisasi-data` (dari `main` `93002aa`). Tag diusulkan: **tidak ada**.
+
+## 3. Status fitur (istilah §4)
+| Butir | Status |
+|---|---|
+| Penyamaran telepon (berbagai format, `wa.me`), email (termasuk `(at)`/`[titik]`), alamat (berlabel, jalan, RT/RW, kelurahan, kode pos), nomor identitas/rekening | **Terbukti simulasi** (unit, data sintetis) |
+| Dibiarkan: harga, tanggal, angka pendek, nama kota, kata "jalan" biasa | **Terbukti simulasi** |
+| Dipasang di `runCompletion` (tak dapat dilewati); provider hanya menerima teks tersamar; `system` utuh; riwayat dipangkas ke N terakhir | **Terbukti simulasi** (integrasi + provider penangkap) |
+| `ai_runs.redactions` (hitungan, tanpa isi) + `prompt_chars` = yang benar-benar dikirim + kebal ubah (TE030) | **Terbukti simulasi** |
+| Penyamaran **nama orang**, angka dieja kata, alamat tanpa penanda | **Belum dibuat / di luar lingkup butir ini** (ADR-0019 §7; butuh persetujuan pemilik untuk nama) |
+| Efektivitas pada percakapan WhatsApp **nyata** (tingkat lolos/terlewat) | **Belum dapat diuji** — dilarang memakai data asli (AGENTS.md §3.5); dinilai lewat set uji sintetis/UAT |
+| Pembaruan Kebijakan Privasi bagian 3–4 sebelum AI aktif (D-09 §4) | **Belum dibuat** — tindakan pemilik, prasyarat sebelum AI menjawab pelanggan |
+
+## 4. Hasil pengujian
+**Tes baru `@tahap-4`:** 46 unit (`tahap4-privacy-units`) + 4 integrasi (`tahap4-minimisasi`) + 4 migrasi (`tahap4-minimisasi-migration`) = **54**; baseline `@tahap-4` 274 → **328** Vitest, Playwright tetap **3** (tidak ada UI baru).
+**Uji mutasi manual: 8 dari 8 mutan tertangkap:** runner tidak memanggil minimisasi · email tidak disamarkan · penjaga harga dihapus · pemangkasan giliran dimatikan · `system` ikut disamarkan · ambang digit 9→12 · `prompt_chars` dari masukan mentah · `redactions` tidak dicatat. (Mutan penjaga harga **lolos pada percobaan pertama** karena kasus uji kurang; ditambah tiga kasus `Rp 1500000000`/`Rp. 12500000000`/`USD 1234567890` lalu tertangkap.)
+**Verifikasi penuh:** lihat bagian 12 (diisi setelah `scripts/verify-all.sh` selesai).
+**Nyata:** tidak ada.
+
+## 5. CCP Tahap 4 yang disentuh
+AGENTS.md §8 (data minimum ke provider; catat penggunaan) — **sebagian**: mekanisme dan pencatatan ada; efektivitas pada data nyata belum terukur. CCP 4.6 (batas biaya) tidak disentuh (butir 8).
+
+## 6. Regresi
+Tidak ada tes dihapus/di-skip/dilemahkan. Penyesuaian: daftar jurnal migrasi pada `tahap2-migration-retention` +0012. Tes lama `tahap4-ai-runs` (`prompt_chars`) tetap lulus tanpa perubahan.
+
+## 7. Perubahan database
+Migrasi **0012** (maju saja, expand-only): `ALTER TABLE ai_runs ADD COLUMN redactions jsonb NOT NULL DEFAULT '{}'` + penggantian fungsi penjaga `te_ai_run_guard` (menambah `redactions` ke kolom yang tak boleh berubah). Diuji pada DB kosong dan snapshot 0000–0011 (baris lama → `{}`; 0 kehilangan data; idempoten).
+
+## 8. Environment
+Development saja. **Staging dan production tidak diubah.** Variabel baru opsional: `AI_MAX_CONTEXT_TURNS` (bawaan 10). Tanpa dependensi baru. Flag `ai_agents` tetap default mati.
+
+## 9. Temuan
+| ID | Prioritas | Temuan | Status |
+|---|---|---|---|
+| M2-9-A | **Tinggi** (risiko) | Penyamaran adalah **heuristik**; nama orang tidak disamarkan dan angka dieja kata lolos. Jangan diklaim "data pribadi tidak terkirim" — klaim yang benar: "pola umum telepon/email/alamat/identitas disamarkan" | Dicatat — ADR-0019; ukur dengan set uji (Minggu 3–4) |
+| M2-9-B | Sedang | Kebijakan Privasi bagian 3–4 belum diperbarui (data dikirim ke OpenRouter/penyedia model) | Terbuka — **pemilik**, sebelum AI aktif |
+| M2-9-C | Rendah | Penyamaran berlebih pada pola ambigu (mis. nomor pesanan ≥ 9 digit; "Jalan Anda …" di awal frasa) | Diterima (lebih aman); model diminta eskalasi bila butuh data tersamar |
+| M2-9-D | Rendah | Peran `system` tidak disamarkan; aman hanya jika pipeline menaruh data pelanggan di peran `user` | Mengikat pipeline Minggu 3 (butir 10) |
+
+## 10. Asumsi
+**ASUMSI baru:** N = 10 pesan terakhir (D-09 §4 tanpa angka); format "nomor identitas" = ≥ 9 digit selain telepon; penanda `[NOMOR_TELEPON]` dst.
+
+## 11. Bukti nomor operasional dan Halo AI tidak diubah
+Tidak ada akses Meta/Halo AI; tidak ada nomor operasional; data uji sintetis (domain `.test`, nomor/alamat karangan); guard nomor operasional dan secret scan dijalankan di verifikasi penuh dan di CI.
+
+## 12. Prasyarat berikutnya
+Merge PR ini sebelum butir 8 (butir 8 memperluas `runner.ts` yang sama dan memakai migrasi 0013). Pemilik: perbarui Kebijakan Privasi bagian 3–4 sebelum AI aktif; putuskan apakah nama pelanggan perlu diganti sapaan umum (D-09 §4 "bila disetujui").
+
+### Verifikasi penuh
+_(diisi setelah `verify-all` selesai)_

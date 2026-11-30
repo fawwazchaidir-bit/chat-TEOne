@@ -3,12 +3,14 @@
  * - Gagal mencatat ⇒ TIDAK ada panggilan (kategori `pencatatan`): tidak boleh ada biaya tanpa jejak.
  * - Proses mati setelah panggilan ⇒ baris tetap `berjalan` = biaya BELUM DIKETAHUI (penjaga biaya butir 8 menghitungnya konservatif).
  * - Tidak menyimpan isi prompt maupun jawaban (hanya jumlah karakter). Tidak ada percobaan ulang.
+ * Minimisasi data (butir 9) selalu diterapkan DI SINI (tidak dapat dilewati pemanggil): telepon/email/alamat/identitas disamarkan dan riwayat dipangkas ke N pesan terakhir; hanya HITUNGAN yang dicatat.
  * Penjaga biaya (batas bulanan, butir 8) akan membungkus fungsi ini SEBELUM penyedia dipanggil; belum ada pada butir ini.
  */
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { aiRuns } from "@/db/schema";
 import { getEnv } from "@/lib/env";
+import { minimizeRequest } from "../privacy";
 import { getProvider } from "./index";
 import type { AiProvider, CompletionRequest, CompletionResult, ProviderErrorCategory } from "./types";
 
@@ -31,20 +33,21 @@ export async function runCompletion(input: RunInput): Promise<RunOutcome> {
   const env = getEnv().APP_ENV;
   let provider: AiProvider;
   try { provider = input.provider ?? getProvider(); } catch (e) { return { runId: null, result: fail("konfigurasi", (e as Error).message.slice(0, 200)) }; }
-  const promptChars = input.request.messages.reduce((n, m) => n + m.content.length, 0);
+  const { request, report } = minimizeRequest(input.request, { maxTurns: getEnv().AI_MAX_CONTEXT_TURNS });
+  const promptChars = request.messages.reduce((n, m) => n + m.content.length, 0); // yang BENAR-BENAR dikirim, bukan masukan mentah
   const db = getDb();
   let runId: string;
   try {
     const [row] = await db.insert(aiRuns).values({
-      purpose: input.purpose, environment: env, provider: provider.name, requestedModel: input.request.model.slice(0, 160),
-      agentId: input.agentId ?? null, agentVersionId: input.agentVersionId ?? null, sourceVersions: input.sourceVersions ?? [], promptChars, createdBy: input.createdBy ?? null,
+      purpose: input.purpose, environment: env, provider: provider.name, requestedModel: request.model.slice(0, 160),
+      agentId: input.agentId ?? null, agentVersionId: input.agentVersionId ?? null, sourceVersions: input.sourceVersions ?? [], promptChars, createdBy: input.createdBy ?? null, redactions: report,
     }).returning({ id: aiRuns.id });
     runId = row!.id;
   } catch {
     return { runId: null, result: fail("pencatatan", "Gagal mencatat pemakaian AI; panggilan tidak dilakukan") };
   }
   let result: CompletionResult;
-  try { result = await provider.complete(input.request); } catch { result = { ok: false, category: "galat_internal", httpStatus: null, detail: "Adapter provider melempar galat tak terduga", latencyMs: 0 }; }
+  try { result = await provider.complete(request); } catch { result = { ok: false, category: "galat_internal", httpStatus: null, detail: "Adapter provider melempar galat tak terduga", latencyMs: 0 }; }
   try {
     const base = { finishedAt: new Date(), latencyMs: result.latencyMs };
     if (result.ok) {

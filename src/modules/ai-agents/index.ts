@@ -6,5 +6,6 @@ export { createAgent, createSampleAgents, deleteAgent, getAgent, getOptions, lis
 export type { AgentListItem } from "./service";
 export { CONFIG_SCHEMA, ESCALATION_REASONS, LEGACY_SCHEMA, REASON_LABEL, agentConfigV1, configSha, defaultConfig, identityDenialProblems, parseConfig, publishChecks } from "./config";
 export type { AgentConfigV1, EscalationReason, ParsedConfig, PublishCheck } from "./config";
+export { DEFAULT_MAX_TURNS, minimizeRequest, redactText, type MinimizeReport, type RedactionCounts } from "./privacy";
 export { ERROR_LABEL, PROVIDER_ERRORS, createMockProvider, createOpenRouterProvider, getOpenRouterConfig, getProvider, isRealOpenRouterEndpoint, resolveModel, runCompletion, summarizeRuns } from "./provider";
 export type { AiProvider, ChatMessage, CompletionRequest, CompletionResult, ProviderErrorCategory, RunInput, RunOutcome, RunSummary, SourceVersionRef, Usage } from "./provider";
