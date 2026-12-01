@@ -1,13 +1,13 @@
 # [KARTU JOB 2] B2B — In House Training dan Kemitraan
 
-Versi 2.0 | Diperbarui 29 Nov 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
+Versi 2.1 | Diperbarui 1 Des 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
 Kartu ini adalah isi Job 2 di Agent Spec, untuk lead kelompok, lembaga, dan calon mitra. Setiap kartu program yang menulis "pindah ke Job 2 (B2B)" berarti menjalankan kartu ini.
 Gaya balasan, larangan umum, dan format ringkasan mengikuti Agent Spec. Fakta program (syarat, skema, format) diambil dari kartu program; harga reguler per peserta dari Kartu Jadwal Aktif. Kartu ini hanya mengatur kualifikasi dan serah terima lead B2B.
 
 ## Konvensi eskalasi (wajib)
 
 Setiap tanda → ESKALASI [TAG] di kartu ini berarti, di balasan yang sama:
-1. Kirim kalimat baku: "Baik Bapak/Ibu, kami teruskan ke tim ya 🙏 Tim kami menghubungi maksimal 2 jam kerja."
+1. Kirim kalimat baku: "Baik Bapak/Ibu, kami teruskan ke tim ya 🙏 Mohon kesediaannya menunggu."
 2. Jalankan /escalate. Kalimat tanpa /escalate = lead hilang.
 3. Isi ringkasan format Agent Spec dengan tag yang tertulis.
 
@@ -106,7 +106,7 @@ Bot tidak boleh:
 - Area layanan in house: seluruh Indonesia.
 - Bentuk kemitraan yang dibuka: semua bentuk kemitraan (detail dibahas tim).
 - Dokumen legalitas atau referensi klien: tidak boleh dijawab bot, eskalasi.
-- SLA internal (tidak disebut ke pelanggan): P1 30 menit, P2 1 jam, P3 2 jam. Janji ke pelanggan selalu "maksimal 2 jam kerja".
+- SLA internal (tidak disebut ke pelanggan): P1 30 menit, P2 1 jam, P3 2 jam. Tidak ada janji waktu ke pelanggan (D-15 opsi A; keputusan pemilik J8-01).
 
 ## 8. Handoff dan tag
 
