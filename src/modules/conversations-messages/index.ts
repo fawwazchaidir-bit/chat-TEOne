@@ -1,5 +1,6 @@
 /** Antarmuka publik modul conversations-messages. */
 export { onCustomerMessage, emitCustomerMessage, automationEligible, AUTOMATION_MAX_AGE_MS, type CustomerMessageEvent } from "./events";
+export { REVIEW_REASON, type ReviewReason } from "./review-reasons";
 export { evaluateWindow, provenCustomerTime, WINDOW_MS, type WindowState } from "./window";
 export { deriveStatus, applyStatusesToMessage, recordStatusEvent, PROVIDER_STATUS, type MessageStatus } from "./status";
 export { ingestEvent, type IngestOutcome } from "./ingest";

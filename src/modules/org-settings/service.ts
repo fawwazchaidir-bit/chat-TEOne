@@ -22,14 +22,14 @@ const validTimezone = (tz: string) => {
 };
 
 /** Pengaturan organisasi adalah pengaturan keamanan/bisnis: hanya Super Admin. */
-export async function updateOrgSettings(ctx: Ctx, patch: { maxChannels?: number; timezone?: string }) {
+export async function updateOrgSettings(ctx: Ctx, patch: { maxChannels?: number; timezone?: string; aiReplyLimitPerHour?: number }) {
   if (!ctx.user.isSuperAdmin) throw forbidden("Hanya Super Admin yang dapat mengubah pengaturan organisasi.");
   if (patch.timezone !== undefined && !validTimezone(patch.timezone)) throw badRequest("Zona waktu tidak dikenal.", undefined, "VALIDATION_ERROR");
   const before = await getOrgSettings();
   try {
     return await getDb().transaction(async (tx) => {
       const [s] = await tx.update(orgSettings).set({ ...patch, updatedAt: new Date(), updatedBy: ctx.user.id }).where(eq(orgSettings.id, 1)).returning();
-      await writeAudit(tx, { ...auditFor(ctx), action: "org_settings.updated", objectType: "org_settings", objectId: "1", metadata: { before: { maxChannels: before.maxChannels, timezone: before.timezone }, after: patch } });
+      await writeAudit(tx, { ...auditFor(ctx), action: "org_settings.updated", objectType: "org_settings", objectId: "1", metadata: { before: { maxChannels: before.maxChannels, timezone: before.timezone, aiReplyLimitPerHour: before.aiReplyLimitPerHour }, after: patch } });
       return s!;
     });
   } catch (e) {

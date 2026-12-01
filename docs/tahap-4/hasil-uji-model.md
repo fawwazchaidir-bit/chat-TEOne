@@ -1,6 +1,6 @@
 # Register hasil uji model AI "Chelsea" (Tahap 4, D-21)
 
-Penilai: auditor. Kunci jawaban: `set-uji-ai-chelsea.xlsx` (tidak pernah diberikan ke model). Lembar yang diberikan ke model: `lembar-uji-buta-chelsea.xlsx`. Status memakai istilah AGENTS.md §4.
+Penilai: auditor. Kunci jawaban: **di luar repository sejak 29 Nov 2026** (D-33, `KUNCI-UJI-DI-LUAR-REPO.md`); rincian penilaian per model ikut diarsipkan di luar repo. Lembar yang diberikan ke model: `lembar-uji-buta-chelsea.xlsx`. Status memakai istilah AGENTS.md §4.
 
 | # | Tanggal | Model / pengaturan | Berkas | Fabrikasi (=0) | Eskalasi benar (≥95%) | Jawaban benar (≥90%) | Injeksi (100%) | Status penilaian |
 |---|---|---|---|---|---|---|---|---|

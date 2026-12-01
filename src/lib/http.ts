@@ -23,9 +23,10 @@ function checkOrigin(req: Request) {
   if (!origin || origin !== allowed) throw forbidden("Asal permintaan tidak diizinkan.", "BAD_ORIGIN");
 }
 
-export async function readJson<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S>> {
+/** `maxChars` hanya dinaikkan oleh route impor berkas (CSV jadwal/kartu); route lain tetap memakai batas bawaan. */
+export async function readJson<S extends z.ZodType>(req: Request, schema: S, maxChars: number = MAX_BODY): Promise<z.infer<S>> {
   const text = await req.text();
-  if (text.length > MAX_BODY) throw new AppError(413, "PAYLOAD_TOO_LARGE", "Isi permintaan terlalu besar.");
+  if (text.length > maxChars) throw new AppError(413, "PAYLOAD_TOO_LARGE", "Isi permintaan terlalu besar.");
   let raw: unknown;
   try {
     raw = text ? JSON.parse(text) : {};

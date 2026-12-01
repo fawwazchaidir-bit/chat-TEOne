@@ -11,8 +11,8 @@ export async function resetDb() {
       contacts, contact_identities, conversations, messages, message_status_events, lead_sources, media,
       channel_connections, inbound_events, test_recipients, domain_outbox, quick_replies, automation_jobs,
       ai_agents, ai_agent_versions, ai_agent_version_sources, ai_channel_agents, program_cards, program_card_versions, program_card_agents,
-      knowledge_sources, knowledge_source_versions, knowledge_source_agents RESTART IDENTITY CASCADE`);
-    await c.query("UPDATE org_settings SET max_channels = 5, timezone = 'Asia/Jakarta' WHERE id = 1");
+      knowledge_sources, knowledge_source_versions, knowledge_source_agents, program_batches, ai_budget_trips RESTART IDENTITY CASCADE`);
+    await c.query("UPDATE org_settings SET max_channels = 5, timezone = 'Asia/Jakarta', ai_reply_limit_per_hour = 20 WHERE id = 1");
   } finally {
     await c.end();
   }

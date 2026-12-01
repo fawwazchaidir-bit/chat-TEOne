@@ -60,6 +60,7 @@ describe("@tahap-3 CCP 3.6 kill switch: empat tingkat menghentikan job simulasi 
   });
 
   it("TINGKAT FITUR, GLOBAL, dan CHAT (scope kill switch): masing-masing menghentikan job; dilepas manusia; teraudit; hanya Super Admin untuk global/fitur", async () => {
+    const auditBase = Number((await q("select coalesce(max(id),0)::text m from audit_log"))[0].m); // audit_log append-only & tidak di-reset: hitung hanya baris milik tes ini (tes lain, mis. penjaga biaya, juga menyalakan feature:ai_reply)
     const w = await inboxWorld({ simulation: true });
     const sa = (await makeSuperAdminSession()).client;
     const a = await w.login(w.adminA);
@@ -96,7 +97,7 @@ describe("@tahap-3 CCP 3.6 kill switch: empat tingkat menghentikan job simulasi 
     expect(aiSends()).toHaveLength(expectedSends);
     expect((await jobs()).at(-1)).toMatchObject({ status: "dibatalkan", status_reason: `kill_switch:chat:${conv}` });
     // audit engaged/released lengkap
-    const acts = (await q("select action from audit_log where object_type = 'kill_switch' and object_id = any($1) order by id", [["global:", "feature:ai_reply", `chat:${conv}`]])).map((r) => r.action);
+    const acts = (await q("select action from audit_log where id > $2 and object_type = 'kill_switch' and object_id = any($1) order by id", [["global:", "feature:ai_reply", `chat:${conv}`], auditBase])).map((r) => r.action);
     expect(acts.filter((x) => x === "kill_switch.engaged")).toHaveLength(3);
     expect(acts.filter((x) => x === "kill_switch.released")).toHaveLength(2);
   });

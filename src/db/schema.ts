@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -12,10 +12,16 @@ export const orgSettings = pgTable(
     id: integer("id").primaryKey().default(1),
     maxChannels: integer("max_channels").notNull().default(5),
     timezone: text("timezone").notNull().default("Asia/Jakarta"),
+    /** D-29 (ASUMSI nilai awal 20): batas balasan AI per percakapan per jam (pengaman spam/loop, BUKAN batas biaya). Lewat batas → eskalasi `batas_balasan_ai`. */
+    aiReplyLimitPerHour: integer("ai_reply_limit_per_hour").notNull().default(20),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     updatedBy: uuid("updated_by"),
   },
-  (t) => [check("org_settings_singleton", sql`${t.id} = 1`), check("org_settings_max_channels", sql`${t.maxChannels} >= 1 AND ${t.maxChannels} <= 100`)],
+  (t) => [
+    check("org_settings_singleton", sql`${t.id} = 1`),
+    check("org_settings_max_channels", sql`${t.maxChannels} >= 1 AND ${t.maxChannels} <= 100`),
+    check("org_settings_ai_reply_limit", sql`${t.aiReplyLimitPerHour} >= 1 AND ${t.aiReplyLimitPerHour} <= 1000`),
+  ],
 );
 
 // ───────────── Pengguna, peran, izin ─────────────
@@ -809,6 +815,18 @@ export const programCardVersions = pgTable(
     registrationUrl: text("registration_url"),
     briefText: text("brief_text"),
     flowText: text("flow_text"),
+    /**
+     * Metadata dari kartu pemilik (migrasi 0010, expand-only; semua boleh NULL pada draft — kelengkapan diperiksa kode saat terbit):
+     * jenis program (TERJADWAL / SESUAI_PERMINTAAN / JOB_B2B), aturan harga (LANGSUNG / GERBANG_SYARAT / TANPA_HARGA), versi + tanggal pada kartu sumber,
+     * tanggal tinjau ulang, dan ISI kartu utuh sebagai sumber versi (versi terbit tidak berubah — trigger `te_version_guard`).
+     */
+    programType: text("program_type"),
+    priceRule: text("price_rule"),
+    sourceVersion: text("source_version"),
+    sourceUpdatedOn: date("source_updated_on", { mode: "string" }),
+    reviewDueOn: date("review_due_on", { mode: "string" }),
+    sourceText: text("source_text"),
+    sourceName: text("source_name"),
     changeNote: text("change_note"),
     createdBy: uuid("created_by"),
     createdAt: ts("created_at").notNull().defaultNow(),
@@ -817,6 +835,9 @@ export const programCardVersions = pgTable(
   },
   (t) => [
     uniqueIndex("program_card_versions_no_unique").on(t.programCardId, t.versionNo),
+    check("program_card_versions_type", sql`${t.programType} IS NULL OR ${t.programType} IN ('TERJADWAL','SESUAI_PERMINTAAN','JOB_B2B')`),
+    check("program_card_versions_price_rule", sql`${t.priceRule} IS NULL OR ${t.priceRule} IN ('LANGSUNG','GERBANG_SYARAT','TANPA_HARGA')`),
+    check("program_card_versions_source_len", sql`coalesce(length(${t.sourceVersion}),0) <= 60 AND coalesce(length(${t.sourceName}),0) <= 200 AND coalesce(length(${t.sourceText}),0) <= 300000`),
     uniqueIndex("program_card_versions_one_draft").on(t.programCardId).where(sql`${t.status} = 'draft'`),
     uniqueIndex("program_card_versions_one_published").on(t.programCardId).where(sql`${t.status} = 'terbit'`),
     check("program_card_versions_no", sql`${t.versionNo} >= 1`),
@@ -839,6 +860,84 @@ export const programCardAgents = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.programCardId, t.agentId] })],
+);
+
+/**
+ * KODE yang dilayani sebuah kartu (migrasi 0010). Satu kartu bisa melayani beberapa KODE jadwal (kartu TOT → TOTL3–TOTL6); satu KODE hanya milik SATU kartu
+ * (unik tanpa membedakan huruf besar/kecil), sehingga baris JADWAL AKTIF tidak pernah ambigu kartunya. Pencocokan baris jadwal tetap PERSIS per KODE.
+ */
+export const programCardCodes = pgTable(
+  "program_card_codes",
+  {
+    programCardId: uuid("program_card_id").notNull().references(() => programCards.id),
+    kode: text("kode").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.programCardId, t.kode] }),
+    uniqueIndex("program_card_codes_kode_unique").on(sql`lower(${t.kode})`),
+    check("program_card_codes_fmt", sql`${t.kode} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$'`),
+  ],
+);
+
+// ───────────── JADWAL AKTIF per batch (D-25; temuan G4-A01, J8-05) ─────────────
+/**
+ * SATU-SATUNYA sumber tanggal pelatihan, tanggal uji, cut-off, harga, DP, dan tautan pendaftaran (D-25): tabel mengalahkan kartu.
+ * Kolom mengikuti `docs/tahap-4/data-j0-08/template-jadwal-aktif.csv` (kontrak dari pemilik). Satu baris = satu kombinasi
+ * KODE × Kode batch × Skema × Kota (CHEF: beberapa kota × skema per batch; TOT: satu KODE per jenjang).
+ *  • `kode` = KODE program PADA JADWAL (mis. TOTL3), BUKAN selalu kode kartu (satu kartu TOT melayani TOTL3–TOTL6). Pencocokan harus persis (HACCP ≠ PHACCP).
+ *  • Sel tulisan pemilik (tanggal diklat, durasi, investasi, DP, kuota, dll.) disimpan APA ADANYA sebagai teks: penjaga keluaran (C01/C02) mencocokkan teks persis;
+ *    kode tidak menebak/memformat ulang. Sel `[ISI]`, kosong, atau "-" disimpan sebagai NULL (tidak pernah sebagai nilai).
+ *  • Status efektif TIDAK disimpan: dihitung kode (`statusEfektif`) dari `manual_status` + `cutoff_at` + waktu sekarang (D-25/D-27). `manual_status` hanya menutup lebih awal.
+ *  • `publish_status`: hanya baris `terbit` yang boleh dipakai AI; unggahan masuk sebagai `draft`. `is_sample` = baris CONTOH (tidak pernah ditawarkan di production).
+ *  • `flyer_ref` hanya referensi teks; pengiriman media flyer BELUM dibuat. `internal_note` TIDAK PERNAH dikirim ke model.
+ */
+export const programBatches = pgTable(
+  "program_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kode: text("kode").notNull(),
+    batchCode: text("batch_code").notNull().default(""),
+    program: text("program").notNull().default(""),
+    skema: text("skema").notNull().default(""),
+    kota: text("kota").notNull().default(""),
+    manualStatus: text("manual_status").notNull(),
+    /** Cut-off pendaftaran sebagai instan mutlak (diinput WIB = UTC+7, tanpa DST). NULL = belum diisi ⇒ tidak pernah terbuka. */
+    cutoffAt: ts("cutoff_at"),
+    trainingDates: text("training_dates"),
+    durationText: text("duration_text"),
+    examDate: text("exam_date"),
+    examLocation: text("exam_location"),
+    method: text("method"),
+    priceText: text("price_text"),
+    dpText: text("dp_text"),
+    quotaText: text("quota_text"),
+    registrationUrl: text("registration_url"),
+    flyerRef: text("flyer_ref"),
+    internalNote: text("internal_note"),
+    publishStatus: text("publish_status").notNull().default("draft"),
+    publishedBy: uuid("published_by"),
+    publishedAt: ts("published_at"),
+    isSample: boolean("is_sample").notNull().default(false),
+    /** Versi baris (konkurensi optimistis); setiap UPDATE wajib menaikkan tepat 1 (pemicu `te_batch_guard`). */
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("program_batches_key_unique").on(sql`lower(${t.kode})`, sql`lower(${t.batchCode})`, sql`lower(${t.skema})`, sql`lower(${t.kota})`),
+    index("program_batches_kode_idx").on(sql`lower(${t.kode})`),
+    check("program_batches_kode_fmt", sql`${t.kode} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$'`),
+    check("program_batches_text_len", sql`length(${t.batchCode}) <= 80 AND length(${t.program}) <= 200 AND length(${t.skema}) <= 120 AND length(${t.kota}) <= 80`),
+    check("program_batches_manual_status", sql`${t.manualStatus} IN ('buka','tutup','penuh','belum_ada_jadwal')`),
+    check("program_batches_publish_status", sql`${t.publishStatus} IN ('draft','terbit','diarsipkan')`),
+    check("program_batches_published_meta", sql`(${t.publishStatus} = 'draft' AND ${t.publishedAt} IS NULL) OR (${t.publishStatus} <> 'draft' AND ${t.publishedAt} IS NOT NULL AND ${t.publishedBy} IS NOT NULL)`),
+    check("program_batches_version", sql`${t.version} >= 1`),
+    check("program_batches_url", sql`${t.registrationUrl} IS NULL OR (${t.registrationUrl} ~ '^https://[^[:space:]]+$' AND length(${t.registrationUrl}) <= 2000 AND ${t.registrationUrl} !~ '^https://[^/?#]*[@]' AND ${t.registrationUrl} !~ '^https://[^/?#]+/?$')`),
+    check("program_batches_cells_len", sql`coalesce(length(${t.trainingDates}),0) <= 300 AND coalesce(length(${t.durationText}),0) <= 300 AND coalesce(length(${t.examDate}),0) <= 300 AND coalesce(length(${t.examLocation}),0) <= 300 AND coalesce(length(${t.method}),0) <= 300 AND coalesce(length(${t.priceText}),0) <= 300 AND coalesce(length(${t.dpText}),0) <= 300 AND coalesce(length(${t.quotaText}),0) <= 100 AND coalesce(length(${t.flyerRef}),0) <= 300 AND coalesce(length(${t.internalNote}),0) <= 1000`),
+  ],
 );
 
 // ───────────── Knowledge (tidak terstruktur) ─────────────
@@ -924,5 +1023,96 @@ export const aiAgentVersionSources = pgTable(
     uniqueIndex("ai_agent_version_sources_card_unique").on(t.versionId, t.programCardId).where(sql`${t.programCardId} IS NOT NULL`),
     uniqueIndex("ai_agent_version_sources_knowledge_unique").on(t.versionId, t.knowledgeSourceId).where(sql`${t.knowledgeSourceId} IS NOT NULL`),
     check("ai_agent_version_sources_one", sql`(${t.programCardId} IS NOT NULL AND ${t.knowledgeSourceId} IS NULL) OR (${t.programCardId} IS NULL AND ${t.knowledgeSourceId} IS NOT NULL)`),
+  ],
+);
+
+// ───────────── Pemakaian AI (Tahap 4 butir 7; ADR-0018) ─────────────
+/**
+ * Satu baris per panggilan model. Dibuat `berjalan` SEBELUM panggilan (gagal mencatat ⇒ tidak ada panggilan) lalu diselesaikan SEKALI menjadi `ok`/`gagal`
+ * (trigger `te_ai_run_guard` menolak perubahan lain dan semua DELETE). Baris yang tersisa `berjalan` = hasil/biaya BELUM DIKETAHUI (proses mati di tengah) dan
+ * harus dihitung konservatif oleh penjaga biaya (butir 8). TIDAK menyimpan isi prompt maupun jawaban — hanya jumlah karakter.
+ * `cost_usd` NULL = BELUM DIKETAHUI (penyedia tidak memberi data biaya), bukan nol.
+ */
+export const aiRuns = pgTable(
+  "ai_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+    purpose: text("purpose").notNull(),
+    environment: text("environment").notNull(),
+    provider: text("provider").notNull(),
+    requestedModel: text("requested_model").notNull(),
+    /** Model yang BENAR-BENAR menjawab menurut penyedia (dapat berbeda dari yang diminta). NULL bila penyedia tidak melaporkannya. */
+    servedModel: text("served_model"),
+    /** Penyedia upstream yang benar-benar menjawab, bila dilaporkan. */
+    servedProvider: text("served_provider"),
+    agentId: uuid("agent_id").references(() => aiAgents.id),
+    /** Versi konfigurasi agent yang dipakai. */
+    agentVersionId: uuid("agent_version_id").references(() => aiAgentVersions.id),
+    /** Versi sumber yang masuk konteks: `[{tipe:"kartu"|"knowledge", id, versionNo}]`. */
+    sourceVersions: jsonb("source_versions").notNull().default(sql`'[]'::jsonb`),
+    status: text("status").notNull().default("berjalan"),
+    errorCategory: text("error_category"),
+    httpStatus: integer("http_status"),
+    promptTokens: integer("prompt_tokens"),
+    completionTokens: integer("completion_tokens"),
+    totalTokens: integer("total_tokens"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
+    latencyMs: integer("latency_ms"),
+    requestRef: text("request_ref"),
+    promptChars: integer("prompt_chars").notNull().default(0),
+    responseChars: integer("response_chars"),
+    createdBy: uuid("created_by"),
+    /** Minimisasi data (butir 9): HITUNGAN saja, tanpa isi — `{telepon, email, alamat, identitas, turnDipangkas}`. Tidak pernah berubah setelah dicatat. */
+    redactions: jsonb("redactions").notNull().default(sql`'{}'::jsonb`),
+  },
+  (t) => [
+    index("ai_runs_created_idx").on(t.createdAt),
+    index("ai_runs_env_created_idx").on(t.environment, t.createdAt),
+    index("ai_runs_running_idx").on(t.createdAt).where(sql`${t.status} = 'berjalan'`),
+    check("ai_runs_purpose", sql`${t.purpose} IN ('jawab','simulasi','set_uji','probe')`),
+    check("ai_runs_environment", sql`${t.environment} IN ('development','test','staging','production')`),
+    check("ai_runs_provider", sql`${t.provider} IN ('openrouter','mock')`),
+    check("ai_runs_model_len", sql`length(${t.requestedModel}) BETWEEN 1 AND 160`),
+    check("ai_runs_status", sql`${t.status} IN ('berjalan','ok','gagal')`),
+    check("ai_runs_error_category", sql`${t.errorCategory} IS NULL OR ${t.errorCategory} IN ('konfigurasi','pencatatan','autentikasi','kredit_habis','rate_limit','timeout','jaringan','server','permintaan_ditolak','respons_tidak_valid','tanpa_isi','anggaran','galat_internal')`),
+    check("ai_runs_status_consistency", sql`(${t.status} = 'berjalan' AND ${t.finishedAt} IS NULL AND ${t.errorCategory} IS NULL) OR (${t.status} = 'ok' AND ${t.finishedAt} IS NOT NULL AND ${t.errorCategory} IS NULL) OR (${t.status} = 'gagal' AND ${t.finishedAt} IS NOT NULL AND ${t.errorCategory} IS NOT NULL)`),
+    check("ai_runs_numbers", sql`coalesce(${t.promptTokens},0) >= 0 AND coalesce(${t.completionTokens},0) >= 0 AND coalesce(${t.totalTokens},0) >= 0 AND coalesce(${t.costUsd},0) >= 0 AND coalesce(${t.latencyMs},0) >= 0 AND ${t.promptChars} >= 0 AND coalesce(${t.responseChars},0) >= 0`),
+    check("ai_runs_ref_len", sql`${t.requestRef} IS NULL OR length(${t.requestRef}) <= 200`),
+  ],
+);
+
+// ───────────── Penjaga biaya AI (Tahap 4 butir 8; ADR-0019) ─────────────
+/**
+ * Catatan "batas biaya tercapai". SATU baris terbuka per lingkungan (indeks unik parsial) = AI diblokir sampai Super Admin menyelesaikannya.
+ * Tidak pernah selesai sendiri; tidak dapat dihapus (TE031). Hanya kolom ack/resolve yang boleh diisi, sekali.
+ */
+export const aiBudgetTrips = pgTable(
+  "ai_budget_trips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    environment: text("environment").notNull(),
+    reason: text("reason").notNull(),
+    spentUsd: numeric("spent_usd", { precision: 12, scale: 6 }).notNull(),
+    limitUsd: numeric("limit_usd", { precision: 12, scale: 2 }).notNull(),
+    /** Panggilan yang biayanya belum diketahui (dihitung dengan perkiraan konservatif). */
+    unknownRuns: integer("unknown_runs").notNull().default(0),
+    /** Percakapan berjalan yang dieskalasi saat batas tercapai. */
+    escalatedConversations: integer("escalated_conversations").notNull().default(0),
+    acknowledgedAt: ts("acknowledged_at"),
+    acknowledgedBy: uuid("acknowledged_by"),
+    resolvedAt: ts("resolved_at"),
+    resolvedBy: uuid("resolved_by"),
+    resolveNote: text("resolve_note"),
+  },
+  (t) => [
+    uniqueIndex("ai_budget_trips_open_idx").on(t.environment).where(sql`${t.resolvedAt} IS NULL`),
+    index("ai_budget_trips_created_idx").on(t.createdAt),
+    check("ai_budget_trips_environment", sql`${t.environment} IN ('development','test','staging','production')`),
+    check("ai_budget_trips_reason", sql`${t.reason} IN ('batas_bulanan','kredit_provider_habis')`),
+    check("ai_budget_trips_numbers", sql`${t.spentUsd} >= 0 AND ${t.limitUsd} > 0 AND ${t.unknownRuns} >= 0 AND ${t.escalatedConversations} >= 0`),
+    check("ai_budget_trips_resolve_consistency", sql`(${t.resolvedAt} IS NULL AND ${t.resolvedBy} IS NULL AND ${t.resolveNote} IS NULL) OR (${t.resolvedAt} IS NOT NULL AND ${t.resolvedBy} IS NOT NULL AND length(btrim(coalesce(${t.resolveNote}, ''))) > 0)`),
   ],
 );

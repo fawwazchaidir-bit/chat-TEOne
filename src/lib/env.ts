@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** ID model penyedia (mis. `vendor/nama-model:varian`). Bukan rahasia; dibatasi karakternya agar tidak dapat menyelundupkan apa pun ke URL/badan permintaan. */
+export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*(\/[A-Za-z0-9][A-Za-z0-9._:-]*){0,2}$/;
+
 const schema = z.object({
   APP_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
@@ -26,6 +29,24 @@ const schema = z.object({
   WORKER_INLINE: z.enum(["true", "false"]).default("true"),
   /** Tahap 3: jeda (ms) sebelum job AI SIMULASI dijalankan — hanya untuk uji kill switch/pengambilalihan; 0 = langsung. */
   AI_SIM_DELAY_MS: z.coerce.number().int().min(0).max(600000).default(0),
+  // ── Tahap 4 butir 7 (ADR-0018): adapter provider AI. `mock` (bawaan) tidak memakai jaringan; `openrouter` butuh kunci API dari secret store per lingkungan.
+  //    KUNCI API SENGAJA TIDAK ADA DI SKEMA INI (audit F-1b/c/d, ADR-0021): `getEnv()` tidak boleh menjadi jalan menuju kunci. Hanya `provider/openrouter.ts` membacanya
+  //    langsung dari lingkungan proses dan memvalidasinya di sana. Kunci TIDAK PERNAH dicatat, disimpan di DB, atau dikembalikan ke UI. Mock tidak diizinkan di production (dijaga kode).
+  AI_PROVIDER: z.enum(["mock", "openrouter"]).default("mock"),
+  /** Hanya host resmi penyedia (https) di staging/production; localhost (mock server uji) hanya di non-production. */
+  OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
+  OPENROUTER_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
+  /** `deny` = tiap permintaan meminta penyedia yang TIDAK menyimpan/melatih dari data (lapis kedua; D-09 juga mematikan opsi di akun). `tidak_dikirim` = jangan kirim preferensi itu. */
+  OPENROUTER_DATA_COLLECTION: z.enum(["deny", "tidak_dikirim"]).default("deny"),
+  /** ASUMSI awal D-09 (`claude-haiku-5-5`); format ID penyedia BELUM diverifikasi ke katalog resmi — dapat diganti tanpa kode, dan per agent. */
+  // ── Tahap 4 butir 9: minimisasi data. Jumlah pesan non-sistem terakhir yang boleh dikirim ke model (D-09 §4 "maks. N giliran terakhir"; ASUMSI N=10).
+  AI_MAX_CONTEXT_TURNS: z.coerce.number().int().min(1).max(50).default(10),
+  // ── Tahap 4 butir 8 (ADR-0019): penjaga biaya. Batas GABUNGAN staging+production (USD 20) dijaga di akun OpenRouter (keputusan pemilik 30 Nov); aplikasi
+  // menegakkan batas yang SAMA untuk lingkungan ini dari `ai_runs` (lapis kedua) dan menganggap penolakan kredit penyedia (402) sebagai batas tercapai.
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(1000).default(20),
+  // Perkiraan konservatif per panggilan yang biayanya BELUM diketahui / sedang berjalan (cadangan). ASUMSI 0,05 ≈ batas atas satu panggilan model kecil (maks. 8192 token keluaran).
+  AI_UNKNOWN_RUN_COST_USD: z.coerce.number().positive().max(10).default(0.05),
+  AI_DEFAULT_MODEL: z.string().max(120).regex(MODEL_ID_RE, "AI_DEFAULT_MODEL tidak sah").default("anthropic/claude-haiku-5-5"),
 });
 
 export type Env = z.infer<typeof schema>;

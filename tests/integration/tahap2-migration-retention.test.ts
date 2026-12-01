@@ -20,6 +20,8 @@ const url = (user: string, pw: string) => `postgres://${user}:${pw}@${TEST_DB_HO
 const TAHAP1_TABLES = ["org_settings", "users", "roles", "user_roles", "role_grants", "user_grants", "sessions", "recovery_codes", "login_attempts", "teams", "team_members", "channels", "team_channels", "audit_log", "feature_flag_overrides", "kill_switches"];
 const TAHAP2_TABLES = ["contacts", "contact_identities", "channel_connections", "inbound_events", "conversations", "messages", "message_status_events", "lead_sources", "media", "test_recipients"];
 
+const JOURNAL_COUNT = (JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: unknown[] }).entries.length;
+
 describe("@tahap-2 migrasi 0002: maju-saja, diuji pada snapshot data Tahap 1 (GATE B2)", () => {
   it("snapshot Tahap 1 (migrasi 0000–0001 + data contoh) → terapkan 0002 → 0 kehilangan data, pengaman Tahap 1 tetap berlaku, tabel baru siap", async () => {
     const admin = new Client({ connectionString: TEST_ADMIN_URL });
@@ -37,7 +39,7 @@ describe("@tahap-2 migrasi 0002: maju-saja, diuji pada snapshot data Tahap 1 (GA
     try {
       mkdirSync(path.join(tmp, "meta"), { recursive: true });
       const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8"));
-      expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual(["0000_initial_schema", "0001_constraints_and_triggers", "0002_tahap2_whatsapp_connector", "0003_tahap2_gate2_mapping_version", "0004_tahap3_inbox_schema", "0005_tahap3_triggers_integrity", "0006_tahap2_s12_sinkronisasi_riwayat", "0007_tahap4_struktur_ai_agent", "0008_tahap4_penjaga_dan_fulltext"]);
+      expect(journal.entries.map((e: { tag: string }) => e.tag)).toEqual(["0000_initial_schema", "0001_constraints_and_triggers", "0002_tahap2_whatsapp_connector", "0003_tahap2_gate2_mapping_version", "0004_tahap3_inbox_schema", "0005_tahap3_triggers_integrity", "0006_tahap2_s12_sinkronisasi_riwayat", "0007_tahap4_struktur_ai_agent", "0008_tahap4_penjaga_dan_fulltext", "0009_tahap4_program_batches", "0010_tahap4_kartu_jadwal", "0011_tahap4_ai_runs", "0012_tahap4_penjaga_biaya", "0013_tahap4_minimisasi_data"]); // ADR-0014/0015/0018/0019/0020: daftar bertambah mengikuti migrasi maju-saja
       const t1 = { ...journal, entries: journal.entries.filter((e: { idx: number }) => e.idx <= 1) };
       writeFileSync(path.join(tmp, "meta/_journal.json"), JSON.stringify(t1));
       for (const e of t1.entries) cpSync(`drizzle/${e.tag}.sql`, path.join(tmp, `${e.tag}.sql`));
@@ -69,7 +71,7 @@ describe("@tahap-2 migrasi 0002: maju-saja, diuji pada snapshot data Tahap 1 (GA
     const o = new Client({ connectionString: url("teone_owner", "owner_test_pw") });
     await o.connect();
     try {
-      expect((await o.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(9);
+      expect((await o.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(JOURNAL_COUNT); // mengikuti jurnal (ADR-0014), bukan angka tetap
       expect((await o.query("select count(*)::int n from users")).rows[0].n).toBe(2);
       expect((await o.query("select count(*)::int n from channels")).rows[0].n).toBe(2);
       expect((await o.query("select count(*)::int n from audit_log")).rows[0].n).toBe(3);
@@ -88,7 +90,7 @@ describe("@tahap-2 migrasi 0002: maju-saja, diuji pada snapshot data Tahap 1 (GA
       expect((await o.query("select mapping_version, mapping_changed_at is not null as has_ts from channel_connections")).rows[0]).toEqual({ mapping_version: 0, has_ts: true });
       // migrasi diulang → idempoten
       await runMigrations(url("teone_owner", "owner_test_pw"), { quiet: true });
-      expect((await o.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(9);
+      expect((await o.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(JOURNAL_COUNT); // mengikuti jurnal (ADR-0014), bukan angka tetap
     } finally {
       await o.end();
     }

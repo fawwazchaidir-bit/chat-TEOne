@@ -64,6 +64,41 @@
       "when": 1795734078026,
       "tag": "0008_tahap4_penjaga_dan_fulltext",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795960985269,
+      "tag": "0009_tahap4_program_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795962622371,
+      "tag": "0010_tahap4_kartu_jadwal",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796019404976,
+      "tag": "0011_tahap4_ai_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796076487167,
+      "tag": "0012_tahap4_penjaga_biaya",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796078622635,
+      "tag": "0013_tahap4_minimisasi_data",
+      "breakpoints": true
     }
   ]
 }
