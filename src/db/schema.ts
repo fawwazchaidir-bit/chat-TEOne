@@ -12,10 +12,16 @@ export const orgSettings = pgTable(
     id: integer("id").primaryKey().default(1),
     maxChannels: integer("max_channels").notNull().default(5),
     timezone: text("timezone").notNull().default("Asia/Jakarta"),
+    /** D-29 (ASUMSI nilai awal 20): batas balasan AI per percakapan per jam (pengaman spam/loop, BUKAN batas biaya). Lewat batas → eskalasi `batas_balasan_ai`. */
+    aiReplyLimitPerHour: integer("ai_reply_limit_per_hour").notNull().default(20),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     updatedBy: uuid("updated_by"),
   },
-  (t) => [check("org_settings_singleton", sql`${t.id} = 1`), check("org_settings_max_channels", sql`${t.maxChannels} >= 1 AND ${t.maxChannels} <= 100`)],
+  (t) => [
+    check("org_settings_singleton", sql`${t.id} = 1`),
+    check("org_settings_max_channels", sql`${t.maxChannels} >= 1 AND ${t.maxChannels} <= 100`),
+    check("org_settings_ai_reply_limit", sql`${t.aiReplyLimitPerHour} >= 1 AND ${t.aiReplyLimitPerHour} <= 1000`),
+  ],
 );
 
 // ───────────── Pengguna, peran, izin ─────────────
@@ -1072,5 +1078,39 @@ export const aiRuns = pgTable(
     check("ai_runs_status_consistency", sql`(${t.status} = 'berjalan' AND ${t.finishedAt} IS NULL AND ${t.errorCategory} IS NULL) OR (${t.status} = 'ok' AND ${t.finishedAt} IS NOT NULL AND ${t.errorCategory} IS NULL) OR (${t.status} = 'gagal' AND ${t.finishedAt} IS NOT NULL AND ${t.errorCategory} IS NOT NULL)`),
     check("ai_runs_numbers", sql`coalesce(${t.promptTokens},0) >= 0 AND coalesce(${t.completionTokens},0) >= 0 AND coalesce(${t.totalTokens},0) >= 0 AND coalesce(${t.costUsd},0) >= 0 AND coalesce(${t.latencyMs},0) >= 0 AND ${t.promptChars} >= 0 AND coalesce(${t.responseChars},0) >= 0`),
     check("ai_runs_ref_len", sql`${t.requestRef} IS NULL OR length(${t.requestRef}) <= 200`),
+  ],
+);
+
+// ───────────── Penjaga biaya AI (Tahap 4 butir 8; ADR-0019) ─────────────
+/**
+ * Catatan "batas biaya tercapai". SATU baris terbuka per lingkungan (indeks unik parsial) = AI diblokir sampai Super Admin menyelesaikannya.
+ * Tidak pernah selesai sendiri; tidak dapat dihapus (TE031). Hanya kolom ack/resolve yang boleh diisi, sekali.
+ */
+export const aiBudgetTrips = pgTable(
+  "ai_budget_trips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    environment: text("environment").notNull(),
+    reason: text("reason").notNull(),
+    spentUsd: numeric("spent_usd", { precision: 12, scale: 6 }).notNull(),
+    limitUsd: numeric("limit_usd", { precision: 12, scale: 2 }).notNull(),
+    /** Panggilan yang biayanya belum diketahui (dihitung dengan perkiraan konservatif). */
+    unknownRuns: integer("unknown_runs").notNull().default(0),
+    /** Percakapan berjalan yang dieskalasi saat batas tercapai. */
+    escalatedConversations: integer("escalated_conversations").notNull().default(0),
+    acknowledgedAt: ts("acknowledged_at"),
+    acknowledgedBy: uuid("acknowledged_by"),
+    resolvedAt: ts("resolved_at"),
+    resolvedBy: uuid("resolved_by"),
+    resolveNote: text("resolve_note"),
+  },
+  (t) => [
+    uniqueIndex("ai_budget_trips_open_idx").on(t.environment).where(sql`${t.resolvedAt} IS NULL`),
+    index("ai_budget_trips_created_idx").on(t.createdAt),
+    check("ai_budget_trips_environment", sql`${t.environment} IN ('development','test','staging','production')`),
+    check("ai_budget_trips_reason", sql`${t.reason} IN ('batas_bulanan','kredit_provider_habis')`),
+    check("ai_budget_trips_numbers", sql`${t.spentUsd} >= 0 AND ${t.limitUsd} > 0 AND ${t.unknownRuns} >= 0 AND ${t.escalatedConversations} >= 0`),
+    check("ai_budget_trips_resolve_consistency", sql`(${t.resolvedAt} IS NULL AND ${t.resolvedBy} IS NULL AND ${t.resolveNote} IS NULL) OR (${t.resolvedAt} IS NOT NULL AND ${t.resolvedBy} IS NOT NULL AND length(btrim(coalesce(${t.resolveNote}, ''))) > 0)`),
   ],
 );

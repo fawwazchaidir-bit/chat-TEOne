@@ -9,6 +9,7 @@ import { isFeatureEnabled } from "@/modules/feature-flags";
 import { evaluateEligibility, onCustomerMessage, type CustomerMessageEvent } from "@/modules/conversations-messages";
 import { createSimJob, runAutomationJob } from "./jobs";
 
+export { evaluateReplyLimit, REPLY_WINDOW_MS, type ReplyLimitState } from "./reply-limit";
 export { createSimJob, runAutomationJob, runDueAutomationJobs, SIM_TEXT } from "./jobs";
 
 /** Menangani satu pesan pelanggan yang layak-waktu: membuat job simulasi bila AI Aktif dan pesan SETELAH batas aktivasi. */

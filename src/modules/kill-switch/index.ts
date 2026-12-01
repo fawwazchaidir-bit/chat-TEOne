@@ -89,6 +89,22 @@ export async function setChannelKillSwitch(ctx: Ctx, channelId: string, engaged:
   await applyKillSwitch(ctx, { type: "channel", ref: channelId }, engaged, reason);
 }
 
+/**
+ * Jalur SISTEM (bukan manusia) — HANYA MENYALAKAN kill switch fitur otomatis (mis. penjaga biaya AI, ADR-0019). Tidak ada padanan untuk melepas:
+ * pelepasan tetap hanya lewat `setKillSwitch` oleh manusia yang teraudit. Bila sudah menyala, alasan dan waktu pertama dipertahankan (tidak ditimpa).
+ */
+export async function engageKillSwitchBySystem(tx: Executor, feature: string, reason: string, actorLabel: string): Promise<{ engagedNow: boolean }> {
+  if (!FEATURE_KEYS.has(feature)) throw badRequest("Fitur otomatisasi tidak dikenal.", undefined, "UNKNOWN_FEATURE");
+  const now = new Date();
+  const values = { engaged: true, reason: reason.trim().slice(0, 500) || "dihentikan sistem", engagedBy: null, engagedAt: now, updatedAt: now };
+  const rows = await tx.insert(killSwitches).values({ scopeType: "feature", scopeRef: feature, ...values })
+    .onConflictDoUpdate({ target: [killSwitches.scopeType, killSwitches.scopeRef], set: values, setWhere: eq(killSwitches.engaged, false) })
+    .returning({ id: killSwitches.id });
+  const engagedNow = rows.length > 0;
+  if (engagedNow) await writeAudit(tx, { actorLabel, action: "kill_switch.engaged", objectType: "kill_switch", objectId: `feature:${feature}`, metadata: { reason: values.reason, by: "sistem" } });
+  return { engagedNow };
+}
+
 /** Status yang tampil di UI inbox (global, channel yang terlihat, fitur). Tanpa cache; hanya yang MENYALA. */
 export async function getEngagedKillSwitches(channelIds: string[]) {
   const rows = await getDb().select().from(killSwitches).where(eq(killSwitches.engaged, true));

@@ -286,14 +286,15 @@ export function ChannelActions({ channel, canManage }: { channel: { id: string; 
 }
 
 // ───────────── Pengaturan organisasi ─────────────
-export function OrgSettingsForm({ maxChannels, timezone, activeChannels, canEdit }: { maxChannels: number; timezone: string; activeChannels: number; canEdit: boolean }) {
+export function OrgSettingsForm({ maxChannels, timezone, aiReplyLimitPerHour, activeChannels, canEdit }: { maxChannels: number; timezone: string; aiReplyLimitPerHour: number; activeChannels: number; canEdit: boolean }) {
   const a = useAction();
-  const [f, setF] = useState({ maxChannels, timezone });
+  const [f, setF] = useState({ maxChannels, timezone, aiReplyLimitPerHour });
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); void a.run("PATCH", "/api/v1/org-settings", { maxChannels: Number(f.maxChannels), timezone: f.timezone }, { success: "Pengaturan disimpan." }); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void a.run("PATCH", "/api/v1/org-settings", { maxChannels: Number(f.maxChannels), timezone: f.timezone, aiReplyLimitPerHour: Number(f.aiReplyLimitPerHour) }, { success: "Pengaturan disimpan." }); }}>
       <div className="row">
         <div><label htmlFor="mc">Batas channel aktif</label><input id="mc" type="number" min={1} max={100} disabled={!canEdit} value={f.maxChannels} onChange={(e) => setF({ ...f, maxChannels: Number(e.target.value) })} /><div className="small muted">Sedang aktif: {activeChannels}. Batas ditegakkan di database. Tidak boleh lebih kecil dari jumlah aktif.</div></div>
         <div><label htmlFor="tz">Zona waktu bisnis</label><input id="tz" disabled={!canEdit} value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })} /><div className="small muted">Contoh: Asia/Jakarta, Asia/Makassar, Asia/Jayapura.</div></div>
+        <div><label htmlFor="rl">Batas balasan AI per percakapan per jam</label><input id="rl" type="number" min={1} max={1000} disabled={!canEdit} value={f.aiReplyLimitPerHour} onChange={(e) => setF({ ...f, aiReplyLimitPerHour: Number(e.target.value) })} /><div className="small muted">Pengaman spam/loop (D-29), bukan batas biaya. Lewat batas → AI Off + eskalasi ke admin (alasan batas_balasan_ai). <strong>ASUMSI D-29:</strong> nilai awal 20/jam sampai pemilik menetapkan angka.</div></div>
       </div>
       {!canEdit && <p className="small muted">Hanya Super Admin yang dapat mengubah pengaturan organisasi.</p>}
       <Feedback error={a.error} ok={a.ok} />
@@ -348,6 +349,49 @@ export function FeatureFlagPanel({ flags }: { flags: { key: string; label: strin
         ))}
       </tbody></table>
       <p className="small muted">Menyalakan flag untuk fitur yang belum dibuat tidak memunculkan fitur apa pun. Flag disimpan per database sehingga terpisah per lingkungan.</p>
+    </div>
+  );
+}
+
+// ───────────── Penjaga biaya AI (Tahap 4 butir 8) ─────────────
+export type BudgetTripView = { id: string; createdAt: string; reasonLabel: string; spentUsd: string; limitUsd: string; unknownRuns: number; escalated: number; acknowledged: boolean; resolved: boolean; resolveNote: string | null };
+export function BudgetPanel({ status, trips, canEdit }: { status: { limitUsd: number; spentUsd: number; unknownRuns: number; estimateUsd: number; projectedUsd: number; periodStart: string; periodEnd: string; timezone: string; blocked: boolean }; trips: BudgetTripView[]; canEdit: boolean }) {
+  const a = useAction();
+  const [note, setNote] = useState("");
+  const fmt = (n: number) => `USD ${n.toFixed(2)}`;
+  return (
+    <div className="card">
+      <h2>Penjaga biaya AI (bulan ini)</h2>
+      <p className="small muted">Batas gabungan staging + production (USD 20) dijaga di akun OpenRouter. Lingkungan ini juga menegakkan batas yang sama dari catatan pemakaian sebelum penyedia dipanggil. Ini <strong>bukan</strong> batas per percakapan.</p>
+      <table><tbody>
+        <tr><th>Terpakai (biaya diketahui)</th><td>{fmt(status.spentUsd)} dari batas {fmt(status.limitUsd)}</td></tr>
+        <tr><th>Panggilan biaya belum diketahui</th><td>{status.unknownRuns} (dihitung konservatif {fmt(status.estimateUsd)} per panggilan → proyeksi {fmt(status.projectedUsd)})</td></tr>
+        <tr><th>Periode</th><td>{new Date(status.periodStart).toLocaleDateString("id-ID", { timeZone: status.timezone })} – {new Date(status.periodEnd).toLocaleDateString("id-ID", { timeZone: status.timezone })} ({status.timezone})</td></tr>
+        <tr><th>Status</th><td>{status.blocked ? <span className="badge bad">DIHENTIKAN — menunggu Super Admin</span> : <span className="badge ok">Normal</span>}</td></tr>
+      </tbody></table>
+      {trips.length > 0 && (
+        <div className="tablewrap"><table><thead><tr><th>Waktu</th><th>Penyebab</th><th>Terpakai / batas</th><th>Percakapan dieskalasi</th><th>Status</th><th /></tr></thead><tbody>
+          {trips.map((t) => (
+            <tr key={t.id}>
+              <td>{new Date(t.createdAt).toLocaleString("id-ID", { timeZone: status.timezone })}</td>
+              <td>{t.reasonLabel}</td>
+              <td>USD {Number(t.spentUsd).toFixed(2)} / {Number(t.limitUsd).toFixed(2)}</td>
+              <td>{t.escalated}</td>
+              <td>{t.resolved ? <span className="badge ok">Diselesaikan: {t.resolveNote}</span> : <span className="badge bad">TERBUKA</span>}</td>
+              <td>{canEdit && !t.acknowledged && <button className="secondary" disabled={a.pending} onClick={() => void a.run("POST", `/api/v1/ai-budget-trips/${t.id}`, { action: "ack" }, { success: "Ditandai sudah dilihat." })}>Sudah dilihat</button>}</td>
+            </tr>
+          ))}
+        </tbody></table></div>
+      )}
+      {canEdit && trips.some((t) => !t.resolved) && (
+        <div>
+          <label htmlFor="bt-note">Catatan penyelesaian (wajib; mis. kredit ditambah / batas dinaikkan)</label>
+          <input id="bt-note" value={note} onChange={(e) => setNote(e.target.value)} />
+          <p className="small muted">Menyelesaikan hanya mengizinkan panggilan AI lagi. Kill switch &quot;Balasan AI&quot; <strong>tidak</strong> dilepas otomatis — lepaskan sendiri di halaman Kill switch, dan aktifkan AI per percakapan secara manual.</p>
+          <button disabled={a.pending} onClick={() => { const open = trips.find((t) => !t.resolved); if (open) void a.run("POST", `/api/v1/ai-budget-trips/${open.id}`, { action: "resolve", note }, { success: "Catatan diselesaikan. Kill switch tidak dilepas." }); }}>Izinkan panggilan AI lagi</button>
+        </div>
+      )}
+      <Feedback error={a.error} ok={a.ok} />
     </div>
   );
 }

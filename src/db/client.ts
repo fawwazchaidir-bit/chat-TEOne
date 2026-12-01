@@ -47,6 +47,8 @@ export const PG_ERR = {
   BATCH_TERBIT_LOCKED: "TE023",
   // Tahap 4 butir 7 (migrasi 0011): catatan pemakaian AI (`ai_runs`) hanya bertambah; satu-satunya perubahan sah = `berjalan` → `ok`/`gagal` sekali.
   AI_RUN_LOCKED: "TE030",
+  // Tahap 4 butir 8 (migrasi 0012): catatan batas biaya (`ai_budget_trips`) tidak dihapus, identitasnya tidak berubah, ack/selesai diisi sekali.
+  AI_BUDGET_TRIP_LOCKED: "TE031",
 } as const;
 
 export function pgErrorCode(e: unknown): string | undefined {
