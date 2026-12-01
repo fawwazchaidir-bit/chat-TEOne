@@ -8,16 +8,16 @@
  */
 import { closeDb } from "../src/db/client";
 import { getEnv } from "../src/lib/env";
-import { ERROR_LABEL, getOpenRouterConfig, getProvider, isRealOpenRouterEndpoint, resolveModel, runCompletion } from "../src/modules/ai-agents";
+import { ERROR_LABEL, getProvider, getProviderInfo, resolveModel, runCompletion } from "../src/modules/ai-agents";
 
 async function main() {
   const env = getEnv();
   const provider = getProvider();
-  const real = provider.name === "openrouter" && isRealOpenRouterEndpoint(getOpenRouterConfig());
+  const info = getProviderInfo();
+  const real = provider.name === "openrouter" && info.isReal;
   const model = resolveModel(null);
   console.log(`Lingkungan: ${env.APP_ENV} · provider: ${provider.name} · endpoint: ${real ? "OPENROUTER ASLI" : "MOCK/BUKAN OPENROUTER (hasil = SIMULASI)"} · model diminta: ${model}`);
-  const cfg = getOpenRouterConfig();
-  console.log(`Kunci API penyedia: ${cfg.apiKey ? "terisi" : "KOSONG"} · data_collection: ${cfg.dataCollection}`);
+  console.log(`Kunci API penyedia: ${info.keyConfigured ? "terisi" : "KOSONG"} · host: ${info.baseHost} · data_collection: ${info.dataCollection}`);
   const { runId, result } = await runCompletion({ purpose: "probe", provider, request: { model, maxTokens: 16, temperature: 0, messages: [{ role: "user", content: "Balas hanya dengan satu kata: OK" }] } });
   console.log(`ai_runs: ${runId ?? "(tidak tercatat)"}`);
   if (!result.ok) {

@@ -36,7 +36,7 @@ const topLevel = readdirSync(root).filter((n) => /\.(ts|mjs|js|cjs|mts)$/.test(n
 const FILES = [...walk(join(root, "src")), ...walk(join(root, "scripts")), ...topLevel].filter((f) => !f.startsWith(PROVIDER_DIR));
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 
-const CALL_IDENTIFIERS = /\b(runCompletion|getProvider|createOpenRouterProvider|createMockProvider)\b/;
+const CALL_IDENTIFIERS = /\b(runCompletion|getProvider|createOpenRouterProvider|createMockProvider|getOpenRouterConfig|readApiKey)\b/;
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 /** Berkas provider yang TIDAK dapat memanggil penyedia (hanya tipe / akses DB penjaga biaya): boleh diimpor modul lain. Segala yang lain (index, runner, openrouter, mock) = jalur ke provider. */
 const SAFE_PROVIDER_FILES = /(^|\/)provider\/(budget|types)$/;
@@ -124,7 +124,7 @@ describe("@tahap-4 jalur ke adapter: hanya runner.ts, dengan penyamaran sebelum 
 // ───────────── Perbaikan temuan audit PR #25 (F-1): jalan pintas yang sebelumnya lolos ─────────────
 describe("@tahap-4 pembatas pemanggil (audit F-1): kunci/host penyedia, impor namespace, impor dinamis", () => {
   /** Hanya dua berkas yang boleh tahu kunci dan host penyedia. */
-  const KEY_HOLDERS = ["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"];
+  const KEY_HOLDERS = ["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"]; // env.ts hanya memuat KONFIGURASI (URL dasar/timeout), bukan kunci — lihat tes khusus nama kunci di bawah
   const ALL = [...FILES, ...walk(join(root, PROVIDER_DIR.slice(0, -1))).filter((f) => f.startsWith(PROVIDER_DIR))];
   // Nama variabel kunci/URL, host, dan bentuk terpecah ("open"+"router", "open", "router") — diperiksa pada TEKS MENTAH (komentar juga).
   const SECRET_OR_HOST = /OPENROUTER_(?:API_KEY|BASE_URL)|openrouter\.ai|open["'`\s+]{1,8}router/i;
@@ -171,5 +171,75 @@ describe("@tahap-4 pembatas pemanggil (audit F-1): kunci/host penyedia, impor na
     expect(DYN.test(`await import("./x" + y)`)).toBe(true);
     expect(DYN.test(`await import("./x")`)).toBe(false);
     expect(/process\.env\s*\[/.test(`process.env["OPENROUTER_" + "API_KEY"]`)).toBe(true);
+  });
+});
+
+// ───────────── Audit ulang F-1b / F-1c / F-1d: kunci API tidak tersedia lewat `getEnv()` maupun barrel publik ─────────────
+describe("@tahap-4 pembatas pemanggil (audit ulang F-1b/c/d): kunci hanya di provider/openrouter.ts", () => {
+  const SENTINEL = ["kunci", "uji", "sentinel", "f1b", "9988776655"].join("-"); // bukan bentuk kunci sungguhan (agar pemindai rahasia tidak terpancing)
+  const ALLFILES = [...FILES, ...walk(join(root, PROVIDER_DIR.slice(0, -1))).filter((f) => f.startsWith(PROVIDER_DIR))];
+
+  it("F-1b: NAMA variabel kunci `OPENROUTER_API_KEY` hanya muncul di provider/openrouter.ts — env.ts tidak lagi memuatnya (ADR-0021)", () => {
+    const offenders = ALLFILES.filter((f) => f !== `${PROVIDER_DIR}openrouter.ts` && /OPENROUTER_API_KEY/i.test(read(f)));
+    expect(offenders).toEqual([]);
+  });
+
+  it("F-1b: properti/identifier `apiKey` hanya muncul di provider/openrouter.ts (src/, scripts/, akar repository; komentar diabaikan)", () => {
+    const offenders = ALLFILES.filter((f) => f !== `${PROVIDER_DIR}openrouter.ts` && /\bapiKey\b/.test(stripComments(read(f))));
+    expect(offenders).toEqual([]);
+  });
+
+  it("F-1b: `getOpenRouterConfig` (memuat kunci) tidak diekspor dari barrel publik maupun provider/index.ts; hanya info TANPA kunci (`getProviderInfo`)", async () => {
+    const barrel = await import("@/modules/ai-agents");
+    expect(Object.keys(barrel)).not.toContain("getOpenRouterConfig");
+    expect(Object.keys(barrel)).not.toContain("isRealOpenRouterEndpoint");
+    expect(Object.keys(barrel)).toContain("getProviderInfo");
+    const idx = stripComments(read(`${PROVIDER_DIR}index.ts`));
+    expect(idx).not.toMatch(/\bgetOpenRouterConfig\b|\bisRealOpenRouterEndpoint\b/);
+  });
+
+  it("F-1b: `getProviderInfo()` tidak memuat kunci (nilai maupun nama bidang `apiKey`)", async () => {
+    const prev = process.env.OPENROUTER_API_KEY;
+    try {
+      process.env.OPENROUTER_API_KEY = SENTINEL;
+      const { resetEnvCacheForTests } = await import("@/lib/env");
+      resetEnvCacheForTests();
+      const { getProviderInfo } = await import("@/modules/ai-agents");
+      const info = getProviderInfo();
+      expect(info.keyConfigured).toBe(true);
+      expect(JSON.stringify(info)).not.toContain(SENTINEL);
+      expect(Object.keys(info).some((k) => /key|secret|token/i.test(k) && k !== "keyConfigured")).toBe(false);
+    } finally { if (prev === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = prev; (await import("@/lib/env")).resetEnvCacheForTests(); }
+  });
+
+  it("F-1c/F-1d: `getEnv()` TIDAK memuat kunci OpenRouter (tidak ada bidang bernama kunci; nilai sentinel tidak muncul di hasil, termasuk lewat Object.entries/akses terhitung)", async () => {
+    const prev = process.env.OPENROUTER_API_KEY;
+    const { getEnv, resetEnvCacheForTests } = await import("@/lib/env");
+    try {
+      process.env.OPENROUTER_API_KEY = SENTINEL;
+      resetEnvCacheForTests();
+      const e = getEnv() as Record<string, unknown>;
+      expect(JSON.stringify(e)).not.toContain(SENTINEL);
+      expect(Object.entries(e).find(([n]) => n.endsWith("_API_KEY") && /OPENROUTER/i.test(n))).toBeUndefined();
+      expect(e["OPENROUTER_" + "API_KEY"]).toBeUndefined();
+      expect(Object.keys(e).filter((k) => /^OPENROUTER_/.test(k)).sort()).toEqual(["OPENROUTER_BASE_URL", "OPENROUTER_DATA_COLLECTION", "OPENROUTER_TIMEOUT_MS"]);
+    } finally { if (prev === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = prev; resetEnvCacheForTests(); }
+  });
+
+  it("F-1c/F-1d: tidak ada akses terhitung pada hasil `getEnv()` atau enumerasi `Object.entries/keys/values(getEnv())` di luar src/lib/env.ts", () => {
+    const offenders = ALLFILES.filter((f) => f !== "src/lib/env.ts" && /getEnv\(\)\s*\[|Object\.(?:entries|keys|values|fromEntries)\(\s*getEnv\(/.test(stripComments(read(f))));
+    expect(offenders).toEqual([]);
+  });
+
+  it("uji diri: pola menangkap contoh F-1b (config → fetch) dan F-1c/F-1d; tidak menangkap kode sah", () => {
+    const API = /\bapiKey\b/;
+    expect(API.test(stripComments(`const c = getOpenRouterConfig(); fetch(c.baseUrl, { headers: { authorization: "Bearer " + c.apiKey } })`))).toBe(true);
+    expect(API.test(stripComments(`const { apiKey } = cfg;`))).toBe(true);
+    expect(CALL_IDENTIFIERS.test(stripComments(`const c = getOpenRouterConfig();`))).toBe(true);
+    expect(API.test(stripComments(`// apiKey hanya disebut di komentar`))).toBe(false);
+    const ENVACC = /getEnv\(\)\s*\[|Object\.(?:entries|keys|values|fromEntries)\(\s*getEnv\(/;
+    expect(ENVACC.test(`getEnv()["OPENROUTER_" + "API_KEY"]`)).toBe(true);
+    expect(ENVACC.test(`Object.entries(getEnv()).find(([n]) => n.endsWith("_API_KEY"))`)).toBe(true);
+    expect(ENVACC.test(`const e = getEnv(); e.APP_ENV`)).toBe(false);
   });
 });
