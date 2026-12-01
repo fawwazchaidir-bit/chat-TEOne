@@ -4,18 +4,29 @@ Untuk operator TE One. **Kunci API tidak pernah dikirim ke developer/AI, tidak d
 
 ## Prasyarat (dinyatakan pemilik 30 Nov 2026 — periksa ulang sebelum mulai)
 - Akun OpenRouter aktif; **batas kredit USD 20** aktif; opsi **pemakaian data untuk pelatihan dan logging dimatikan** di pengaturan akun; **penguncian penyedia tidak dipakai**.
-- Migrasi 0011 sudah diterapkan di staging (`npm run db:migrate`).
+- Backup database + media sudah dibuat dan tersalin offsite (`docs/backup-restore.md`).
+- Image staging dibangun dari commit `main` yang memuat `ai:probe` dan semua migrasi (min. 0009–0013): checkout bersih → `bash scripts/build-staging-image.sh` → tag `staging-<sha7>`.
+- Migrasi diterapkan lewat container tools:
+  ```bash
+  TEONE_TAG=staging-<sha7> docker compose -p deploy -f deploy/docker-compose.staging.yml --profile tools run --rm tools npm run db:migrate
+  ```
+- App dan worker dijalankan dengan image yang sama:
+  ```bash
+  TEONE_TAG=staging-<sha7> docker compose -p deploy -f deploy/docker-compose.staging.yml up -d --no-deps app worker caddy
+  ```
 
 ## Langkah
 1. **Allowlist jaringan staging:** izinkan egress HTTPS ke **`openrouter.ai`** (443). Tanpa ini probe gagal `jaringan`.
-2. **Isi rahasia** di berkas rahasia staging (bukan di repository): `OPENROUTER_API_KEY=<kunci>` dan `AI_PROVIDER=openrouter`. Opsional: `AI_DEFAULT_MODEL=<ID model katalog OpenRouter>` (bawaan `anthropic/claude-haiku-5-5` adalah **asumsi** — jika "permintaan_ditolak"/model tidak ditemukan, ganti dengan ID yang tertera di katalog). Mulai ulang aplikasi/worker.
+2. **Isi rahasia** di berkas rahasia staging (bukan di repository): `OPENROUTER_API_KEY=<kunci>` dan `AI_PROVIDER=openrouter`. Opsional: `AI_DEFAULT_MODEL=<ID model katalog OpenRouter>` (bawaan `anthropic/claude-haiku-5-5` — **terbukti diterima OpenRouter 1 Des 2026**, lihat `docs/gates/uji-sambung-openrouter-2026-12-01.md` — jika "permintaan_ditolak"/model tidak ditemukan, ganti dengan ID yang tertera di katalog). Mulai ulang aplikasi/worker.
 3. **Jalankan probe:**
+   Di staging, jalankan lewat container tools (bukan di host):
    ```bash
-   npm run ai:probe
+   TEONE_TAG=staging-<sha7> docker compose -p deploy -f deploy/docker-compose.staging.yml --profile tools run --rm tools npm run ai:probe
    ```
    Keluaran yang diharapkan (contoh bentuk): `endpoint: OPENROUTER ASLI` → `✔ BERHASIL — model yang menjawab: … · token … · biaya USD …`. Ini mengirim **satu** permintaan kecil (maks. 16 token; biaya mendekati nol) dan menulis satu baris `ai_runs` (`purpose=probe`).
 4. **Laporkan hasilnya** (salin keluaran probe — tidak memuat kunci) ke developer/auditor: model yang diminta vs yang menjawab, penyedia, token, biaya (atau "belum diketahui"), kategori galat bila gagal.
-5. **Periksa akun OpenRouter:** pemakaian bertambah sangat kecil; pengaturan data/logging masih mati.
+5. **Periksa akun OpenRouter:** pemakaian bertambah sangat kecil dan **biayanya sama dengan angka probe** (bila berbeda, laporkan — penjaga biaya bergantung pada angka ini); pengaturan data/logging masih mati.
+6. **Jangan memotret/membagikan isi berkas rahasia** (`/etc/teone/staging.env`). Untuk membuktikan konfigurasi, tampilkan nama variabel saja, mis. `sudo grep -o '^[A-Z_]*=' /etc/teone/staging.env`.
 
 ## Bila gagal
 | Keluaran | Arti | Tindakan |
