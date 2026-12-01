@@ -55,3 +55,12 @@ Semua baris jadwal `is_sample=false` (bukan CONTOH). Terbuka efektif dihitung pe
 - Penjaga keluaran **C17** (blokir janji waktu di balasan AI, J8-11) belum ada di kode — kartu B2B v2.1 menghilangkan sumbernya di data, bukan menggantikan penjaga.
 - Agent Chelsea (CONTOH) dan knowledge Informasi Bisnis masih **draft**; uji AI memerlukan langkah terpisah (lihat `docs/tahap-4/runbook-openrouter.md`).
 - Nomor Admisi (…196319), Hotline (…246319), dan aplikasi Meta Halo AI tidak disentuh dalam langkah ini.
+
+## 6. OpenRouter tersambung (probe nyata) — 1 Des 2026
+| Item | Nilai |
+|---|---|
+| Egress VPS | `GET https://openrouter.ai/api/v1/models` → HTTP 200 |
+| Rahasia | `AI_PROVIDER=openrouter`, `OPENROUTER_API_KEY` terisi (panjang 73; nilai tidak pernah ditampilkan/dibagikan) di `/etc/teone/staging.env`; app & worker dibuat ulang (`--force-recreate`), health `ok` |
+| Akun OpenRouter (dinyatakan pemilik) | batas kredit USD 20 aktif; training/logging data mati |
+| Probe `npm run ai:probe` | lingkungan staging · endpoint **OPENROUTER ASLI** · `data_collection: deny` · model diminta & menjawab `openai/gpt-6-luna` (penyedia OpenAI) · latensi 1.554 ms · token 14+5=19 · biaya USD 0.000004 · `ai_runs` `ce3bee2b…` |
+| Status | Adapter provider **terbukti nyata**. Catatan: model bawaan di kode = `anthropic/claude-haiku-5-5`; staging memakai `AI_DEFAULT_MODEL=openai/gpt-6-luna` dari berkas rahasia (perlu dikonfirmasi pemilik sebagai pilihan sementara, bukan keputusan model D-09/D-21) |
