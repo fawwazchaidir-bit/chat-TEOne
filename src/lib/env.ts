@@ -29,11 +29,11 @@ const schema = z.object({
   WORKER_INLINE: z.enum(["true", "false"]).default("true"),
   /** Tahap 3: jeda (ms) sebelum job AI SIMULASI dijalankan — hanya untuk uji kill switch/pengambilalihan; 0 = langsung. */
   AI_SIM_DELAY_MS: z.coerce.number().int().min(0).max(600000).default(0),
-  // ── Tahap 4 butir 7 (ADR-0018): adapter provider AI. `mock` (bawaan) tidak memakai jaringan; `openrouter` butuh OPENROUTER_API_KEY dari secret store
-  //    per lingkungan (TIDAK PERNAH dicatat, disimpan di DB, atau dikembalikan ke UI). Mock tidak diizinkan di production (dijaga kode).
+  // ── Tahap 4 butir 7 (ADR-0018): adapter provider AI. `mock` (bawaan) tidak memakai jaringan; `openrouter` butuh kunci API dari secret store per lingkungan.
+  //    KUNCI API SENGAJA TIDAK ADA DI SKEMA INI (audit F-1b/c/d, ADR-0021): `getEnv()` tidak boleh menjadi jalan menuju kunci. Hanya `provider/openrouter.ts` membacanya
+  //    langsung dari lingkungan proses dan memvalidasinya di sana. Kunci TIDAK PERNAH dicatat, disimpan di DB, atau dikembalikan ke UI. Mock tidak diizinkan di production (dijaga kode).
   AI_PROVIDER: z.enum(["mock", "openrouter"]).default("mock"),
-  OPENROUTER_API_KEY: z.string().min(8).optional(),
-  /** Hanya `openrouter.ai` (https) di staging/production; localhost (mock server uji) hanya di non-production. */
+  /** Hanya host resmi penyedia (https) di staging/production; localhost (mock server uji) hanya di non-production. */
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
   OPENROUTER_TIMEOUT_MS: z.coerce.number().int().min(500).max(120000).default(30000),
   /** `deny` = tiap permintaan meminta penyedia yang TIDAK menyimpan/melatih dari data (lapis kedua; D-09 juga mematikan opsi di akun). `tidak_dikirim` = jangan kirim preferensi itu. */

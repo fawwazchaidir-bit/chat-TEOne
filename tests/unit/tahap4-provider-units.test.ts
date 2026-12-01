@@ -222,7 +222,7 @@ describe("@tahap-4 provider: batas modul (AGENTS.md §5, ADR-0018)", () => {
     // `fetch` di sisi server: klien Graph (Meta) dan adapter OpenRouter saja
     expect(withFetch.sort()).toEqual(["src/modules/ai-agents/provider/openrouter.ts", "src/modules/whatsapp-adapter/client.ts"].sort());
     const mentions = files.filter((f) => /openrouter\.ai/.test(readFileSync(f, "utf8"))).map((f) => f.replace(root + "/", ""));
-    expect(mentions.sort()).toEqual(["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"]);
+    expect(mentions.sort()).toEqual(["src/lib/env.ts", "src/modules/ai-agents/provider/openrouter.ts"]); // host (konfigurasi) di env.ts + adapter; KUNCI hanya di adapter (tes khusus di tahap4-provider-callers, ADR-0021)
   });
   it("folder provider hanya mengimpor yang diizinkan (tanpa Meta, outbox, inbox, otomatisasi, knowledge, program-cards); tanpa karakter tersembunyi", () => {
     const ALLOWED = [/^\.\//, /^drizzle-orm$/, /^@\/db\//, /^@\/lib\/env$/, /^\.\.\/budget-trip$/, /^\.\.\/privacy$/]; // ../budget-trip = tindakan batas biaya (ADR-0019); ../privacy = minimisasi data (ADR-0020): murni, tanpa jaringan/DB/modul lain
