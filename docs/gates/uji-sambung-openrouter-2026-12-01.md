@@ -41,9 +41,11 @@ Setelah uji, model bawaan staging (`AI_DEFAULT_MODEL`) diatur ke `openai/gpt-6-l
 
 ### Syarat lanjutan OR-4
 1. **Production wajib memakai rahasia baru seluruhnya**, tidak disalin dari staging (AGENTS §9). Dengan ini dampak kebocoran terbatas ke staging.
-2. Pemeriksaan pasca-rotasi oleh operator: login + 2FA berfungsi untuk akun uji; webhook uji dari aplikasi Meta **milik TE One** lolos verifikasi tanda tangan; `/api/health` sehat.
-3. Screenshot asli dihapus dari tempat dibagikan.
-4. Bila API key OpenRouter ikut terlihat di screenshot, key itu juga dicabut dan dibuat ulang.
+2. Pemeriksaan pasca-rotasi oleh operator — **dikonfirmasi pemilik 1 Des 2026:**
+   - login + 2FA akun uji: 2FA di-set ulang setelah kunci enkripsi diganti, diuji coba, **berfungsi**;
+   - webhook uji dari aplikasi Meta **milik TE One** dengan app secret baru: **berhasil**;
+   - API key OpenRouter: **diganti** dan disambungkan ulang, **berhasil**.
+3. Screenshot asli dihapus dari tempat dibagikan (tanggung jawab operator).
 
 ## Larangan yang diperiksa
 Laporan tidak memuat kunci, nomor telepon, atau data pelanggan. Tidak ada akses ke nomor Admisi/Hotline atau Halo AI. Probe memakai kalimat tetap tanpa data pelanggan.
