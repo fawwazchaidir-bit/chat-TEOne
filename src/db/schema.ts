@@ -1064,6 +1064,8 @@ export const aiRuns = pgTable(
     promptChars: integer("prompt_chars").notNull().default(0),
     responseChars: integer("response_chars"),
     createdBy: uuid("created_by"),
+    /** Minimisasi data (butir 9): HITUNGAN saja, tanpa isi — `{telepon, email, alamat, identitas, turnDipangkas}`. Tidak pernah berubah setelah dicatat. */
+    redactions: jsonb("redactions").notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     index("ai_runs_created_idx").on(t.createdAt),
