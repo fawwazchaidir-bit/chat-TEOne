@@ -60,3 +60,23 @@ Diturunkan dari kalimat pemilik di Agent Spec dan kartu, **hanya** dengan membua
 - **J8-01 → A:** tetap D-15 opsi A; janji "maksimal 2 jam kerja" tidak dipakai.
 - **J8-02 → OK:** pesan pengantar per alasan eskalasi, diatur di aplikasi (D-30).
 - **J8-03 → OK:** tanpa follow-up saat go-live; pelanggan diam 24 jam → `TIDAK_ADA_RESPON` / eskalasi P3 internal tanpa mengirim pesan (D-31).
+
+## Kartu Jadwal Aktif — diterima 30 Nov 2026
+- Asli: `jadwal-aktif-asli-30nov.xlsx` (13 baris, 11 kolom). Hasil konversi ke format template: `jadwal-aktif.csv` (18 kolom). **Draf konversi auditor, belum dikonfirmasi pemilik.**
+- **Pemetaan kode dikonfirmasi pemilik 30 Nov** ("pemetaan benar"). Konversi yang dilakukan (tanpa mengubah harga, tanggal, atau link):
+  - kode baris dipecah menjadi **KODE program** + **Kode batch**: `TOTL4-13`→TOTL4/13, `TOTL6-5`/`TOTL6-20`→TOTL6, `HACCP-JKT19`→**PHACCP**/JKT19 (program "HACCP BNSP" berharga = sertifikasi perorangan, bukan HACCP dapur), `PENGAWAS-17`→KPW, `PENGURUS-17`→KPK, `EXC-8`→SE, `HR-22`→HR, `DESWIS-12`→DPW, `DC-SLO12`/`CDP-SLO12`→CHEF dengan Skema Demi Chef / Chef de Partie. Kode asal disimpan di Catatan internal;
+  - Cut-off "9 Desember 2026 pukul 23.59 WIB" → `2026-12-09 23:59 WIB`;
+  - Metode diisi "Online via Zoom" hanya untuk baris yang Kota-nya online; baris lain **dikosongkan** (tidak ditebak);
+  - spasi di akhir link dibuang.
+- Validasi dengan fungsi aplikasi (`parseCutoffWib`, `parseManualStatus`, `validateRegistrationUrl`, `statusEfektif`) per 30 Nov 2026 09.00 WIB: **13/13 baris sah**; terbuka efektif **7** (TOTL4-13, TOTL6-20, SE-8, HR-22, CHEF Solo ×2, DPW-12); **4 baris berstatus Buka tetapi cut-off sudah lewat** (lihat J8-14); 2 belum ada jadwal (TOTL3, TOTL5).
+
+| ID | Prioritas | Temuan | Tindakan |
+|---|---|---|---|
+| J8-14 | **Tertutup 30 Nov** (pemilik: "cut-off semua bulan Desember"; dikoreksi di `jadwal-aktif.csv`) | Cut-off sebelum hari ini padahal pelatihan masih akan datang: TOTL6-5 (cut-off 3 Nov, pelatihan 5 Des), PHACCP-JKT19 (25 Nov, pelatihan 17–18 Des), KPW-17 dan KPK-17 (13 Nov, pelatihan 16–17 Des). Kemungkinan salah ketik bulan. Kode akan menganggapnya **tutup** (aman), sehingga AI menjawab WAITLIST padahal batch mungkin masih dijual | Pemilik mengoreksi cut-off |
+| J8-15 | Sedang | Kolom template yang tidak ada di berkas: Skema (selain CHEF), Metode (CHEF, DPW, PHACCP), Durasi & jam diklat, Kuota, Flyer | Isi Metode dan Durasi bila ingin muncul di brief; kosong = baris brief dihapus otomatis |
+| J8-16 | Info | KOP tidak punya baris → semua pertanyaan KOP menjadi WAITLIST | Konfirmasi memang belum ada jadwal |
+| J8-17 | **Tertutup 30 Nov** (pemilik: "cut-off PHACCP 15 Desember"; dikoreksi) | Setelah koreksi, cut-off PHACCP-JKT19 = **25 Des 2026**, padahal pelatihan 17–18 Des dan uji 19 Des. Kode akan menawarkan batch ini sampai 25 Des, **6 hari setelah kegiatan selesai** | Pemilik memastikan cut-off (kemungkinan 15 Des, ±2 hari sebelum pelatihan seperti batch lain) |
+
+Validasi ulang setelah koreksi (30 Nov 2026 09.00 WIB): **11 baris terbuka efektif**, 2 belum ada jadwal, 0 cut-off lewat.
+
+**OpenRouter (30 Nov, dinyatakan pemilik):** akun tersedia; batas kredit USD 20 aktif; opsi data untuk pelatihan dan logging dimatikan; penguncian penyedia tidak aktif (D-09). API key tidak dikirim lewat chat; dimasukkan operator ke berkas rahasia staging saat adapter siap.
