@@ -22,9 +22,20 @@ export type OpenRouterConfig = {
   production: boolean;
 };
 
+/** Kunci API: SATU-SATUNYA tempat yang membacanya (langsung dari lingkungan proses, bukan lewat `getEnv()`); validasi bentuk di sini. Tidak diekspor ke luar folder provider. */
+const readApiKey = (): string | undefined => { const k = process.env.OPENROUTER_API_KEY?.trim(); return k && k.length >= 8 ? k : undefined; };
+
+/** INTERNAL folder provider (memuat kunci). Modul lain memakai `getProviderInfo()` yang tanpa kunci. */
 export function getOpenRouterConfig(): OpenRouterConfig {
   const e = getEnv();
-  return { apiKey: e.OPENROUTER_API_KEY, baseUrl: e.OPENROUTER_BASE_URL.replace(/\/+$/, ""), timeoutMs: e.OPENROUTER_TIMEOUT_MS, dataCollection: e.OPENROUTER_DATA_COLLECTION, appUrl: e.APP_BASE_URL, production: e.APP_ENV === "production" };
+  return { apiKey: readApiKey(), baseUrl: e.OPENROUTER_BASE_URL.replace(/\/+$/, ""), timeoutMs: e.OPENROUTER_TIMEOUT_MS, dataCollection: e.OPENROUTER_DATA_COLLECTION, appUrl: e.APP_BASE_URL, production: e.APP_ENV === "production" };
+}
+
+/** Info tanpa rahasia untuk operator/UI: tidak memuat kunci, hanya apakah terisi. */
+export type ProviderInfo = { baseHost: string; isReal: boolean; keyConfigured: boolean; dataCollection: "deny" | "tidak_dikirim"; timeoutMs: number };
+export function getProviderInfo(): ProviderInfo {
+  const c = getOpenRouterConfig();
+  return { baseHost: new URL(c.baseUrl).hostname, isReal: isRealOpenRouterEndpoint(c), keyConfigured: c.apiKey !== undefined, dataCollection: c.dataCollection, timeoutMs: c.timeoutMs };
 }
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
