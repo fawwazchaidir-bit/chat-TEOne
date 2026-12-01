@@ -56,7 +56,7 @@ export const budgetConfig = () => ({ limitUsd: getEnv().AI_MONTHLY_BUDGET_USD, e
 
 export type RunFields = {
   purpose: string; environment: string; provider: string; requestedModel: string; agentId: string | null; agentVersionId: string | null;
-  sourceVersions: unknown; promptChars: number; createdBy: string | null;
+  sourceVersions: unknown; promptChars: number; createdBy: string | null; redactions: unknown;
 };
 export type Reservation =
   | { kind: "reserved"; runId: string }
@@ -72,7 +72,7 @@ export async function reserveRun(f: RunFields): Promise<Reservation> {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${LOCK_NAME}))`);
     const base = {
       purpose: f.purpose, environment: f.environment, provider: f.provider, requestedModel: f.requestedModel, agentId: f.agentId, agentVersionId: f.agentVersionId,
-      sourceVersions: f.sourceVersions, promptChars: f.promptChars, createdBy: f.createdBy,
+      sourceVersions: f.sourceVersions, promptChars: f.promptChars, createdBy: f.createdBy, redactions: f.redactions,
     };
     const blocked = async (reason: "batas_bulanan" | "penjaga_terbuka", spend: SpendSnapshot | null): Promise<Reservation> => {
       const [row] = await tx.insert(aiRuns).values({ ...base, status: "gagal", errorCategory: "anggaran", finishedAt: new Date(), latencyMs: 0 }).returning({ id: aiRuns.id });

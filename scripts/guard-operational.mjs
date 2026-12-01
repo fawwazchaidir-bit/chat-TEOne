@@ -11,6 +11,8 @@
  *      Akhiran HARUS 6 digit: nomor Kemitraan (…186319) sah dipakai di staging, jadi akhiran 4 digit "6319" akan salah-tangkap.
  *      (G2-B08: sebelumnya memakai 1119/0124 yang bukan akhiran nomor operasional sebenarnya, sehingga G2 tidak pernah menangkapnya.)
  *  G3  Tidak ada nomor telepon lengkap sama sekali di repository (aturan data pelanggan, AGENTS.md §3.5).
+ *      Pengecualian SEMPIT, hanya G3: baris di bawah `tests/` yang berisi komentar `guard-operational:allow-g3` (nomor KARANGAN untuk menguji penyamaran data).
+ *      Berlaku per baris (bukan per berkas), tidak berlaku di luar `tests/`, dan TIDAK pernah membebaskan G2 (akhiran operasional), G4, atau G5.
  *  G4  Jika env OPERATIONAL_NUMBER_HASHES diisi (sha256 dari digit E.164, dipisah koma), nomor apa pun yang hash-nya
  *      cocok = pelanggaran. Hash disimpan sebagai secret CI, BUKAN di repository.
  *  G5  Jika env OPERATIONAL_META_ID_HASHES diisi (sha256 dari digit phone_number_id / WABA ID Meta milik Admisi/Hotline/Kemitraan,
@@ -66,6 +68,8 @@ const digits = (s) => s.replace(/\D/g, "").replace(/^0/, "62");
 const mask = (d) => `${d.slice(0, 3)}${"•".repeat(Math.max(d.length - 5, 0))}${d.slice(-2)}`;
 const SEED_LIKE = /(^|\/)(seed|seeds|fixtures?|config|tests?|scripts|db|drizzle|deploy|\.github)(\/|$)|\.env|docker-compose|Dockerfile|Caddyfile|\.sql$/i;
 
+const G3_ALLOW = "guard-operational:allow-g3";
+const G3_ALLOW_PATH = /^tests\//;
 const findings = [];
 for (const rel of listFiles(root)) {
   const text = readText(root, rel);
@@ -80,6 +84,7 @@ for (const rel of listFiles(root)) {
       if (d.length < 10 || d.length > 15) continue;
       if (OP_SUFFIX.some((s) => d.endsWith(s))) findings.push({ rule: "G2", at, msg: `nomor berakhiran operasional (${mask(d)})` });
       else if (hashes.has(createHash("sha256").update(d).digest("hex"))) findings.push({ rule: "G4", at, msg: `nomor operasional terdaftar (${mask(d)})` });
+      else if (G3_ALLOW_PATH.test(rel) && line.includes(G3_ALLOW)) continue;
       else findings.push({ rule: "G3", at, msg: `nomor telepon lengkap di repository (${mask(d)})` });
     }
     if (metaIdHashes.valid.size) {
