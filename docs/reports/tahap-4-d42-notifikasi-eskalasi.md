@@ -69,3 +69,5 @@ Audit PR ini bersama #36. Pemilik: ajukan template utility, pilih channel pengir
 
 ## Verifikasi penuh
 `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks`: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1116 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **571**/3. Putaran pertama gagal 3 langkah (G3, tes arsitektur, turunannya); diperbaiki dan seluruh verifikasi diulang dari awal.
+
+**Verifikasi penuh setelah perbaikan audit #38:** `verify-all` 10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan (gitleaks, alat tidak ada di sandbox; bukan bukti lulus). **Vitest 1120 lulus / 0 gagal / 0 dilewati**, E2E 13 lulus (+7 placeholder resmi). Baseline `@tahap-4` 571 → **575**. Putaran sebelumnya gagal di guard G1 (fixture channel operasional pada tes N-1) → bagian itu ditunda (lihat tabel perbaikan N-1).
