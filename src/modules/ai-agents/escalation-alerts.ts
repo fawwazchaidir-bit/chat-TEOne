@@ -26,6 +26,6 @@ export async function countUnnotifiedEscalations(): Promise<number> {
     WHERE s.id = 1 AND e.kind = 'eskalasi' AND e.routed = true AND e.reason = ANY(s.escalation_notify_reasons)
       AND c.ai_status = 'off' AND c.ai_off_reason = 'eskalasi' AND c.ai_version = e.ai_version_after
       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.direction = 'keluar' AND m.source IN ('te_one','whatsapp_business_app') AND m.received_at >= e.created_at)
-      AND NOT EXISTS (SELECT 1 FROM ai_escalation_notifications n WHERE n.escalation_id = e.id AND n.contact_id IS NOT NULL AND n.status IN ('belum','diproses','terkirim','belum_pasti'))`)).rows as { n: number }[];
+      AND NOT EXISTS (SELECT 1 FROM ai_escalation_notifications n WHERE n.escalation_id = e.id AND n.contact_id IS NOT NULL AND (n.status IN ('terkirim','belum_pasti') OR (n.status IN ('belum','diproses') AND n.updated_at > now() - interval '5 minutes')))`)).rows as { n: number }[];
   return r?.n ?? 0;
 }

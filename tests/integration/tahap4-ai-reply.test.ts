@@ -12,7 +12,7 @@ import { escalateFromJob, notifyTeamOfEscalation, runAutomationJob, sendIntro, s
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
-import { convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
+import { PHONE_HOT, convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
 import { CUSTOMER, secAgo } from "../helpers/whatsapp";
 
 const mock = new MockGraph();
@@ -1054,8 +1054,8 @@ const STAFF_OUT = "15559990009"; // TIDAK terdaftar
 const templates = () => aiSends().filter((s) => (s.json as { type?: string }).type === "template");
 const texts = () => aiSends().filter((s) => (s.json as { type?: string }).type === "text");
 const notifRows = (conv: string) => q("select n.status, n.skip_reason, n.contact_id, n.provider_message_id, n.error_category from ai_escalation_notifications n join ai_escalations e on e.id=n.escalation_id where e.conversation_id=$1 order by n.created_at, n.id", [conv]);
-async function configureNotify(x: World, o: { contacts?: Array<{ label: string; number: string; active?: boolean }>; channel?: boolean; template?: boolean; reasons?: string[] } = {}) {
-  await ownerQuery("update org_settings set escalation_notify_channel_id = $1, escalation_notify_template = $2, escalation_notify_reasons = $3::text[] where id = 1", [o.channel === false ? null : x.w.chA.id, o.template === false ? null : "eskalasi_tim", o.reasons ?? ["lead_b2b", "keluhan"]]);
+async function configureNotify(x: World, o: { contacts?: Array<{ label: string; number: string; active?: boolean }>; channel?: boolean; template?: boolean; reasons?: string[]; sender?: string } = {}) {
+  await ownerQuery("update org_settings set escalation_notify_channel_id = $1, escalation_notify_template = $2, escalation_notify_reasons = $3::text[] where id = 1", [o.channel === false ? null : (o.sender ?? x.w.chA.id), o.template === false ? null : "eskalasi_tim", o.reasons ?? ["lead_b2b", "keluhan"]]);
   for (const c of o.contacts ?? [{ label: "Staf Satu", number: STAFF }]) await ownerQuery("insert into team_notify_contacts(team_id, label, identity_value, active) values($1,$2,$3,$4)", [x.team, c.label, c.number, c.active ?? true]);
 }
 
@@ -1177,5 +1177,72 @@ describe("@tahap-4 D-42 notifikasi eskalasi: template WhatsApp ke staf tim tujua
       expect(texts(), mode).toHaveLength(1);
       if (want === "gagal") expect(await countUnnotifiedEscalations(), mode).toBe(1);
     }
+  });
+});
+
+describe("@tahap-4 D-42 audit #38: pengirim non-operasional (N-1), kill switch channel pengirim (N-2), galat tidak hilang (N-3), alasan tambahan (N-4)", () => {
+  it("N-1: channel pengirim yang bertanda operasional (Admisi/Hotline) TIDAK dipakai — dilewati saat kirim walau tersimpan di pengaturan; menjadi peringatan", async () => {
+    const x = await world();
+    await configureNotify(x);
+    await ownerQuery("update channels set environment='production', is_sample=false, is_operational=true where id=$1", [x.w.chA.id]);
+    const t = await turn(x, () => eskalasiData("keluhan"), "kecewa");
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(t.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: "channel_pengirim_operasional_dilarang" });
+    expect(await countUnnotifiedEscalations()).toBe(1);
+  });
+  it("N-2: kill switch pada channel PENGIRIM (bukan channel percakapan) menghentikan notifikasi; tanpa itu template dikirim lewat nomor channel pengirim", async () => {
+    const x = await world();
+    await configureNotify(x, { sender: x.w.chB.id });
+    await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values('channel',$1,true,'uji',now())", [x.w.chB.id]);
+    const t = await turn(x, () => eskalasiData("keluhan"), "kecewa");
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(t.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: expect.stringContaining("kill_switch_pengirim:channel") });
+    expect(await countUnnotifiedEscalations()).toBe(1);
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y, { sender: y.w.chB.id });
+    await turn(y, () => eskalasiData("keluhan"), "kecewa");
+    expect(templates()).toHaveLength(1);
+    expect(mock.sends().filter((c) => (c.json as { type?: string }).type === "template").map((c) => c.path)[0]).toContain(PHONE_HOT); // dikirim dari nomor channel pengirim
+  });
+  it("N-3: galat tak terduga saat mengirim → baris gagal + audit notify_error (tanpa nomor lengkap); baris macet 'diproses' > 5 menit dihitung belum diberitahukan", async () => {
+    const x = await world();
+    await configureNotify(x);
+    const { conv } = await ask(x, "halo");
+    const esc = await manualEscalation(conv, x.team, "keluhan");
+    const out = await notifyTeamOfEscalation(esc, { send: async () => { throw new Error("galat simulasi: koneksi putus"); } });
+    expect(out).toMatchObject({ sent: 0, failed: 1 });
+    expect((await notifRows(conv))[0]).toMatchObject({ status: "gagal", error_category: expect.stringContaining("galat:") });
+    const au = await q("select metadata, result from audit_log where action='ai_escalation.notify_error' and object_id=$1", [conv]);
+    expect(au).toHaveLength(1);
+    expect(JSON.stringify(au[0])).toContain("••••2002");
+    expect(JSON.stringify(au[0])).not.toContain("15550002002");
+    expect(await countUnnotifiedEscalations()).toBe(1);
+    // baris macet
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y);
+    const c2 = (await ask(y, "halo")).conv;
+    const e2 = await manualEscalation(c2, y.team, "keluhan");
+    const contact = (await q("select id from team_notify_contacts limit 1"))[0].id as string;
+    await ownerQuery("insert into ai_escalation_notifications(escalation_id, contact_id, status, updated_at) values($1,$2,'diproses', now() - interval '1 minute')", [e2, contact]);
+    expect(await countUnnotifiedEscalations()).toBe(0); // masih berjalan
+    await ownerQuery("update ai_escalation_notifications set updated_at = now() - interval '10 minutes'");
+    expect(await countUnnotifiedEscalations()).toBe(1); // macet ⇒ peringatan
+  });
+  it("N-4: alasan tambahan (komersial = lead panas, haccp_akhir = lead HACCP) cukup diaktifkan di pengaturan organisasi — tanpa perubahan kode", async () => {
+    for (const alasan of ["komersial", "haccp_akhir"]) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      await configureNotify(x, { reasons: ["lead_b2b", "keluhan", "komersial", "haccp_akhir"] });
+      const t = await turn(x, () => eskalasiData(alasan), "tanya cicilan");
+      expect(templates(), alasan).toHaveLength(1);
+      expect((await notifRows(t.conv))[0], alasan).toMatchObject({ status: "terkirim" });
+    }
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y); // bawaan: komersial TIDAK diberitahukan
+    await turn(y, () => eskalasiData("komersial"), "tanya cicilan");
+    expect(templates()).toHaveLength(0);
   });
 });

@@ -6,13 +6,13 @@
  * Notifikasi wajib yang TIDAK dapat dikirim (belum dikonfigurasi, tanpa penerima, dilewati, gagal) menjadi peringatan Super Admin — tidak pernah diam.
  */
 import { and, eq, sql } from "drizzle-orm";
-import { aiEscalationNotifications, aiEscalations, conversations, messages, orgSettings, teamNotifyContacts, teams } from "@/db/schema";
+import { aiEscalationNotifications, aiEscalations, channels, conversations, messages, orgSettings, teamNotifyContacts, teams } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
 import { REASON_LABEL, type EscalationReason } from "@/modules/ai-agents";
 import { checkAutomation } from "@/modules/kill-switch";
-import { maskIdentity, recipientAllowed, sendTemplateToStaff } from "@/modules/conversations-messages";
+import { maskIdentity, recipientAllowed, sendTemplateToStaff, type StaffTemplateResult } from "@/modules/conversations-messages";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { AI_ACTOR } from "./job-util";
 
@@ -34,7 +34,10 @@ async function warn(escId: string, conversationId: string, reason: string): Prom
   if (ins.length) await writeAudit(db, { ...AI_ACTOR, action: "ai_escalation.notify_warning", objectType: "conversation", objectId: conversationId, result: "failure", metadata: { escalationId: escId, reason, warning: "notifikasi eskalasi wajib tidak dapat dikirim" } });
 }
 
-export async function notifyTeamOfEscalation(escId: string): Promise<NotifyOutcome> {
+/** `deps.send` hanya untuk uji (mensimulasikan galat tak terduga pada pengiriman). */
+export type NotifyDeps = { send?: typeof sendTemplateToStaff };
+
+export async function notifyTeamOfEscalation(escId: string, deps: NotifyDeps = {}): Promise<NotifyOutcome> {
   const db = getDb();
   const [esc] = await db.select().from(aiEscalations).where(eq(aiEscalations.id, escId));
   const none: NotifyOutcome = { required: false, sent: 0, failed: 0, skipped: 0 };
@@ -51,10 +54,21 @@ export async function notifyTeamOfEscalation(escId: string): Promise<NotifyOutco
   for (const c of contacts) {
     const ins = await db.insert(aiEscalationNotifications).values({ escalationId: esc.id, contactId: c.id }).onConflictDoNothing().returning({ id: aiEscalationNotifications.id });
     if (ins.length === 0) continue; // sudah ditangani (pemicu ganda) — tidak ada pengiriman kedua
-    const r = await sendOne(ins[0]!.id, esc, c, { channelId: s.escalationNotifyChannelId, template: s.escalationNotifyTemplate, language: s.escalationNotifyLanguage, teamName: team?.name ?? "" });
+    const r = await sendOne(ins[0]!.id, esc, c, deps, { channelId: s.escalationNotifyChannelId, template: s.escalationNotifyTemplate, language: s.escalationNotifyLanguage, teamName: team?.name ?? "" });
     if (r === "terkirim" || r === "belum_pasti") out.sent++; else if (r === "gagal") out.failed++; else out.skipped++;
   }
   return out;
+}
+
+/** Kill switch aktif pada channel percakapan/chat ATAU pada channel pengirim notifikasi → alasan; selain itu null. */
+async function killed(conversationChannelId: string, senderChannelId: string, chatId: string): Promise<string | null> {
+  const a = await checkAutomation({ channelId: conversationChannelId, feature: "ai_reply", chatId });
+  if (a.blocked) return `kill_switch:${a.by}`;
+  if (senderChannelId !== conversationChannelId) {
+    const b = await checkAutomation({ channelId: senderChannelId, feature: "ai_reply" });
+    if (b.blocked) return `kill_switch_pengirim:${b.by}`;
+  }
+  return null;
 }
 
 async function finish(notifId: string, patch: { status: "terkirim" | "gagal" | "belum_pasti" | "dilewati"; skipReason?: string; providerMessageId?: string; errorCategory?: string }) {
@@ -62,7 +76,7 @@ async function finish(notifId: string, patch: { status: "terkirim" | "gagal" | "
     .where(and(eq(aiEscalationNotifications.id, notifId), eq(aiEscalationNotifications.status, "diproses")));
 }
 
-async function sendOne(notifId: string, esc: typeof aiEscalations.$inferSelect, c: typeof teamNotifyContacts.$inferSelect, o: { channelId: string; template: string; language: string; teamName: string }): Promise<"terkirim" | "gagal" | "belum_pasti" | "dilewati"> {
+async function sendOne(notifId: string, esc: typeof aiEscalations.$inferSelect, c: typeof teamNotifyContacts.$inferSelect, deps: NotifyDeps, o: { channelId: string; template: string; language: string; teamName: string }): Promise<"terkirim" | "gagal" | "belum_pasti" | "dilewati"> {
   const db = getDb();
   const claimed = await db.update(aiEscalationNotifications).set({ status: "diproses", updatedAt: new Date() }).where(and(eq(aiEscalationNotifications.id, notifId), eq(aiEscalationNotifications.status, "belum"))).returning({ id: aiEscalationNotifications.id });
   if (claimed.length === 0) return "dilewati";
@@ -77,24 +91,32 @@ async function sendOne(notifId: string, esc: typeof aiEscalations.$inferSelect, 
     if (!conv || conv.aiStatus !== "off" || conv.aiOffReason !== "eskalasi" || conv.aiVersion !== esc.aiVersionAfter) return await skip("admin_sudah_menangani");
     const [adm] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, conv.id), eq(messages.direction, "keluar"), sql`${messages.source} IN ('te_one','whatsapp_business_app')`, sql`${messages.receivedAt} >= ${esc.createdAt}`)).limit(1);
     if (adm) return await skip("admin_sudah_menangani");
-    const ks = await checkAutomation({ channelId: conv.channelId, feature: "ai_reply", chatId: conv.id });
-    if (ks.blocked) return await skip(`kill_switch:${ks.by}`);
+    // Kill switch (kontrak #7) pada DUA sisi: channel percakapan (+ chat + fitur + global) DAN channel pengirim notifikasi (channel + fitur + global).
+    const ks = await killed(conv.channelId, o.channelId, conv.id);
+    if (ks) return await skip(ks);
+    const [snd] = await db.select({ isOperational: channels.isOperational, archivedAt: channels.archivedAt }).from(channels).where(eq(channels.id, o.channelId));
+    if (!snd || snd.archivedAt) return await skip("channel_pengirim_tidak_aktif");
+    // AGENTS.md §3.1: channel operasional (Admisi/Hotline) tidak boleh disentuh sebelum Tahap 9 — diperiksa lagi saat kirim (penanda dapat berubah setelah dikonfigurasi).
+    if (snd.isOperational) return await skip("channel_pengirim_operasional_dilarang");
     const conn = await getConnectionRow(o.channelId);
     if (!conn) return await skip("koneksi_notifikasi_belum_dikonfigurasi");
     if (!getMetaConfig().accessToken) return await skip("meta_belum_dikonfigurasi");
     if (!(await recipientAllowed(db, conn, c.identityValue))) return await skip("penerima_di_luar_daftar_uji"); // non-production: hanya penerima uji (AGENTS §3.6)
     // Pemeriksaan TERAKHIR tepat sebelum Meta dipanggil (kontrak #6/#7).
-    if ((await checkAutomation({ channelId: conv.channelId, feature: "ai_reply", chatId: conv.id })).blocked) return await skip("kill_switch");
-    const r = await sendTemplateToStaff({ phoneNumberId: conn.phoneNumberId, rateLimitPerSec: conn.rateLimitPerSec, to: c.identityValue, name: o.template, language: o.language, bodyParams: notifyParams(esc.reason, o.teamName, esc.conversationId), opaque: `ntf-${notifId}` });
+    if (await killed(conv.channelId, o.channelId, conv.id)) return await skip("kill_switch");
+    const r = await (deps.send ?? sendTemplateToStaff)({ phoneNumberId: conn.phoneNumberId, rateLimitPerSec: conn.rateLimitPerSec, to: c.identityValue, name: o.template, language: o.language, bodyParams: notifyParams(esc.reason, o.teamName, esc.conversationId), opaque: `ntf-${notifId}` });
     const status: "terkirim" | "gagal" | "belum_pasti" = r.status === "diterima_api" ? "terkirim" : r.status;
     const wamid = r.wamid; const cat = r.category;
     await finish(notifId, { status, providerMessageId: wamid, errorCategory: cat });
     await writeAudit(db, { ...AI_ACTOR, action: "ai_escalation.notified", objectType: "conversation", objectId: esc.conversationId, result: status === "terkirim" ? "success" : "failure", metadata: { escalationId: esc.id, notificationId: notifId, status, category: cat ?? null, to: maskIdentity(c.identityValue), template: o.template } });
     return status;
   } catch (e) {
-    await finish(notifId, { status: "gagal", errorCategory: `galat:${safeErrorLabel(e)}`.slice(0, 80) }).catch(() => undefined);
+    // Galat tak terduga TIDAK boleh hilang diam-diam: baris ditandai gagal DAN dicatat di audit (label galat saja, tanpa isi/nomor).
+    const label = safeErrorLabel(e);
+    await finish(notifId, { status: "gagal", errorCategory: `galat:${label}`.slice(0, 80) }).catch(() => undefined);
+    await writeAudit(db, { ...AI_ACTOR, action: "ai_escalation.notify_error", objectType: "conversation", objectId: esc.conversationId, result: "failure", metadata: { escalationId: esc.id, notificationId: notifId, error: label, to: maskIdentity(c.identityValue) } }).catch(() => undefined);
     return "gagal";
   }
 }
 
-export type { EscalationReason };
+export type { EscalationReason, StaffTemplateResult };

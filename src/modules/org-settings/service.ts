@@ -32,8 +32,10 @@ export async function updateOrgSettings(ctx: Ctx, patch: OrgPatch) {
   if (!ctx.user.isSuperAdmin) throw forbidden("Hanya Super Admin yang dapat mengubah pengaturan organisasi.");
   if (patch.timezone !== undefined && !validTimezone(patch.timezone)) throw badRequest("Zona waktu tidak dikenal.", undefined, "VALIDATION_ERROR");
   if (patch.escalationNotifyChannelId) {
-    const [ch] = await getDb().select({ id: channels.id, archivedAt: channels.archivedAt }).from(channels).where(eq(channels.id, patch.escalationNotifyChannelId));
+    const [ch] = await getDb().select({ id: channels.id, archivedAt: channels.archivedAt, isOperational: channels.isOperational }).from(channels).where(eq(channels.id, patch.escalationNotifyChannelId));
     if (!ch || ch.archivedAt) throw badRequest("Channel pengirim notifikasi tidak ditemukan atau sudah diarsipkan.", undefined, "VALIDATION_ERROR");
+    // ADR-0025 §1 / AGENTS.md §3.1: channel operasional (Admisi/Hotline) tidak boleh disentuh sebelum Tahap 9 + GO tertulis — termasuk sebagai pengirim notifikasi.
+    if (ch.isOperational) throw badRequest("Channel operasional (Admisi/Hotline) tidak boleh menjadi pengirim notifikasi sebelum Tahap 9 dan keputusan GO tertulis. Pilih channel non-operasional (mis. Kemitraan).", undefined, "OPERATIONAL_CHANNEL_FORBIDDEN");
   }
   if (patch.escalationNotifyReasons) {
     const set = new Set(patch.escalationNotifyReasons);

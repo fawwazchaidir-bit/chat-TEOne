@@ -82,7 +82,10 @@ export async function escalateFromJob(input: EscalateInput, deps: { now?: () => 
   if (tx.outcome !== "dieskalasi") return { outcome: tx.outcome, escalationId: "escalationId" in tx ? tx.escalationId : undefined };
   // D-42: staf tim tujuan diberi tahu LEBIH DULU (alasan wajib: lead_b2b, keluhan, + tambahan pengaturan); kegagalan tidak boleh menghalangi pengantar ke pelanggan
   // dan tercatat sebagai peringatan (banner Super Admin), bukan diam.
-  await notifyTeamOfEscalation(tx.escalationId!).catch(() => undefined);
+  await notifyTeamOfEscalation(tx.escalationId!).catch(async (e) => {
+    // Galat di luar pengiriman (mis. basis data): jangan hilang diam-diam — audit + (tanpa baris notifikasi) banner menghitungnya sebagai belum diberitahukan.
+    await writeAudit(getDb(), { ...AI_ACTOR, action: "ai_escalation.notify_error", objectType: "conversation", objectId: job.conversationId, result: "failure", metadata: { escalationId: tx.escalationId!, error: safeErrorLabel(e), stage: "sebelum_kirim" } }).catch(() => undefined);
+  });
   const text = renderIntro(reason, tx.teamName ?? "", custom);
   const intro = await sendIntro(tx.escalationId!, { text, now: deps.now });
   return { outcome: "dieskalasi", escalationId: tx.escalationId, intro };
