@@ -1,7 +1,7 @@
 # Hasil `npm run ai:probe` di staging — untuk verifikasi ulang M2-7-A dan F-5
 
 > **Untuk auditor.** Ditulis 2 Des 2026 oleh sesi pemandu operator (bukan pembangun, bukan auditor). Isi = keluaran nyata probe yang dijalankan **operator/pemilik** di VPS staging, ditambah pembacaan kode `cbade3d` untuk menjelaskan arti tiap baris keluaran. Penilaian status M2-7-A dan F-5 = **auditor**.
-> Probe sebelumnya (1 Des, Haiku 5.5 dan GPT-6 Luna) dicatat auditor di `docs/gates/uji-sambung-openrouter-2026-12-01.md` (PR #32); dokumen ini mencatat probe ketiga setelah rotasi kunci OpenRouter (OR-4).
+> Probe sebelumnya (1 Des, Haiku 5.5 dan GPT-6 Luna) dicatat auditor di `docs/gates/uji-sambung-openrouter-2026-12-01.md` (PR #32); dokumen ini mencatat probe ketiga (2 Des 06.13 WIB, kunci yang dimasukkan operator pada sesi ini).
 > Prasyarat lain dari "Syarat D-40 sebelum butir 10" (`docs/gates/audit-pr23-28-2026-12-01.md`): butir 3 *"Hasil `ai:probe` di staging tercatat (menentukan F-5)"* — **dokumen ini**.
 
 ## 1. Kondisi saat probe
