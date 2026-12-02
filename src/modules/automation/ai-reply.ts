@@ -9,7 +9,7 @@
  * (+ D-29 batas balasan per jam). Gagal satu ⇒ TIDAK kirim, alasan dicatat; bila perlu admin: AI Off alasan `eskalasi` + audit (routing tim/notifikasi/pesan pengantar = butir 12).
  * Pemrosesan BERURUTAN per percakapan (klaim di `runAutomationJob`); pesan yang lebih baru mengganti job lama (satu jawaban dengan seluruh konteks).
  */
-import { and, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { aiAgents, aiChannelAgents, aiAgentVersions, automationJobs, channels, contactIdentities, conversations, messages } from "@/db/schema";
 import { getDb, type Executor } from "@/db/client";
 import { getEnv } from "@/lib/env";

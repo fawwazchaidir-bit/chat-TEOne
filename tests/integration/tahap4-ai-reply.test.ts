@@ -191,6 +191,17 @@ describe("@tahap-4 pipeline jawab: penyaringan sumber SEBELUM model (prompt §9,
 });
 
 describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () => {
+  it("proyeksi jadwal untuk model TIDAK memuat bidang tautan, harga, atau kuota sama sekali (bukan sekadar tidak dicetak ke instruksi)", async () => {
+    const x = await world();
+    const { loadAgentRuntime, loadOfferable } = await import("@/modules/automation/ai-context");
+    const rt = await loadAgentRuntime(x.agent.id);
+    const offer = await loadOfferable(rt!, new Date());
+    expect(offer.length).toBeGreaterThan(0);
+    for (const b of offer) {
+      expect(Object.keys(b)).not.toContain("linkPendaftaran");
+      expect(JSON.stringify(b)).not.toMatch(/contoh\.invalid|Rp9\.999|CATATAN-INTERNAL/);
+    }
+  });
   it("jadwal layak + model meminta tautan → URL dari BARIS JADWAL disisipkan kode (bukan model); URL buatan model ditolak", async () => {
     const x = await world();
     const { job } = await ask(x, "Saya mau daftar KPK-CONTOH");
@@ -305,6 +316,26 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
     await fast(job!);
     expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "sudah_dijawab" });
     expect(p.seen).toHaveLength(0);
+  });
+  it("#2 agent diterbitkan ulang SAAT model menjawab → hasil versi lama tidak dikirim (pemeriksaan diulang di titik komit; model dipanggil sekali)", async () => {
+    const x = await world();
+    const { job } = await ask(x, "tanya program");
+    const p = prov(async () => {
+      await ownerQuery("update ai_agent_versions set status='diganti' where id=$1", [x.agent.versionId]);
+      const v2 = (await q("insert into ai_agent_versions(agent_id, version_no, config) values($1,2,$2) returning id", [x.agent.id, JSON.stringify(AGENT_CONFIG(x.team))]))[0].id as string;
+      await ownerQuery("update ai_agent_versions set status='terbit', published_by=$2, published_at=now() where id=$1", [v2, randomUUID()]);
+      return jawab("Jawaban versi lama.");
+    });
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "versi_agent_berubah" });
+    expect(p.seen).toHaveLength(1);
+    expect(aiSends()).toHaveLength(0);
+  });
+  it("#5 kelayakan pesan diperiksa saat job berjalan: batas aktivasi AI bergeser melewati pesan (versi status sama) → dibatalkan 'tidak_layak:sebelum_batas' sebelum model", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("update conversations set ai_boundary_at = now() + interval '1 hour' where id=$1", [conv]); }, "tidak_layak:sebelum_batas");
+  });
+  it("#5 pesan pemicu berubah menjadi bukan pesan pelanggan layak (history) saat job berjalan → dibatalkan sebelum model", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("update messages set source='history', is_history=true where conversation_id=$1 and direction='masuk'", [conv]); }, "tidak_layak:history");
   });
   it("#6 admin sudah membalas setelah pesan pemicu → dibatalkan sebelum model", async () => {
     await stops(async (_x, conv) => { await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','balasan admin','terkirim' from conversations where id=$1", [conv]); }, "admin_sudah_membalas");

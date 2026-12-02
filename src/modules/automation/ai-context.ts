@@ -14,6 +14,8 @@ import { listOfferableBatches, proyeksiUntukModel, type BatchUntukModel } from "
 
 const allowSample = () => getEnv().APP_ENV !== "production";
 
+/** Proyeksi jadwal untuk model: TANPA tautan, harga (investasi/DP), dan kuota. Tautan disisipkan kode; harga baru boleh disebut setelah penjaga keluaran butir 11 (pencocokan persis). */
+export type OfferForModel = Omit<BatchUntukModel, "linkPendaftaran" | "investasi" | "dp">;
 export type CardForModel = { cardId: string; versionNo: number; kode: string[]; nama: string | null; kategori: string | null; mode: string | null; lokasi: string | null; persyaratan: string | null; brief: string | null; alur: string | null };
 export type AgentRuntime = {
   agentId: string; agentName: string; agentStatus: string; versionId: string; versionNo: number; config: AgentConfigV1; configKind: string;
@@ -51,15 +53,15 @@ export async function loadAgentRuntime(agentId: string): Promise<AgentRuntime | 
 }
 
 /** Jadwal terbuka (efektif) per KODE untuk kartu yang diizinkan; proyeksi TANPA tautan (kode yang menyisipkan tautan). */
-export async function loadOfferable(rt: AgentRuntime, now: Date): Promise<Array<Omit<BatchUntukModel, "linkPendaftaran">>> {
-  const out: Array<Omit<BatchUntukModel, "linkPendaftaran">> = [];
+export async function loadOfferable(rt: AgentRuntime, now: Date): Promise<Array<OfferForModel>> {
+  const out: Array<OfferForModel> = [];
   const seen = new Set<string>();
   for (const c of rt.cards) for (const kode of c.kode) {
     for (const b of await listOfferableBatches(kode, now, { allowSample: allowSample() })) {
       const key = `${b.kode.toLowerCase()}|${b.batchCode}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const { linkPendaftaran: _drop, ...rest } = proyeksiUntukModel(b); // eslint-disable-line @typescript-eslint/no-unused-vars
+      const { linkPendaftaran: _l, investasi: _i, dp: _d, ...rest } = proyeksiUntukModel(b); // eslint-disable-line @typescript-eslint/no-unused-vars
       out.push(rest);
     }
   }
@@ -74,7 +76,7 @@ export function knowledgeQuery(text: string): string {
 
 const NAMA = (s: string | null) => (s && s.trim() ? s.trim() : "-");
 
-export function buildSystemPrompt(rt: AgentRuntime, offer: Array<Omit<BatchUntukModel, "linkPendaftaran">>, kb: Array<{ title: string; excerpt: string }>): string {
+export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>, kb: Array<{ title: string; excerpt: string }>): string {
   const c = rt.config;
   const g = c.batasGaya;
   const emoji = c.emoji.mode === "tidak" || c.emoji.diizinkan.length === 0 ? "Jangan memakai emoji." : `Emoji hanya boleh: ${c.emoji.diizinkan.join(" ")} (paling banyak satu per pesan).`;
@@ -111,7 +113,7 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<Omit<BatchUntuk
   return lines.join("\n");
 }
 
-export type BuiltContext = { system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<Omit<BatchUntukModel, "linkPendaftaran">> };
+export type BuiltContext = { system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel> };
 
 /** Merakit konteks lengkap. `triggerText` = pesan pelanggan terbaru (untuk pencarian knowledge). Riwayat = pesan teks terakhir (history ikut sebagai konteks, bukan antrean). */
 export async function buildContext(rt: AgentRuntime, conversationId: string, now: Date): Promise<BuiltContext> {
