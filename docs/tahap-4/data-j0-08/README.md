@@ -6,7 +6,7 @@ Sumber: pemilik proyek, lewat sesi audit. Isi berkas disalin **apa adanya**, kec
 |---|---|---|
 | `agent-spec.md` | Persona Chelsea, prioritas aturan, guardrail, Job 1 (perorangan), Job 2 (B2B), format ringkasan eskalasi | — |
 | `informasi-bisnis.md` | Profil, alamat, website, Instagram, kebijakan kontak, jawaban loker | — |
-| `kartu-B2B.md` | Job 2: LEAD_INHOUSE / LEAD_KEMITRAAN, prioritas P1–P3, pemicu eskalasi | 2.0 (29 Nov 2026) |
+| `kartu-B2B.md` | Job 2: LEAD_INHOUSE / LEAD_KEMITRAAN, prioritas P1–P3, pemicu eskalasi | 2.1 (1 Des 2026) — janji "maksimal 2 jam kerja" dihapus sesuai J8-01 A (disetujui pemilik 1 Des) |
 | `kartu-HACCP.md` | HACCP dapur (SESUAI PERMINTAAN, TANPA HARGA) | 2.0 (29 Nov 2026) |
 | `kartu-DPW.md` | Ahli Muda Perencana Destinasi Pariwisata (TERJADWAL, GERBANG SYARAT) | 2.0 (29 Nov 2026) |
 | `kartu-HR.md` | HR Staf SDM, SCM-028 (LANGSUNG) | 2.0 (29 Nov 2026) |
