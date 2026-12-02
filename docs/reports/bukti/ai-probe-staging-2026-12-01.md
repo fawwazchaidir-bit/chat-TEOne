@@ -1,6 +1,7 @@
 # Hasil `npm run ai:probe` di staging — untuk verifikasi ulang M2-7-A dan F-5
 
 > **Untuk auditor.** Ditulis 2 Des 2026 oleh sesi pemandu operator (bukan pembangun, bukan auditor). Isi = keluaran nyata probe yang dijalankan **operator/pemilik** di VPS staging, ditambah pembacaan kode `cbade3d` untuk menjelaskan arti tiap baris keluaran. Penilaian status M2-7-A dan F-5 = **auditor**.
+> Probe sebelumnya (1 Des, Haiku 5.5 dan GPT-6 Luna) dicatat auditor di `docs/gates/uji-sambung-openrouter-2026-12-01.md` (PR #32); dokumen ini mencatat probe ketiga setelah rotasi kunci OpenRouter (OR-4).
 > Prasyarat lain dari "Syarat D-40 sebelum butir 10" (`docs/gates/audit-pr23-28-2026-12-01.md`): butir 3 *"Hasil `ai:probe` di staging tercatat (menentukan F-5)"* — **dokumen ini**.
 
 ## 1. Kondisi saat probe
@@ -51,7 +52,7 @@ ai_runs: ce3bee2b-f200-4e53-98a2-9a3a3ff504bc
 | Field respons `id` (`request_ref`) | **Terverifikasi** (kueri §6: `ada_request_ref=true`) | — |
 | Nilai `cost_usd` | **Terverifikasi** tersimpan 0.000004 (skala kolom 6 desimal = presisi maksimum) | — |
 | Satuan `usage.cost` = USD | **ASUMSI** (kredit OpenRouter berdenominasi USD) | Cocokkan dengan pemakaian di dashboard OpenRouter |
-| Keberlakuan untuk penyedia/model lain (mis. `anthropic/...`) | **Belum diuji** — hanya `openai/gpt-6-luna` via OpenAI | Probe per kandidat model sebelum/saat uji D-21 |
+| Keberlakuan untuk penyedia/model lain | **Sebagian terverifikasi.** *Koreksi 2 Des (catatan auditor PR #32):* probe 1 Des `038e4505-…` (`anthropic/claude-haiku-5-5` → dijawab `anthropic/claude-haiku-5.5`, penyedia Claude Platform on AWS, biaya dilaporkan) juga berhasil — lihat `docs/gates/uji-sambung-openrouter-2026-12-01.md`. Probe dokumen ini (`ce3bee2b-…`) adalah probe **ketiga**. Kandidat model lain belum diuji | Probe per kandidat model sebelum/saat uji D-21 |
 | Penegakan `data_collection: deny` oleh OpenRouter | **Tidak dapat dibuktikan** dari respons | Pengaturan akun (dinyatakan pemilik) + dokumentasi resmi |
 
 **Usulan status M2-7-A:** *Tertutup sebagian* — format permintaan dan respons **sukses** terverifikasi nyata (termasuk `usage.cost`, `provider`, `model`, token); jalur **galat** (terutama 402) tetap terbuka.
