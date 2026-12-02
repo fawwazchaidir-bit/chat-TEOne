@@ -16,11 +16,17 @@ Butir 10 memblokir **semua** nominal dari model dan menyembunyikan harga dari mo
 6. **Proyeksi jadwal untuk model** kini memuat Investasi dan DP (agar dapat dikutip persis), tetap **tanpa** tautan, kuota, dan catatan internal. Tautan tetap disisipkan kode dari baris tunggal yang layak.
 7. **Pemeriksaan akhir** (`guardFinal`) atas seluruh teks (pembuka + brief + tautan) sebelum titik komit — lapis cadangan; tiap bagian sudah diperiksa sebelumnya (mutan "pemeriksaan akhir dibuang" setara fungsional).
 
+8. **Aturan isi khusus teks model (audit PR #35 P-1/P-2/P-3)** — hanya pada `validateAnswerText` (tidak pada teks susunan kode: brief, pengantar), **tidak masuk `FIXABLE_RULES`**, langsung eskalasi:
+   - `identitas_diri` (D-10/D-41): model tidak boleh menyebut dirinya AI/bot/chatbot/robot/asisten virtual/program/mesin ("saya/ini …"), "dilayani oleh AI/bot", maupun mengaku atau menyangkal manusia ("saya manusia", "bukan bot", "staf asli"). Topik AI pada materi program ("pemanfaatan kecerdasan buatan", "membuat chatbot") **tidak** diblokir. Eskalasi `tanya_identitas`.
+   - `klaim_eskalasi` (J8-04/J8-11): "kami teruskan ke tim", "akan dihubungi", "tim kami akan menghubungi", "sudah saya catat/simpan", `/escalate` pada keputusan `jawab` — hanya aplikasi yang mengeskalasi; klaim palsu membuat lead hilang diam-diam. Teks pengantar D-30 tetap sah (disusun kode setelah eskalasi tercatat).
+   - `janji_komersial`: cicil/angsur (termasuk berawalan: dicicil, diangsur), termin, tempo, bunga, dijamin/menjamin/jaminan/garansi, "pasti lulus", "lulus 100%", kehabisan, buruan, "jangan sampai ketinggalan". **ASUMSI:** kata luas ("tempo", "jaminan", "garansi") sengaja diblokir; jawaban sah yang terkena dieskalasi (aman) — diukur di set uji butir 14. Eskalasi `komersial`.
+
 ## Batas jujur
 - **J8-07:** kode menjamin nilai berasal dari baris Buka KODE yang **dinyatakan model**; kode tidak dapat membuktikan model membahas program yang sama dengan pelanggan, atau syarat GERBANG SYARAT sudah dipenuhi — diukur di set uji (butir 14).
 - **Flyer** (media) tidak dikirim AI (**Belum dibuat**; butuh keputusan pemilik dan jalur media keluar). Brief dikirim sebagai teks saja.
 - **Template TOT** memakai `{jumlah unit dari bagian 2}` (isi dari teks kartu) yang tak dapat diisi kode ⇒ brief TOT **gagal ⇒ eskalasi** sampai pemilik mengganti template (mis. memakai kolom jadwal) atau ada keputusan baru. Terbukti oleh tes pada kartu asli.
 - Brief pada template pemilik: baris yang memuat `{Metode}` dibuang utuh bila Metode kosong (aturan pemilik), sehingga kalimat lain pada baris yang sama (mis. "Skema SCM-028 …") ikut hilang. Pemilik perlu mengisi Metode atau memisahkan baris (J8-15).
+- **P-7 (rendah, menyusul):** alamat, website, Instagram, dan Maps lembaga (Informasi Bisnis) tidak dapat dijawab karena penjaga memblokir URL/alamat tulisan model; usulan auditor: sisipkan informasi tetap lembaga oleh kode seperti tautan pendaftaran. **Belum dibuat.**
 - Penyamaran/validator = heuristik berbahasa Indonesia; "angka dieja" ditangkap hanya pola "kata + juta/ribu"/"rupiah".
 
 ## Konsekuensi
