@@ -1189,6 +1189,14 @@ describe("@tahap-4 D-42 audit #38: pengirim non-operasional (N-1), kill switch c
     expect(templates()).toHaveLength(0);
     expect((await notifRows(t.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: "channel_pengirim_operasional_dilarang" });
     expect(await countUnnotifiedEscalations()).toBe(1);
+    // pengirim diarsipkan setelah dikonfigurasi → juga tidak dipakai
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y, { sender: y.w.chB.id });
+    await ownerQuery("update channels set archived_at = now() where id=$1", [y.w.chB.id]);
+    const u = await turn(y, () => eskalasiData("keluhan"), "kecewa");
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(u.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: "channel_pengirim_tidak_aktif" });
   });
   it("N-2: kill switch pada channel PENGIRIM (bukan channel percakapan) menghentikan notifikasi; tanpa itu template dikirim lewat nomor channel pengirim", async () => {
     const x = await world();

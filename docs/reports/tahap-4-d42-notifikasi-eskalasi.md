@@ -27,6 +27,15 @@ Tes baru `@tahap-4`: **+21** (baseline Vitest 550 → **571**; Playwright tetap 
 
 **Temuan saat verifikasi (diperbaiki sebelum PR):** (1) guard G3 menolak nomor karangan di tes baru dan komentar kode (nomor tidak boleh di `src/`) ⇒ konstanta ber-penanda per baris di tes, komentar dibersihkan; (2) tes arsitektur menolak panggilan `postMessage` di luar `send.ts` ⇒ pengiriman template dipindah ke `conversations-messages/send.ts` (`sendTemplateToStaff`), tes **tidak** dilonggarkan; (3) regex PostgreSQL `{1,512}` ditolak (batas 255) ⇒ `{1,100}`; (4) FK `org_settings → channels` membuat `TRUNCATE … CASCADE` pada `resetDb` ikut mengosongkan `org_settings` ⇒ `resetDb` menyemai ulang.
 
+### Perbaikan setelah audit independen PR #38
+| ID | Perbaikan | Bukti |
+|---|---|---|
+| N-1 (sedang) | Channel operasional (Admisi/Hotline) ditolak sebagai pengirim: di pengaturan (400), pada penandaan channel pengirim (409), dan saat kirim (dilewati + peringatan); channel diarsipkan juga | Tes API + integrasi; mutasi A1–A4 tertangkap |
+| N-2 (rendah) | Kill switch diperiksa pada channel percakapan/chat/fitur/global **dan** channel pengirim (awal + tepat sebelum Meta) | Tes dengan pengirim ≠ channel percakapan; positif: template keluar lewat nomor pengirim; mutasi A5 tertangkap |
+| N-3 (rendah) | Galat tak terduga: baris `gagal` + audit `notify_error` (nomor tersamar); galat sebelum kirim di `escalation.ts` juga diaudit; baris macet > 5 menit dihitung peringatan banner | Tes dengan galat simulasi (seam `deps.send`) dan baris macet; mutasi A6–A8 tertangkap |
+| N-4 (saran) | `komersial` dan `haccp_akhir` cukup diaktifkan di Pengaturan organisasi, tanpa kode | Tes mengaktifkan keduanya + tes bawaan (komersial tidak diberitahukan) |
+**Uji mutasi tambahan: 8 mutan, 7 tertangkap pada putaran pertama**; yang lolos (pengirim diarsipkan saat kirim) ditambah tesnya ⇒ tertangkap.
+
 ## 5. CCP / kontrak yang disentuh
 AGENTS.md §3.6 (non-production hanya penerima uji), §6 #5 (tanpa retry buta), #6 (periksa ulang sebelum kirim otomatis), #7 (kill switch), §9 (audit tanpa data pelanggan; nomor staf tersamar).
 
