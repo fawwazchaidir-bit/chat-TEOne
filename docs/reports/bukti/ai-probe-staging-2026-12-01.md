@@ -48,8 +48,8 @@ ai_runs: ce3bee2b-f200-4e53-98a2-9a3a3ff504bc
 |---|---|---|
 | Respons **402** / kredit habis → kategori `kredit_habis` (penjaga biaya butir 8 bergantung padanya) | **Belum diuji nyata** (hanya simulasi) | Tidak dipicu sengaja (memerlukan kredit habis); verifikasi lewat dokumentasi resmi atau saat terjadi |
 | Bentuk badan galat (401 kunci salah, 400 model tidak dikenal, 429 rate limit, 5xx) | **Belum diuji nyata** | Opsional: probe dengan ID model fiktif → harapkan `permintaan_ditolak` (biaya nol) — hanya bila auditor memintanya |
-| Field respons `id` (`request_ref`) | **Belum dibaca** — probe tidak mencetaknya | Kueri §6 |
-| Nilai `cost_usd` presisi penuh (probe membulatkan 6 desimal) | **Belum dibaca** | Kueri §6 |
+| Field respons `id` (`request_ref`) | **Terverifikasi** (kueri §6: `ada_request_ref=true`) | — |
+| Nilai `cost_usd` | **Terverifikasi** tersimpan 0.000004 (skala kolom 6 desimal = presisi maksimum) | — |
 | Satuan `usage.cost` = USD | **ASUMSI** (kredit OpenRouter berdenominasi USD) | Cocokkan dengan pemakaian di dashboard OpenRouter |
 | Keberlakuan untuk penyedia/model lain (mis. `anthropic/...`) | **Belum diuji** — hanya `openai/gpt-6-luna` via OpenAI | Probe per kandidat model sebelum/saat uji D-21 |
 | Penegakan `data_collection: deny` oleh OpenRouter | **Tidak dapat dibuktikan** dari respons | Pengaturan akun (dinyatakan pemilik) + dokumentasi resmi |
@@ -62,7 +62,17 @@ sudo docker exec deploy-db-1 psql -U postgres -d teone_staging -At -F '|' -c "se
 ```
 Harapan: `status` selesai/berhasil, `http_status=200`, `cost_usd` bukan NULL (≈0.000004), `ada_request_ref=true`.
 
-**Hasil:** *belum dijalankan* — isi di sini bila tersedia.
+**Hasil (dijalankan operator 2 Des 2026):**
+```
+2026-12-01 23:13:39.275828+00|2026-12-01 23:13:40.878+00|probe|staging|openrouter|openai/gpt-6-luna|openai/gpt-6-luna|OpenAI|ok|-|200|14|5|19|0.000004|1554|t
+```
+| Kolom | Nilai | Arti |
+|---|---|---|
+| `created_at` → `finished_at` | 23:13:39.28 → 23:13:40.88 UTC (2 Des 06.13 WIB) | Baris dicatat **sebelum** memanggil, diselesaikan sesudahnya (ADR-0018) |
+| `status` / `error_category` / `http_status` | `ok` / – / **200** | Sukses nyata |
+| `served_provider` | `OpenAI` | Field respons `provider` ada |
+| `cost_usd` | **0.000004** (bukan NULL) | `usage.cost` dilaporkan dan tersimpan. Kolom `numeric(12,6)` → presisi maksimum 6 desimal; nilai di bawah 0,000001 per panggilan akan tersimpan sebagai 0 (relevan hanya untuk panggilan sangat kecil; catatan untuk auditor, bukan galat) |
+| `ada_request_ref` | **true** | Field respons `id` ada → `request_ref` terisi |
 
 ## 7. Larangan
 Kunci API tidak muncul di dokumen, chat, log, atau repository. Probe = **satu** permintaan (maks. 16 token). Tidak ada pesan ke pelanggan; agent tidak ditempatkan di channel. Nomor Admisi/Hotline dan aplikasi Meta Halo AI tidak disentuh.
