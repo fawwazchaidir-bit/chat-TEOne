@@ -7,13 +7,22 @@ import { conversations, messages } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { evaluateEligibility, onCustomerMessage, type CustomerMessageEvent } from "@/modules/conversations-messages";
+import { createAiReplyJob } from "./ai-reply";
 import { createSimJob, runAutomationJob } from "./jobs";
 
 export { evaluateReplyLimit, REPLY_WINDOW_MS, type ReplyLimitState } from "./reply-limit";
 export { createSimJob, runAutomationJob, runDueAutomationJobs, SIM_TEXT } from "./jobs";
+export { CHECKS as AI_REPLY_CHECKS, createAiReplyJob, type AiReplyDeps } from "./ai-reply";
+export { parseModelOutput, validateAnswerText, MAX_ANSWER_CHARS, type ModelDecision } from "./ai-output";
 
 /** Menangani satu pesan pelanggan yang layak-waktu: membuat job simulasi bila AI Aktif dan pesan SETELAH batas aktivasi. */
 export async function handleCustomerMessage(e: CustomerMessageEvent): Promise<void> {
+  // Jawaban AI (Tahap 4 butir 10): hanya bila flag `ai_answers` menyala DAN channel memiliki agent aktif; job simulasi tidak dibuat untuk pesan yang sama.
+  if (await isFeatureEnabled("ai_answers")) {
+    const r = await createAiReplyJob(e.conversationId, e.messageId);
+    if (r.jobId) { await runAutomationJob(r.jobId); return; } // bila ada jeda, job diambil worker saat jatuh tempo
+    if (r.reason === "sudah_ada") return;
+  }
   if (!(await isFeatureEnabled("ai_simulation"))) return;
   const db = getDb();
   const [c] = await db.select().from(conversations).where(eq(conversations.id, e.conversationId));
