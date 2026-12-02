@@ -4,8 +4,7 @@ import { CsrfProvider } from "@/components/client";
 import { LogoutButton } from "@/components/auth-forms";
 import { NotAvailable } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
-import { getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
-import { countFailedEscalations } from "@/modules/automation";
+import { countFailedEscalations, getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 
 const FUTURE = [

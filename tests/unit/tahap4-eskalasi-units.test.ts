@@ -78,7 +78,7 @@ describe("@tahap-4 eskalasi: pesan pengantar per alasan (D-15/D-30)", () => {
   });
   it("pesan buatan pemilik: sah dipakai; tidak sah (janji waktu, tautan, nominal, kontak, penanda asing) → bawaan", () => {
     expect(renderIntro("default", "Tim A", "Baik, kami teruskan ke tim {tim} ya.")).toBe("Baik, kami teruskan ke tim Tim A ya.");
-    for (const bad of ["Dibalas dalam 2 jam", "Maksimal 2 jam kerja", "Segera dihubungi", "Lihat https://x.id", "Biaya Rp1.000", "Hubungi 0811 2222 3333", "a@b.co", "Halo {nama}", "x".repeat(301), "  "]) {
+    for (const bad of ["Dibalas dalam 2 jam", "Maksimal 2 jam kerja", "Segera dihubungi", "Lihat https://x.id", "Biaya Rp1.000", "Hubungi 0811 2222 3333", "a@b.co", "Halo {nama}", "x".repeat(301), "  "]) { // guard-operational:allow-g3 — nomor karangan
       expect(introProblem(bad), bad).not.toBeNull();
       expect(renderIntro("default", "Tim A", bad), bad).toBe(INTRO_DEFAULT.default.replace("{tim}", "Tim A"));
     }

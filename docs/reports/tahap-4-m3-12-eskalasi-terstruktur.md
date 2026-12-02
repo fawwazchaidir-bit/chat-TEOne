@@ -23,7 +23,7 @@ Eskalasi kini **tindakan aplikasi**: keputusan model (atau penahanan sistem) →
 | Ketepatan alasan/isi ringkasan oleh model nyata; pengantar ke WhatsApp nyata | **Belum dapat diuji** (butir 14–15) |
 
 ## 4. Hasil pengujian
-Tes baru `@tahap-4`: lihat verifikasi penuh. **Uji mutasi manual: 27 mutan** — 23 tertangkap langsung; E1/E2/E3 (cek status AI, cek versi AI, cek job ganda) **setara fungsional satu per satu** (saling menutupi) dan **tertangkap bila dihapus bersamaan** (E27); 1 mutan lolos pada putaran pertama (kill switch sebelum Meta untuk pengantar) ⇒ ditambah seam uji `beforeSend` + tes ⇒ tertangkap.
+Tes baru `@tahap-4`: **+29** (baseline Vitest 513 → **542**; Playwright tetap 3): 11 unit eskalasi + 5 migrasi 0015 + 1 pembatas impor + 12 integrasi (pipeline, routing, gagal, admin lebih dulu, pemicu ganda, pemeriksaan ulang pengantar, kill switch sebelum Meta, D-31, detail inbox). **Uji mutasi manual: 27 mutan** — 23 tertangkap langsung; E1/E2/E3 (cek status AI, cek versi AI, cek job ganda) **setara fungsional satu per satu** (saling menutupi) dan **tertangkap bila dihapus bersamaan** (E27); 1 mutan lolos pada putaran pertama (kill switch sebelum Meta untuk pengantar) ⇒ ditambah seam uji `beforeSend` + tes ⇒ tertangkap.
 **Nyata:** tidak ada.
 
 ## 5. CCP Tahap 4 yang disentuh
@@ -47,6 +47,7 @@ Development saja. **Staging dan production tidak diubah.** Tanpa variabel/depend
 | M3-12-D | Rendah | Pengantar dapat tidak terkirim (jendela 24 jam, penerima non-daftar uji, kill switch) — eskalasi tetap tercatat dan kartu menampilkan alasan | Diterima |
 | M3-12-E | Rendah | Penyapu D-31 berjalan dari pemeliharaan worker (≈ per menit, maks 50 baris/siklus) | Diterima |
 | M3-12-F | Rendah | Seam uji `beforeSend` pada `sendIntro` (hanya dipakai tes) | Diterima |
+| M3-12-G | **Tinggi** (ditemukan dan diperbaiki sebelum PR) | Verifikasi penuh pertama GAGAL (E2E G3): `layout.tsx` mengimpor barrel `@/modules/automation` untuk banner ⇒ subscriber pesan pelanggan terdaftar pada salinan registri bundel layout, bukan jalur webhook (penjaga global mencegah pendaftaran ulang) ⇒ **AI/simulasi diam-diam berhenti** pada build produksi. Tes Vitest tidak menangkapnya (satu proses/satu salinan modul) — hanya E2E | **Diperbaiki:** fungsi banner dipindah ke `ai-agents/escalation-alerts.ts`; tes statis baru melarang impor `@/modules/automation` dari `src/app` dan `src/components` (terbukti menangkap pelanggaran). Catatan audit: pola "daftar saat dimuat + penjaga global" rapuh terhadap bundling — pertimbangkan pendaftaran eksplisit di titik awal worker/webhook |
 
 ## 10. Asumsi
 D-10, D-15, D-20, D-29 (20/jam, ASUMSI), D-30 (teks bawaan, ASUMSI), D-31 (diputuskan). **ASUMSI baru:** pemetaan penahanan sistem → alasan (galat/validasi → `default`, jadwal/brief tidak layak → `waitlist`); batas 50 baris per sapuan; nilai ringkasan dibatasi 200 karakter.
@@ -56,3 +57,7 @@ Tidak ada akses Meta/Halo AI; semua nomor/URL uji karangan (G3 per baris di `tes
 
 ## 12. Prasyarat berikutnya
 Audit butir 10 + 11 + 12 (berurutan). Butir 13 (simulator terisolasi), 14 (harness set uji), 15 (uji nyata staging), 16 (laporan Tahap 4 + audit Gate 4). Pemilik: tinjau teks pengantar D-30, putuskan kebutuhan notifikasi push/email, template brief TOT (M3-11-B), isi Metode pada jadwal (J8-15).
+
+## Verifikasi penuh
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks` seluruh riwayat: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1087 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **542**/3.
+**Riwayat:** putaran pertama gagal 4 langkah (guard G3: nomor karangan tanpa penanda per baris di tes baru; 2 tes penjaga turunannya; E2E G3: temuan M3-12-G). Ketiganya diperbaiki dan seluruh verifikasi diulang dari awal.
