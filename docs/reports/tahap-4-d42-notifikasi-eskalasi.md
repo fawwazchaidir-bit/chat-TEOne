@@ -22,8 +22,10 @@ Memenuhi keputusan pemilik **D-42** (2 Des 2026; M3-12-B): staf tim tujuan diber
 | Web Push, email | **Di luar lingkup** (ADR-0025) |
 
 ## 4. Hasil pengujian
-Tes baru `@tahap-4`: lihat verifikasi penuh. **Uji mutasi manual: 14 mutan** — 11 tertangkap langsung; N4/N5 (dua pemeriksaan kill switch) dan N9 (klaim atomik; sudah dijaga indeks unik) **setara fungsional satu per satu**; dua pemeriksaan kill switch **tertangkap bila dihapus bersamaan**.
+Tes baru `@tahap-4`: **+21** (baseline Vitest 550 → **571**; Playwright tetap 3): 7 integrasi alur notifikasi, 4 API (penerima + pengaturan), 3 unit, 6 migrasi 0016, 1 detail percakapan. **Uji mutasi manual: 14 mutan** — 11 tertangkap langsung; N4/N5 (dua pemeriksaan kill switch) dan N9 (klaim atomik; sudah dijaga indeks unik) **setara fungsional satu per satu**; dua pemeriksaan kill switch **tertangkap bila dihapus bersamaan**.
 **Nyata:** tidak ada.
+
+**Temuan saat verifikasi (diperbaiki sebelum PR):** (1) guard G3 menolak nomor karangan di tes baru dan komentar kode (nomor tidak boleh di `src/`) ⇒ konstanta ber-penanda per baris di tes, komentar dibersihkan; (2) tes arsitektur menolak panggilan `postMessage` di luar `send.ts` ⇒ pengiriman template dipindah ke `conversations-messages/send.ts` (`sendTemplateToStaff`), tes **tidak** dilonggarkan; (3) regex PostgreSQL `{1,512}` ditolak (batas 255) ⇒ `{1,100}`; (4) FK `org_settings → channels` membuat `TRUNCATE … CASCADE` pada `resetDb` ikut mengosongkan `org_settings` ⇒ `resetDb` menyemai ulang.
 
 ## 5. CCP / kontrak yang disentuh
 AGENTS.md §3.6 (non-production hanya penerima uji), §6 #5 (tanpa retry buta), #6 (periksa ulang sebelum kirim otomatis), #7 (kill switch), §9 (audit tanpa data pelanggan; nomor staf tersamar).
@@ -55,3 +57,6 @@ Tidak ada akses Meta/Halo AI; nomor staf dan URL di tes = karangan (G3 per baris
 
 ## 12. Prasyarat berikutnya
 Audit PR ini bersama #36. Pemilik: ajukan template utility, pilih channel pengirim, isi nomor staf (dengan persetujuan), perbarui Kebijakan Privasi. Sebelum `ai_answers` dinyalakan untuk pelanggan nyata: butir 15 (uji nyata staging) harus membuktikan notifikasi tiba di nomor uji staf.
+
+## Verifikasi penuh
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks`: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1116 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **571**/3. Putaran pertama gagal 3 langkah (G3, tes arsitektur, turunannya); diperbaiki dan seluruh verifikasi diulang dari awal.

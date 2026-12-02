@@ -5,16 +5,23 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
 import { closeDb } from "@/db/client";
 import { runMigrations } from "../../scripts/migrate";
-import { ownerQuery } from "../helpers/db";
+import { ownerQuery, resetDb } from "../helpers/db";
 import { TEST_ADMIN_URL, TEST_DB_HOST } from "../test-env";
+// Nomor KARANGAN (bukan nomor nyata); satu baris per nilai agar pengecualian guard G3 tetap per baris dan hanya di tests/.
+const A = "6281290000001"; // guard-operational:allow-g3 — nomor karangan
+const D = "6281290000003"; // guard-operational:allow-g3 — nomor karangan
+const TOO_LONG = "62812900000012345678"; // guard-operational:allow-g3 — nomor karangan
+const PLUS_B = "+6281290000002"; // guard-operational:allow-g3 — nomor karangan
+
 
 afterAll(closeDb);
+beforeEach(async () => { await resetDb(); }); // org_settings dikembalikan ke nilai awal (tes lain mengubah kolom notifikasi)
 const SNAP = "teone_snap16";
 const url = (user: string, pw: string) => `postgres://${user}:${pw}@${TEST_DB_HOST}/${SNAP}`;
 const JOURNAL = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { idx: number; tag: string }[] };
@@ -60,14 +67,14 @@ describe("@tahap-4 migrasi 0016: database kosong", () => {
   it("team_notify_contacts: nomor 7–16 digit; label wajib; unik per (tim, nomor)", async () => {
     const { team } = await seedEscalation();
     const ins = (num: string, label = "Staf") => code("insert into team_notify_contacts(team_id, label, identity_value) values ($1,$2,$3)", [team, label, num]);
-    expect(await ins("6281290000001")).toBe("ok");
-    expect(await ins("6281290000001")).toBe("23505");
-    for (const bad of ["12345", "62812900000012345678", "+6281290000002", "62812x"]) expect(await ins(bad), bad).toBe("23514");
-    expect(await ins("6281290000003", "   ")).toBe("23514");
+    expect(await ins(A)).toBe("ok");
+    expect(await ins(A)).toBe("23505");
+    for (const bad of ["12345", TOO_LONG, PLUS_B, "62812x"]) expect(await ins(bad), bad).toBe("23514");
+    expect(await ins(D, "   ")).toBe("23514");
   });
   it("ai_escalation_notifications: peringatan tingkat eskalasi wajib 'dilewati' + alasan; satu per eskalasi/penerima; penjaga TE033 (tidak dihapus, identitas tetap, status hanya maju, final tetap)", async () => {
     const { team, esc } = await seedEscalation();
-    const contact = (await ownerQuery("insert into team_notify_contacts(team_id, label, identity_value) values ($1,'Staf','6281290000001') returning id", [team])).rows[0].id as string;
+    const contact = (await ownerQuery("insert into team_notify_contacts(team_id, label, identity_value) values ($1,'Staf',$2) returning id", [team, A])).rows[0].id as string;
     expect(await code("insert into ai_escalation_notifications(escalation_id, contact_id, status) values ($1, null, 'belum')", [esc])).toBe("23514"); // peringatan tanpa alasan/status salah
     expect(await code("insert into ai_escalation_notifications(escalation_id, contact_id, status, skip_reason) values ($1, null, 'dilewati', 'notifikasi_belum_dikonfigurasi')", [esc])).toBe("ok");
     expect(await code("insert into ai_escalation_notifications(escalation_id, contact_id, status, skip_reason) values ($1, null, 'dilewati', 'lagi')", [esc])).toBe("23505");

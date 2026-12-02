@@ -9,6 +9,14 @@ import { removeClock } from "../helpers/clock";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { loginFull, makeChannel, makeRole, makeSuperAdminSession, makeUser } from "../helpers/fixtures";
 import { makeTeam } from "../helpers/inbox";
+// Nomor KARANGAN (bukan nomor nyata); satu baris per nilai agar pengecualian guard G3 tetap per baris dan hanya di tests/.
+const A = "6281290000001"; // guard-operational:allow-g3 — nomor karangan
+const A_FMT = "+62 812-9000-0001"; // guard-operational:allow-g3 — nomor karangan
+const B = "6281290000002"; // guard-operational:allow-g3 — nomor karangan
+const C = "6281290000011"; // guard-operational:allow-g3 — nomor karangan
+const LOCAL0 = "081290000001"; // guard-operational:allow-g3 — nomor karangan
+const TOO_LONG2 = "6281290000001234567"; // guard-operational:allow-g3 — nomor karangan
+
 
 afterAll(closeDb);
 beforeEach(async () => { await resetDb(); });
@@ -27,25 +35,25 @@ describe("@tahap-4 D-42 penerima notifikasi per tim", () => {
     const { mgr, plain } = await managers();
     const team = await makeTeam("Tim Kemitraan (CONTOH)");
     const base = `/api/v1/teams/${team}/notify-contacts`;
-    for (const r of [await plain.get(base), await plain.post(base, { label: "X", number: "6281290000001" }), await plain.patch(`${base}/00000000-0000-4000-8000-000000000000`, { active: false })]) expect(r.status).toBe(403);
-    const add = await mgr.post(base, { label: "Staf Kemitraan", number: "+62 812-9000-0001" });
+    for (const r of [await plain.get(base), await plain.post(base, { label: "X", number: A }), await plain.patch(`${base}/00000000-0000-4000-8000-000000000000`, { active: false })]) expect(r.status).toBe(403);
+    const add = await mgr.post(base, { label: "Staf Kemitraan", number: A_FMT });
     expect(add.status).toBe(200);
     expect(add.body).toMatchObject({ label: "Staf Kemitraan", number: "••••0001", active: true });
-    expect(JSON.stringify(add.body)).not.toContain("6281290000001");
-    expect((await q("select identity_value from team_notify_contacts"))[0].identity_value).toBe("6281290000001");
+    expect(JSON.stringify(add.body)).not.toContain(A);
+    expect((await q("select identity_value from team_notify_contacts"))[0].identity_value).toBe(A);
     const list = await mgr.get(base);
     expect(list.body).toEqual([expect.objectContaining({ number: "••••0001" })]);
-    expect(JSON.stringify(list.body)).not.toContain("6281290000001");
-    expect(JSON.stringify(await q("select metadata from audit_log where action like 'team.notify_contact%'"))).not.toMatch(/6281290000001|81290000/);
-    expect((await mgr.post(base, { label: "Dobel", number: "6281290000001" })).status).toBe(409);
-    for (const bad of ["081290000001", "abc", "62", "6281290000001234567"]) expect((await mgr.post(base, { label: "Salah", number: bad }), (await mgr.post(base, { label: "Salah", number: bad })).status), bad).toBe(400);
-    expect((await mgr.post(`/api/v1/teams/00000000-0000-4000-8000-000000000000/notify-contacts`, { label: "T", number: "6281290000002" })).status).toBe(404);
+    expect(JSON.stringify(list.body)).not.toContain(A);
+    expect(JSON.stringify(await q("select metadata from audit_log where action like 'team.notify_contact%'"))).not.toMatch(new RegExp(`${A}|81290000`));
+    expect((await mgr.post(base, { label: "Dobel", number: A })).status).toBe(409);
+    for (const bad of [LOCAL0, "abc", "62", TOO_LONG2]) expect((await mgr.post(base, { label: "Salah", number: bad }), (await mgr.post(base, { label: "Salah", number: bad })).status), bad).toBe(400);
+    expect((await mgr.post(`/api/v1/teams/00000000-0000-4000-8000-000000000000/notify-contacts`, { label: "T", number: B })).status).toBe(404);
   });
   it("dinonaktifkan (bukan dihapus), dapat diaktifkan lagi; teraudit; kontak tim lain tidak dapat diubah lewat tim ini", async () => {
     const base0 = Number((await q("select coalesce(max(id),0) m from audit_log"))[0].m); // audit_log append-only: tidak direset antar tes
     const { mgr } = await managers();
     const a = await makeTeam("Tim A (CONTOH)"), b = await makeTeam("Tim B (CONTOH)");
-    const c = (await mgr.post(`/api/v1/teams/${a}/notify-contacts`, { label: "Staf A", number: "6281290000011" })).body as { id: string };
+    const c = (await mgr.post(`/api/v1/teams/${a}/notify-contacts`, { label: "Staf A", number: C })).body as { id: string };
     expect((await mgr.patch(`/api/v1/teams/${b}/notify-contacts/${c.id}`, { active: false })).status).toBe(404);
     expect((await mgr.patch(`/api/v1/teams/${a}/notify-contacts/${c.id}`, { active: false })).status).toBe(200);
     expect((await q("select active from team_notify_contacts"))[0].active).toBe(false);

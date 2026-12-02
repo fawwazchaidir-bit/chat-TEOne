@@ -12,8 +12,8 @@ import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
 import { REASON_LABEL, type EscalationReason } from "@/modules/ai-agents";
 import { checkAutomation } from "@/modules/kill-switch";
-import { classifyFailure, maskIdentity, recipientAllowed } from "@/modules/conversations-messages";
-import { acquireSendSlot, buildStaffTemplate, getConnectionRow, getMetaConfig, postMessage } from "@/modules/whatsapp-adapter";
+import { maskIdentity, recipientAllowed, sendTemplateToStaff } from "@/modules/conversations-messages";
+import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { AI_ACTOR } from "./job-util";
 
 export type NotifyOutcome = { required: boolean; sent: number; failed: number; skipped: number; warning?: string };
@@ -83,13 +83,11 @@ async function sendOne(notifId: string, esc: typeof aiEscalations.$inferSelect, 
     if (!conn) return await skip("koneksi_notifikasi_belum_dikonfigurasi");
     if (!getMetaConfig().accessToken) return await skip("meta_belum_dikonfigurasi");
     if (!(await recipientAllowed(db, conn, c.identityValue))) return await skip("penerima_di_luar_daftar_uji"); // non-production: hanya penerima uji (AGENTS §3.6)
-    if (!(await acquireSendSlot(conn.phoneNumberId, conn.rateLimitPerSec))) { await finish(notifId, { status: "gagal", errorCategory: "rate_limit" }); return "gagal"; }
     // Pemeriksaan TERAKHIR tepat sebelum Meta dipanggil (kontrak #6/#7).
     if ((await checkAutomation({ channelId: conv.channelId, feature: "ai_reply", chatId: conv.id })).blocked) return await skip("kill_switch");
-    const r = await postMessage(conn.phoneNumberId, buildStaffTemplate({ to: c.identityValue, name: o.template, language: o.language, bodyParams: notifyParams(esc.reason, o.teamName, esc.conversationId), opaque: `ntf-${notifId}` }));
-    let status: "terkirim" | "gagal" | "belum_pasti"; let wamid: string | undefined; let cat: string | undefined;
-    if (r.ok) { wamid = r.data?.messages?.[0]?.id; status = wamid ? "terkirim" : "belum_pasti"; cat = wamid ? undefined : "respons_tidak_dikenal"; }
-    else { const f = classifyFailure(r); status = f.uncertain ? "belum_pasti" : "gagal"; cat = f.category; }
+    const r = await sendTemplateToStaff({ phoneNumberId: conn.phoneNumberId, rateLimitPerSec: conn.rateLimitPerSec, to: c.identityValue, name: o.template, language: o.language, bodyParams: notifyParams(esc.reason, o.teamName, esc.conversationId), opaque: `ntf-${notifId}` });
+    const status: "terkirim" | "gagal" | "belum_pasti" = r.status === "diterima_api" ? "terkirim" : r.status;
+    const wamid = r.wamid; const cat = r.category;
     await finish(notifId, { status, providerMessageId: wamid, errorCategory: cat });
     await writeAudit(db, { ...AI_ACTOR, action: "ai_escalation.notified", objectType: "conversation", objectId: esc.conversationId, result: status === "terkirim" ? "success" : "failure", metadata: { escalationId: esc.id, notificationId: notifId, status, category: cat ?? null, to: maskIdentity(c.identityValue), template: o.template } });
     return status;

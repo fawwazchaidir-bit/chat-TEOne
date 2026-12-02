@@ -13,7 +13,7 @@ import { mapDbError } from "@/modules/shared/db-errors";
 const need = (ctx: Ctx) => { if (!ctx.perms.can("team.manage")) throw forbidden(); };
 const mask = (d: string) => `••••${d.slice(-4)}`;
 
-/** "+62 812-3456-7890" → "6281234567890". Hanya digit; 7–16 digit; awalan 0 lokal TIDAK ditebak (wajib kode negara). */
+/** Spasi, tanda hubung, kurung, dan "+" dibuang ("+62 812 …" → "62812…"). Hanya digit; 7–16 digit; awalan 0 lokal TIDAK ditebak (wajib kode negara). */
 export function normalizeStaffNumber(raw: string): string {
   const d = raw.replace(/[\s().+-]/g, "");
   if (!/^[0-9]{7,16}$/.test(d)) throw badRequest("Nomor WhatsApp harus 7–16 digit dengan kode negara (mis. 62812…).", undefined, "VALIDATION_ERROR");
