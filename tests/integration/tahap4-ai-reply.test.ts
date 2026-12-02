@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
-import { ESCALATION_REASONS, countFailedEscalations, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
-import { escalateFromJob, runAutomationJob, sendIntro, sweepSilentConversations } from "@/modules/automation";
+import { ESCALATION_REASONS, countFailedEscalations, countUnnotifiedEscalations, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
+import { escalateFromJob, notifyTeamOfEscalation, runAutomationJob, sendIntro, sweepSilentConversations } from "@/modules/automation";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
@@ -26,8 +26,8 @@ const q = async (sql: string, p: unknown[] = []) => (await ownerQuery(sql, p)).r
 const aiSends = () => mock.sends();
 /** Pesan pengantar eskalasi (butir 12) bukan JAWABAN: jawaban = kiriman AI yang bukan teks pengantar bawaan. */
 const INTRO_BODIES = new Set(ESCALATION_REASONS.map((r) => renderIntro(r, "Tim Admisi (CONTOH)")));
-const bodyOf = (s: { json?: unknown }) => (s.json as { text: { body: string } }).text.body;
-const answerSends = () => aiSends().filter((s) => !INTRO_BODIES.has(bodyOf(s)));
+const bodyOf = (s: { json?: unknown }) => (s.json as { text?: { body: string } }).text?.body ?? ""; // pesan template (notifikasi staf) tidak punya teks
+const answerSends = () => aiSends().filter((s) => (s.json as { type?: string }).type !== "template" && !INTRO_BODIES.has(bodyOf(s)));
 const AGENT_CONFIG = (team: string, o: Record<string, unknown> = {}) => ({
   skema: "agent-v1", peran: "Admisi (CONTOH)", identitas: "Agen CONTOH", bahasa: "Bahasa Indonesia", nada: "Resmi dan ramah", sapaan: "Bapak/Ibu",
   emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 },
@@ -795,11 +795,11 @@ const eskalasiData = (alasan: string, data: Record<string, unknown> = {}, ringka
 const escRows = (conv: string) => q("select * from ai_escalations where conversation_id=$1 order by created_at", [conv]);
 const sendsAll = () => aiSends().map(bodyOf);
 /** Eskalasi + AI Off dibuat langsung di DB (untuk menguji pemeriksaan ulang pesan pengantar secara terpisah). */
-async function manualEscalation(conv: string, team: string) {
+async function manualEscalation(conv: string, team: string, reason = "default") {
   await ownerQuery("update conversations set ai_status='off', ai_off_reason='eskalasi', ai_version = ai_version + 1 where id=$1", [conv]);
   const v = (await q("select ai_version from conversations where id=$1", [conv]))[0].ai_version as number;
   const summary = JSON.stringify({ v: 1, fields: {}, pemicu: "uji", status: "ESKALASI", tag: "belum diberikan", prioritas: "belum diberikan", catatan: "belum diberikan" });
-  const r = await ownerQuery("insert into ai_escalations(conversation_id, channel_id, reason, summary, routed, team_id, ai_version_after) select $1, channel_id, 'default', $2::jsonb, true, $3, $4 from conversations where id=$1 returning id", [conv, summary, team, v]);
+  const r = await ownerQuery("insert into ai_escalations(conversation_id, channel_id, reason, summary, routed, team_id, ai_version_after) select $1, channel_id, $5, $2::jsonb, true, $3, $4 from conversations where id=$1 returning id", [conv, summary, team, v, reason]);
   return r.rows[0].id as string;
 }
 
@@ -1045,5 +1045,128 @@ describe("@tahap-4 eskalasi (butir 12): ringkasan terlihat di detail percakapan 
     const denied = await b.get(`/api/v1/conversations/${t.conv}`);
     expect(denied.status).toBeGreaterThanOrEqual(403);
     expect(JSON.stringify(denied.body)).not.toMatch(/Siti|Solo|escalations/);
+  });
+});
+
+// ───────────────────────── D-42: notifikasi eskalasi ke staf tim (ADR-0025) ─────────────────────────
+const STAFF = "15550002002"; // = CUSTOMER2: terdaftar di daftar penerima uji (non-production hanya boleh ke sana)
+const STAFF_OUT = "15559990009"; // TIDAK terdaftar
+const templates = () => aiSends().filter((s) => (s.json as { type?: string }).type === "template");
+const texts = () => aiSends().filter((s) => (s.json as { type?: string }).type === "text");
+const notifRows = (conv: string) => q("select n.status, n.skip_reason, n.contact_id, n.provider_message_id, n.error_category from ai_escalation_notifications n join ai_escalations e on e.id=n.escalation_id where e.conversation_id=$1 order by n.created_at, n.id", [conv]);
+async function configureNotify(x: World, o: { contacts?: Array<{ label: string; number: string; active?: boolean }>; channel?: boolean; template?: boolean; reasons?: string[] } = {}) {
+  await ownerQuery("update org_settings set escalation_notify_channel_id = $1, escalation_notify_template = $2, escalation_notify_reasons = $3::text[] where id = 1", [o.channel === false ? null : x.w.chA.id, o.template === false ? null : "eskalasi_tim", o.reasons ?? ["lead_b2b", "keluhan"]]);
+  for (const c of o.contacts ?? [{ label: "Staf Satu", number: STAFF }]) await ownerQuery("insert into team_notify_contacts(team_id, label, identity_value, active) values($1,$2,$3,$4)", [x.team, c.label, c.number, c.active ?? true]);
+}
+
+describe("@tahap-4 D-42 notifikasi eskalasi: template WhatsApp ke staf tim tujuan, isi tanpa data pelanggan", () => {
+  it("lead_b2b → satu pesan TEMPLATE per penerima aktif (alasan, tim, referensi) + pengantar ke pelanggan; payload dan audit tanpa nama/nomor/isi chat; nomor staf tersamar", async () => {
+    const x = await world();
+    await configureNotify(x, { contacts: [{ label: "Staf Satu", number: STAFF }, { label: "Staf Nonaktif", number: "15550003003", active: false }] });
+    const t = await turn(x, () => eskalasiData("lead_b2b", { organisasi: "PT Rahasia Uji", jumlah_peserta: "12", tag: "LEAD_INHOUSE", prioritas: "P1" }, "PT Rahasia Uji ingin in house 12 orang"), "Kami PT Rahasia Uji, mau in house untuk 12 orang");
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:lead_b2b" });
+    expect(templates()).toHaveLength(1); // nonaktif tidak dikirimi
+    const body = templates()[0]!.json as { to: string; type: string; template: { name: string; language: { code: string }; components: Array<{ type: string; parameters: Array<{ text: string }> }> } };
+    expect(body.to).toBe(STAFF);
+    expect(body.template).toMatchObject({ name: "eskalasi_tim", language: { code: "id" } });
+    const [ref] = (await q("select id from conversations where id=$1", [t.conv])).map((r) => String(r.id).replace(/-/g, "").slice(0, 8).toUpperCase());
+    expect(body.template.components[0]!.parameters.map((p) => p.text)).toEqual(["Kelompok / lembaga / in-house (D-20)", TIM, ref]);
+    const payload = JSON.stringify(templates()[0]!.json);
+    expect(payload).not.toMatch(/Rahasia|in house|12 orang|Peserta Uji|15550001001/); // tanpa nama/organisasi/isi chat/nomor pelanggan
+    expect(texts()).toHaveLength(1); // pengantar ke pelanggan tetap terkirim (1 pesan)
+    expect((await notifRows(t.conv)).map((n) => n.status)).toEqual(["terkirim"]);
+    expect((await notifRows(t.conv))[0]!.provider_message_id).toBeTruthy();
+    const audits = JSON.stringify(await q("select metadata from audit_log where object_id=$1 and action like 'ai_escalation.notif%'", [t.conv]));
+    expect(audits).toContain("••••2002");
+    expect(audits).not.toMatch(/15550002002|Rahasia|12 orang/);
+    expect(await countUnnotifiedEscalations()).toBe(0);
+  });
+  it("hanya alasan wajib (lead_b2b, keluhan + tambahan pengaturan) yang diberitahukan; alasan lain tanpa notifikasi dan tanpa peringatan", async () => {
+    const x = await world();
+    await configureNotify(x);
+    const t = await turn(x, () => eskalasiData("minta_manusia"), "mau bicara dengan manusia");
+    expect(t.r).toMatchObject({ status: "ditahan" });
+    expect(templates()).toHaveLength(0);
+    expect(await notifRows(t.conv)).toHaveLength(0);
+    expect(await countUnnotifiedEscalations()).toBe(0);
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y, { reasons: ["lead_b2b", "keluhan", "minta_manusia"] });
+    const u = await turn(y, () => eskalasiData("minta_manusia"), "mau bicara dengan manusia");
+    expect(templates()).toHaveLength(1);
+    expect((await notifRows(u.conv))[0]).toMatchObject({ status: "terkirim" });
+  });
+  it("non-production: nomor staf di luar daftar penerima uji TIDAK dikirimi (dilewati) dan menjadi peringatan; nomor terdaftar dikirimi", async () => {
+    const x = await world();
+    await configureNotify(x, { contacts: [{ label: "Luar Daftar", number: STAFF_OUT }, { label: "Terdaftar", number: STAFF }] });
+    const t = await turn(x, () => eskalasiData("keluhan"), "kecewa sekali");
+    expect(templates().map((s) => (s.json as { to: string }).to)).toEqual([STAFF]);
+    expect((await notifRows(t.conv)).map((n) => `${n.status}:${n.skip_reason ?? ""}`).sort()).toEqual(["dilewati:penerima_di_luar_daftar_uji", "terkirim:"]);
+    await resetDb(); mock.reset();
+    const y = await world();
+    await configureNotify(y, { contacts: [{ label: "Luar Daftar", number: STAFF_OUT }] });
+    const u = await turn(y, () => eskalasiData("keluhan"), "kecewa sekali");
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(u.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: "penerima_di_luar_daftar_uji" });
+    expect(await countUnnotifiedEscalations()).toBe(1); // wajib tetapi tidak ada satu pun yang sampai → peringatan
+  });
+  it("belum dikonfigurasi / tim tanpa penerima ⇒ 0 template, catatan peringatan, banner (tidak diam); pengantar ke pelanggan tetap terkirim", async () => {
+    for (const [label, o, reason] of [
+      ["tanpa channel", { channel: false }, "notifikasi_belum_dikonfigurasi"], ["tanpa template", { template: false }, "notifikasi_belum_dikonfigurasi"], ["tanpa penerima", { contacts: [] }, "tim_tanpa_penerima_notifikasi"],
+    ] as Array<[string, Parameters<typeof configureNotify>[1], string]>) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      await configureNotify(x, o);
+      const t = await turn(x, () => eskalasiData("lead_b2b"), "in house");
+      expect(templates(), label).toHaveLength(0);
+      expect(await notifRows(t.conv), label).toEqual([expect.objectContaining({ status: "dilewati", skip_reason: reason, contact_id: null })]);
+      expect(texts(), label).toHaveLength(1);
+      expect(await countUnnotifiedEscalations(), label).toBe(1);
+      expect((await q("select 1 from audit_log where action='ai_escalation.notify_warning' and object_id=$1", [t.conv])).length, label).toBe(1);
+    }
+  });
+  it("pemeriksaan ulang sebelum kirim: admin sudah menangani, kill switch, AI dihidupkan kembali ⇒ dilewati; pemanggilan ganda/paralel ⇒ satu pesan per penerima; banner hilang setelah admin membalas", async () => {
+    const mkEsc = async () => { const x = await world(); await configureNotify(x); const { conv } = await ask(x, "halo"); const esc = await manualEscalation(conv, x.team, "lead_b2b"); return { x, conv, esc }; };
+    // pemicu ganda
+    let m = await mkEsc();
+    const outs = await Promise.all([notifyTeamOfEscalation(m.esc), notifyTeamOfEscalation(m.esc), notifyTeamOfEscalation(m.esc)]);
+    expect(outs.reduce((a, o) => a + o.sent, 0)).toBe(1);
+    expect(templates()).toHaveLength(1);
+    expect(await notifRows(m.conv)).toHaveLength(1);
+    // admin sudah menangani
+    await resetDb(); mock.reset();
+    m = await mkEsc();
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','Halo dari admin','diterima_api' from conversations where id=$1", [m.conv]);
+    expect((await notifyTeamOfEscalation(m.esc)).skipped).toBe(1);
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(m.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: "admin_sudah_menangani" });
+    expect(await countUnnotifiedEscalations()).toBe(0); // admin sudah menangani ⇒ bukan peringatan
+    // AI dihidupkan kembali / diambil alih
+    await resetDb(); mock.reset();
+    m = await mkEsc();
+    await ownerQuery("update conversations set ai_status='aktif', ai_off_reason=null, ai_version = ai_version + 1 where id=$1", [m.conv]);
+    await notifyTeamOfEscalation(m.esc);
+    expect(templates()).toHaveLength(0);
+    // kill switch
+    await resetDb(); mock.reset();
+    m = await mkEsc();
+    await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values('global','',true,'uji',now())");
+    await notifyTeamOfEscalation(m.esc);
+    expect(templates()).toHaveLength(0);
+    expect((await notifRows(m.conv))[0]).toMatchObject({ status: "dilewati", skip_reason: expect.stringContaining("kill_switch") });
+  });
+  it("galat Meta → status gagal/belum_pasti SEKALI (tanpa percobaan ulang buta); eskalasi dan pengantar pelanggan tidak terganggu", async () => {
+    for (const [mode, want] of [["http400", "gagal"], ["timeout", "belum_pasti"]] as const) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      await configureNotify(x);
+      mock.sendMode = (n) => (n === 1 ? mode : "ok"); // panggilan pertama = notifikasi staf
+      const t = await turn(x, () => eskalasiData("keluhan"), "kecewa");
+      expect((await notifRows(t.conv))[0], mode).toMatchObject({ status: want });
+      expect(templates(), mode).toHaveLength(1); // tidak ada percobaan ulang
+      expect((await escRows(t.conv))[0], mode).toMatchObject({ routed: true, intro_status: "terkirim" });
+      expect(texts(), mode).toHaveLength(1);
+      if (want === "gagal") expect(await countUnnotifiedEscalations(), mode).toBe(1);
+    }
   });
 });

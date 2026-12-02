@@ -20,6 +20,7 @@ import { buildSummary, type EscalationSummary, type ModelSummaryData } from "./e
 import { validateContentOnly } from "./ai-output";
 import { maskAllowed } from "./output-guard";
 import { AI_ACTOR, type Job } from "./job-util";
+import { notifyTeamOfEscalation } from "./escalation-notify";
 
 export type EscalateInput = {
   job: Job;
@@ -79,6 +80,9 @@ export async function escalateFromJob(input: EscalateInput, deps: { now?: () => 
     return { outcome: routed ? ("dieskalasi" as const) : ("gagal_routing" as const), escalationId: row!.id, teamName: routed ? team.name : null };
   });
   if (tx.outcome !== "dieskalasi") return { outcome: tx.outcome, escalationId: "escalationId" in tx ? tx.escalationId : undefined };
+  // D-42: staf tim tujuan diberi tahu LEBIH DULU (alasan wajib: lead_b2b, keluhan, + tambahan pengaturan); kegagalan tidak boleh menghalangi pengantar ke pelanggan
+  // dan tercatat sebagai peringatan (banner Super Admin), bukan diam.
+  await notifyTeamOfEscalation(tx.escalationId!).catch(() => undefined);
   const text = renderIntro(reason, tx.teamName ?? "", custom);
   const intro = await sendIntro(tx.escalationId!, { text, now: deps.now });
   return { outcome: "dieskalasi", escalationId: tx.escalationId, intro };

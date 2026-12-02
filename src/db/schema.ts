@@ -14,11 +14,20 @@ export const orgSettings = pgTable(
     timezone: text("timezone").notNull().default("Asia/Jakarta"),
     /** D-29 (ASUMSI nilai awal 20): batas balasan AI per percakapan per jam (pengaman spam/loop, BUKAN batas biaya). Lewat batas → eskalasi `batas_balasan_ai`. */
     aiReplyLimitPerHour: integer("ai_reply_limit_per_hour").notNull().default(20),
+    /** D-42 (ADR-0025): notifikasi eskalasi ke staf lewat WhatsApp Cloud API (template). Kosong = BELUM dikonfigurasi (peringatan, bukan diam). */
+    escalationNotifyChannelId: uuid("escalation_notify_channel_id").references(() => channels.id),
+    escalationNotifyTemplate: text("escalation_notify_template"),
+    escalationNotifyLanguage: text("escalation_notify_language").notNull().default("id"),
+    /** Alasan yang WAJIB diberitahukan; minimal `lead_b2b` dan `keluhan` (D-42), boleh ditambah. */
+    escalationNotifyReasons: text("escalation_notify_reasons").array().notNull().default(sql`ARRAY['lead_b2b','keluhan']::text[]`),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     updatedBy: uuid("updated_by"),
   },
   (t) => [
     check("org_settings_singleton", sql`${t.id} = 1`),
+    check("org_settings_escalation_notify_template", sql`${t.escalationNotifyTemplate} IS NULL OR ${t.escalationNotifyTemplate} ~ '^[a-z0-9_]{1,100}$'`),
+    check("org_settings_escalation_notify_language", sql`${t.escalationNotifyLanguage} ~ '^[a-z]{2}(_[A-Z]{2})?$'`),
+    check("org_settings_escalation_notify_reasons", sql`${t.escalationNotifyReasons} @> ARRAY['lead_b2b','keluhan']::text[] AND ${t.escalationNotifyReasons} <@ ARRAY['default','tanya_identitas','batas_balasan_ai','minta_manusia','keluhan','di_luar_knowledge','bantuan_pendaftaran','komersial','waitlist','lead_b2b','haccp_akhir']::text[]`),
     check("org_settings_max_channels", sql`${t.maxChannels} >= 1 AND ${t.maxChannels} <= 100`),
     check("org_settings_ai_reply_limit", sql`${t.aiReplyLimitPerHour} >= 1 AND ${t.aiReplyLimitPerHour} <= 1000`),
   ],
@@ -1155,5 +1164,52 @@ export const aiEscalations = pgTable(
     check("ai_escalations_intro_status", sql`${t.introStatus} IN ('belum','diproses','terkirim','gagal','belum_pasti','dilewati')`),
     check("ai_escalations_silent_no_message", sql`${t.kind} = 'eskalasi' OR (${t.introStatus} = 'dilewati' AND ${t.introMessageId} IS NULL)`),
     check("ai_escalations_failed_no_message", sql`${t.routed} OR ${t.introMessageId} IS NULL`),
+  ],
+);
+
+// ───────────── Notifikasi eskalasi ke tim (Tahap 4; D-42; ADR-0025) ─────────────
+/** Nomor WhatsApp staf penerima notifikasi eskalasi, per tim. Data pribadi staf: hanya tampil tersamar; hanya `team.manage` yang dapat mengubah. */
+export const teamNotifyContacts = pgTable(
+  "team_notify_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teamId: uuid("team_id").notNull().references(() => teams.id),
+    label: text("label").notNull(),
+    identityValue: text("identity_value").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("team_notify_contacts_unique").on(t.teamId, t.identityValue),
+    index("team_notify_contacts_team_idx").on(t.teamId),
+    check("team_notify_contacts_digits", sql`${t.identityValue} ~ '^[0-9]{7,16}$'`),
+    check("team_notify_contacts_label", sql`length(btrim(${t.label})) BETWEEN 1 AND 80`),
+  ],
+);
+
+/**
+ * Satu baris per (eskalasi × penerima). `contact_id` NULL = peringatan tingkat eskalasi (notifikasi wajib tetapi tidak dapat dikirim: belum dikonfigurasi / tanpa penerima).
+ * `status` berpindah `belum → diproses` secara atomik (satu pengirim); tidak ada percobaan ulang buta. Isi pesan TIDAK disimpan (hanya kategori hasil dan ID provider).
+ */
+export const aiEscalationNotifications = pgTable(
+  "ai_escalation_notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    escalationId: uuid("escalation_id").notNull().references(() => aiEscalations.id),
+    contactId: uuid("contact_id").references(() => teamNotifyContacts.id),
+    status: text("status").notNull().default("belum"),
+    skipReason: text("skip_reason"),
+    providerMessageId: text("provider_message_id"),
+    errorCategory: text("error_category"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ai_escalation_notifications_contact_idx").on(t.escalationId, t.contactId).where(sql`${t.contactId} IS NOT NULL`),
+    uniqueIndex("ai_escalation_notifications_warning_idx").on(t.escalationId).where(sql`${t.contactId} IS NULL`),
+    index("ai_escalation_notifications_status_idx").on(t.status, t.createdAt),
+    check("ai_escalation_notifications_status", sql`${t.status} IN ('belum','diproses','terkirim','gagal','belum_pasti','dilewati')`),
+    check("ai_escalation_notifications_warning_shape", sql`${t.contactId} IS NOT NULL OR (${t.status} = 'dilewati' AND ${t.skipReason} IS NOT NULL)`),
   ],
 );

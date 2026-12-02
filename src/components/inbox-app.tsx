@@ -33,7 +33,7 @@ type Detail = {
   otherChannels: Item[];
   ai: { status: "aktif" | "off"; reason: string | null; version: number; boundaryAt: string | null; label: string; connected: boolean };
   window: { open: boolean; reason: string; closesAt: string | null; message: string };
-  escalations: { id: string; kind: string; reason: string; routed: boolean; failure: string | null; team: string | null; summary: { fields: Record<string, string>; pemicu: string; status: string; tag: string; prioritas: string; catatan: string }; intro: { status: string; skipReason: string | null }; at: string | null }[];
+  escalations: { id: string; kind: string; reason: string; routed: boolean; failure: string | null; team: string | null; summary: { fields: Record<string, string>; pemicu: string; status: string; tag: string; prioritas: string; catatan: string }; intro: { status: string; skipReason: string | null }; notify: { status: string; skipReason: string | null; n: number }[]; at: string | null }[];
   jobs: { id: string; kind: string; status: string; reason: string | null; aiVersion: number; at: string | null }[];
   aiEvents: { from: string; to: string; reason: string | null; version: number; actor: string | null; at: string | null }[];
   activity: { action: string; actor: string | null; result: string; at: string | null }[];
@@ -444,6 +444,7 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
               <strong>{e.kind === "tidak_ada_respon" ? "Pelanggan diam 24 jam (tanpa pesan)" : e.routed ? `Eskalasi AI → ${e.team ?? "tim"}` : "Eskalasi AI GAGAL dirutekan — tangani manual"}</strong>{" "}
               <span className="muted">{timeLabel(e.at)} · {e.summary.pemicu} · {e.summary.status} · tag {e.summary.tag} · prioritas {e.summary.prioritas}</span>
               {e.kind === "eskalasi" && <div className="muted">Pesan pengantar ke pelanggan: {e.intro.status === "terkirim" ? "terkirim" : e.intro.status === "dilewati" ? `tidak dikirim (${e.intro.skipReason ?? "-"})` : e.intro.status}</div>}
+              {e.kind === "eskalasi" && <div className="muted">Notifikasi ke staf tim: {e.notify.length === 0 ? "belum ada / tidak wajib untuk alasan ini" : e.notify.map((n) => `${n.n} ${n.status}${n.skipReason ? ` (${n.skipReason})` : ""}`).join(", ")}</div>}
               <ul style={{ margin: ".3rem 0 0 1rem", padding: 0 }}>
                 {Object.entries(e.summary.fields).map(([k, v]) => <li key={k}><span className="muted">{k}:</span> {v}</li>)}
                 {e.summary.catatan && e.summary.catatan !== "belum diberikan" && <li><span className="muted">catatan:</span> {e.summary.catatan}</li>}

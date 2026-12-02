@@ -12,7 +12,10 @@ export async function resetDb() {
       channel_connections, inbound_events, test_recipients, domain_outbox, quick_replies, automation_jobs,
       ai_agents, ai_agent_versions, ai_agent_version_sources, ai_channel_agents, program_cards, program_card_versions, program_card_agents,
       knowledge_sources, knowledge_source_versions, knowledge_source_agents, program_batches, ai_budget_trips RESTART IDENTITY CASCADE`);
-    await c.query("UPDATE org_settings SET max_channels = 5, timezone = 'Asia/Jakarta', ai_reply_limit_per_hour = 20 WHERE id = 1");
+    // `org_settings` punya FK ke `channels` (notifikasi eskalasi, D-42): TRUNCATE ... CASCADE ikut mengosongkannya → semai ulang baris tunggal lalu kembalikan nilai bawaan.
+    await c.query("INSERT INTO org_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING");
+    await c.query(`UPDATE org_settings SET max_channels = 5, timezone = 'Asia/Jakarta', ai_reply_limit_per_hour = 20, escalation_notify_channel_id = NULL, escalation_notify_template = NULL,
+      escalation_notify_language = 'id', escalation_notify_reasons = ARRAY['lead_b2b','keluhan']::text[] WHERE id = 1`);
   } finally {
     await c.end();
   }

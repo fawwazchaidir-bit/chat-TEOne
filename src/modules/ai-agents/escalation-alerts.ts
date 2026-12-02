@@ -14,3 +14,18 @@ export async function countFailedEscalations(): Promise<number> {
       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.direction = 'keluar' AND m.source IN ('te_one','whatsapp_business_app') AND m.received_at >= e.created_at)`)).rows as { n: number }[];
   return r?.n ?? 0;
 }
+
+/**
+ * D-42: eskalasi dengan alasan WAJIB-notifikasi (pengaturan; minimal lead_b2b dan keluhan) yang berhasil dirutekan, masih menunggu manusia (AI Off 'eskalasi' pada versi
+ * yang sama, belum ada balasan admin/HP), tetapi TIDAK satu pun notifikasi ke staf terkirim/sedang berjalan — belum dikonfigurasi, tanpa penerima, dilewati, atau gagal.
+ * Dihitung dari kondisi (hilang sendiri setelah admin menangani); tidak pernah diam.
+ */
+export async function countUnnotifiedEscalations(): Promise<number> {
+  const [r] = (await getDb().execute(sql`
+    SELECT count(*)::int AS n FROM ai_escalations e JOIN conversations c ON c.id = e.conversation_id CROSS JOIN org_settings s
+    WHERE s.id = 1 AND e.kind = 'eskalasi' AND e.routed = true AND e.reason = ANY(s.escalation_notify_reasons)
+      AND c.ai_status = 'off' AND c.ai_off_reason = 'eskalasi' AND c.ai_version = e.ai_version_after
+      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.direction = 'keluar' AND m.source IN ('te_one','whatsapp_business_app') AND m.received_at >= e.created_at)
+      AND NOT EXISTS (SELECT 1 FROM ai_escalation_notifications n WHERE n.escalation_id = e.id AND n.contact_id IS NOT NULL AND n.status IN ('belum','diproses','terkirim','belum_pasti'))`)).rows as { n: number }[];
+  return r?.n ?? 0;
+}

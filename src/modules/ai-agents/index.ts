@@ -11,4 +11,4 @@ export { acknowledgeTrip, getBudgetStatus, getOpenTrip, listTrips, resolveTrip, 
 export { ERROR_LABEL, PROVIDER_ERRORS, createMockProvider, createOpenRouterProvider, getProvider, getProviderInfo, resolveModel, runCompletion, summarizeRuns } from "./provider";
 export type { ProviderInfo } from "./provider";
 export type { AiProvider, ChatMessage, CompletionRequest, CompletionResult, ProviderErrorCategory, RunInput, RunOutcome, RunSummary, SourceVersionRef, Usage } from "./provider";
-export { countFailedEscalations } from "./escalation-alerts";
+export { countFailedEscalations, countUnnotifiedEscalations } from "./escalation-alerts";

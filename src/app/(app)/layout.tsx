@@ -4,7 +4,7 @@ import { CsrfProvider } from "@/components/client";
 import { LogoutButton } from "@/components/auth-forms";
 import { NotAvailable } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
-import { countFailedEscalations, getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
+import { countFailedEscalations, countUnnotifiedEscalations, getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 
 const FUTURE = [
@@ -19,6 +19,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireFull();
   const p = ctx.perms;
   const openTrip = ctx.user.isSuperAdmin ? await getOpenTrip() : null; // notifikasi Super Admin: batas biaya AI tercapai (butir 8)
+  const unnotified = ctx.user.isSuperAdmin ? await countUnnotifiedEscalations() : 0; // D-42: eskalasi lead/keluhan yang stafnya belum diberi tahu
   const failedEscalations = ctx.user.isSuperAdmin ? await countFailedEscalations() : 0; // butir 12: eskalasi AI gagal dirutekan = 0 pesan ke pelanggan, perlu tindakan manusia
   const inboxOn = await isFeatureEnabled("inbox");
   const cardsOn = await isFeatureEnabled("ai_agents"); // Tahap 4: Kartu Program & Jadwal Aktif (modul lain Tahap 4 tetap "belum tersedia")
@@ -73,6 +74,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <div className="card" role="alert" style={{ borderColor: "var(--bad, #b00020)" }}>
               <strong>AI dihentikan: {TRIP_LABEL[openTrip.reason as TripReason]}.</strong> {openTrip.escalatedConversations} percakapan berjalan dieskalasi ke admin. AI tidak menyala kembali sendiri.{" "}
               <Link href="/pengaturan">Tinjau di Pengaturan organisasi</Link>
+            </div>
+          )}
+          {unnotified > 0 && (
+            <div className="card" role="alert" style={{ borderColor: "var(--bad, #b00020)" }}>
+              <strong>{unnotified} eskalasi penting belum diberitahukan ke staf tim.</strong> Notifikasi WhatsApp wajib (D-42) belum terkirim: periksa pengaturan notifikasi eskalasi, nomor penerima tim, dan template yang disetujui Meta. Tim tetap dapat melihat percakapannya di inbox.{" "}
+              <Link href="/pengaturan">Buka Pengaturan organisasi</Link>
             </div>
           )}
           {failedEscalations > 0 && (

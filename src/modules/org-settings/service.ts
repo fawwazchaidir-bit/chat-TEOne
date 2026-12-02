@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { orgSettings } from "@/db/schema";
+import { channels, orgSettings } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { badRequest, forbidden } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
@@ -22,14 +22,29 @@ const validTimezone = (tz: string) => {
 };
 
 /** Pengaturan organisasi adalah pengaturan keamanan/bisnis: hanya Super Admin. */
-export async function updateOrgSettings(ctx: Ctx, patch: { maxChannels?: number; timezone?: string; aiReplyLimitPerHour?: number }) {
+export const ESCALATION_NOTIFY_MIN_REASONS = ["lead_b2b", "keluhan"] as const;
+export type OrgPatch = {
+  maxChannels?: number; timezone?: string; aiReplyLimitPerHour?: number;
+  /** D-42 (ADR-0025): channel pengirim, nama template Meta (huruf kecil/angka/_), bahasa template, dan alasan wajib-notifikasi (minimal lead_b2b + keluhan). */
+  escalationNotifyChannelId?: string | null; escalationNotifyTemplate?: string | null; escalationNotifyLanguage?: string; escalationNotifyReasons?: string[];
+};
+export async function updateOrgSettings(ctx: Ctx, patch: OrgPatch) {
   if (!ctx.user.isSuperAdmin) throw forbidden("Hanya Super Admin yang dapat mengubah pengaturan organisasi.");
   if (patch.timezone !== undefined && !validTimezone(patch.timezone)) throw badRequest("Zona waktu tidak dikenal.", undefined, "VALIDATION_ERROR");
+  if (patch.escalationNotifyChannelId) {
+    const [ch] = await getDb().select({ id: channels.id, archivedAt: channels.archivedAt }).from(channels).where(eq(channels.id, patch.escalationNotifyChannelId));
+    if (!ch || ch.archivedAt) throw badRequest("Channel pengirim notifikasi tidak ditemukan atau sudah diarsipkan.", undefined, "VALIDATION_ERROR");
+  }
+  if (patch.escalationNotifyReasons) {
+    const set = new Set(patch.escalationNotifyReasons);
+    if (!ESCALATION_NOTIFY_MIN_REASONS.every((r) => set.has(r))) throw badRequest("Alasan wajib-notifikasi minimal lead_b2b dan keluhan (D-42); boleh ditambah, tidak boleh dikurangi.", undefined, "VALIDATION_ERROR");
+    patch = { ...patch, escalationNotifyReasons: [...set] };
+  }
   const before = await getOrgSettings();
   try {
     return await getDb().transaction(async (tx) => {
       const [s] = await tx.update(orgSettings).set({ ...patch, updatedAt: new Date(), updatedBy: ctx.user.id }).where(eq(orgSettings.id, 1)).returning();
-      await writeAudit(tx, { ...auditFor(ctx), action: "org_settings.updated", objectType: "org_settings", objectId: "1", metadata: { before: { maxChannels: before.maxChannels, timezone: before.timezone, aiReplyLimitPerHour: before.aiReplyLimitPerHour }, after: patch } });
+      await writeAudit(tx, { ...auditFor(ctx), action: "org_settings.updated", objectType: "org_settings", objectId: "1", metadata: { before: { maxChannels: before.maxChannels, timezone: before.timezone, aiReplyLimitPerHour: before.aiReplyLimitPerHour, escalationNotify: { channelId: before.escalationNotifyChannelId, template: before.escalationNotifyTemplate, language: before.escalationNotifyLanguage, reasons: before.escalationNotifyReasons } }, after: patch } });
       return s!;
     });
   } catch (e) {
