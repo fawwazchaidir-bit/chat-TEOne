@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
-import { createMockProvider, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
-import { runAutomationJob } from "@/modules/automation";
+import { ESCALATION_REASONS, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
+import { countFailedEscalations, escalateFromJob, runAutomationJob, sendIntro, sweepSilentConversations } from "@/modules/automation";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
@@ -24,6 +24,11 @@ afterEach(() => { resetEnvCacheForTests(); });
 
 const q = async (sql: string, p: unknown[] = []) => (await ownerQuery(sql, p)).rows;
 const aiSends = () => mock.sends();
+/** Pesan pengantar eskalasi (butir 12) bukan JAWABAN: jawaban = kiriman AI yang bukan teks pengantar bawaan. */
+const INTRO_BODIES = new Set(ESCALATION_REASONS.map((r) => renderIntro(r, "Tim Admisi (CONTOH)")));
+const bodyOf = (s: { json?: unknown }) => (s.json as { text: { body: string } }).text.body;
+const answerSends = () => aiSends().filter((s) => !INTRO_BODIES.has(bodyOf(s)));
+const introSends = () => aiSends().filter((s) => INTRO_BODIES.has(bodyOf(s)));
 const AGENT_CONFIG = (team: string, o: Record<string, unknown> = {}) => ({
   skema: "agent-v1", peran: "Admisi (CONTOH)", identitas: "Agen CONTOH", bahasa: "Bahasa Indonesia", nada: "Resmi dan ramah", sapaan: "Bapak/Ibu",
   emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 },
@@ -143,7 +148,7 @@ describe("@tahap-4 pipeline jawab: alur utama dan jejak", () => {
     await enableFlag("ai_answers");
     await ownerQuery("update ai_channel_agents set ended_at = now() where id = $1", [x.placementId]);
     expect((await ask(x, "halo lagi", { ts: secAgo(2) })).job).toBeUndefined();
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
   });
 
   it("sapaan D-38: instruksi menanyakan nama+kota dan default 'Bapak/Ibu'; nama/kota yang DIKETIK pelanggan ikut ke model; nama profil WhatsApp dan nomor TIDAK; telepon yang diketik disamarkan", async () => {
@@ -220,7 +225,7 @@ describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () =>
     const p = prov(() => jawab("Daftar di https://palsu.example/daftar ya."));
     await fast(job!);
     expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "validasi:url_tidak_sesuai" });
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
     expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
     expect((await escalations(conv)).map((e) => e.metadata.reason)).toEqual(["validasi:url_tidak_sesuai"]);
   });
@@ -238,7 +243,7 @@ describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () =>
       const p = prov(() => resp);
       await fast(job!);
       expect(await run(job!, p.provider), label).toMatchObject({ status: "ditahan", reason });
-      expect(aiSends(), label).toHaveLength(0);
+      expect(answerSends(), label).toHaveLength(0);
       expect((await aiState(conv)).ai_status, label).toBe("off");
     }
   });
@@ -253,7 +258,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
     await fast(job!);
     const r = await run(job!, p.provider);
     expect(r, reason).toMatchObject({ status: "dibatalkan", reason });
-    expect(aiSends(), reason).toHaveLength(0);
+    expect(answerSends(), reason).toHaveLength(0);
     expect(p.seen.length, `${reason}: panggilan model`).toBe(o.modelCalls ?? 0); // gagal SEBELUM model ⇒ biaya tidak keluar
     expect((await q("select count(*)::int n from messages where conversation_id=$1 and source='ai'", [conv]))[0].n).toBe(0);
     return { x, conv, job: job!, p };
@@ -299,7 +304,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
       await fast(job!);
       expect(await run(job!, p.provider), label).toMatchObject({ status: "dibatalkan", reason: label === "global" ? "kill_switch:global" : `kill_switch:${t}:${r}` });
       expect(p.seen, label).toHaveLength(0);
-      expect(aiSends(), label).toHaveLength(0);
+      expect(answerSends(), label).toHaveLength(0);
     }
   });
   it("#5 pesan history / sebelum batas aktivasi tidak memicu job; pesan yang sudah dijawab tidak dijawab lagi", async () => {
@@ -332,7 +337,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
     await fast(job!);
     expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "versi_agent_berubah" });
     expect(p.seen).toHaveLength(1);
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
   });
   it("#5 kelayakan pesan diperiksa saat job berjalan: batas aktivasi AI bergeser melewati pesan (versi status sama) → dibatalkan 'tidak_layak:sebelum_batas' sebelum model", async () => {
     await stops(async (_x, conv) => { await ownerQuery("update conversations set ai_boundary_at = now() + interval '1 hour' where id=$1", [conv]); }, "tidak_layak:sebelum_batas");
@@ -350,7 +355,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
     await fast(job!);
     expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "ai_off" });
     expect(p.seen).toHaveLength(1);
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
     expect((await q("select count(*)::int n from messages where conversation_id=$1 and source='ai'", [conv]))[0].n).toBe(0);
   });
   it("#7 jendela layanan tertutup → dibatalkan sebelum model", async () => {
@@ -382,7 +387,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
       await fast(job!);
       const r = await run(job!, p.provider);
       expect(r, text).toMatchObject({ status: "ditahan", reason });
-      expect(aiSends(), text).toHaveLength(0);
+      expect(answerSends(), text).toHaveLength(0);
       expect(await aiState(conv), text).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
     }
   });
@@ -412,7 +417,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
     await fast(a.job!);
     expect(await run(a.job!, paid)).toMatchObject({ status: "dibatalkan", reason: "batas_biaya" });
     expect(calls).toBe(0);
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
     expect((await q("select reason from ai_budget_trips"))[0].reason).toBe("batas_bulanan");
   });
   it("D-29: batas balasan AI per jam tercapai → ditahan 'batas_balasan_ai', AI Off 'eskalasi', model tidak dipanggil", async () => {
@@ -440,7 +445,7 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
     await fast(a.job!);
     expect(await run(a.job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "kill_switch:feature:ai_reply" });
     expect(p.seen).toHaveLength(1);
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
     await resetDb(); mock.reset();
     const y = await world();
     const b = await ask(y, "halo");
@@ -451,7 +456,7 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
     });
     await fast(b.job!);
     expect(await run(b.job!, p2.provider)).toMatchObject({ status: "dibatalkan", reason: "agent_diganti" });
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
   });
   it("model memutuskan eskalasi (alasan dikenal/tidak dikenal) → tidak ada pesan, AI Off 'eskalasi', alasan + ringkasan tercatat (routing/notifikasi/pengantar = butir 12)", async () => {
     for (const [alasan, want] of [["minta_manusia", "eskalasi_model:minta_manusia"], ["alasan_ngawur", "eskalasi_model:default"]] as const) {
@@ -461,7 +466,7 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
       const p = prov(() => eskalasi(alasan, "Pelanggan minta manusia"));
       await fast(job!);
       expect(await run(job!, p.provider), alasan).toMatchObject({ status: "ditahan", reason: want });
-      expect(aiSends()).toHaveLength(0);
+      expect(answerSends()).toHaveLength(0);
       expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
       expect((await escalations(conv))[0].metadata).toMatchObject({ reason: want, ringkasan: "Pelanggan minta manusia" });
     }
@@ -571,7 +576,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
       const x = await x0();
       const t = await turn(x, () => jawab(text, { program, kode_batch: "B-1" }));
       expect(t.r, text).toMatchObject({ status: "ditahan", reason });
-      expect(aiSends(), text).toHaveLength(0);
+      expect(answerSends(), text).toHaveLength(0);
       expect(t.p.seen, text).toHaveLength(1); // pelanggaran isi bukan gaya: tanpa perbaikan
     }
   });
@@ -590,7 +595,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
       });
       const t = await turn(y, () => jawab("Biayanya Rp4.500.000 ya.", { program, kode_batch: "B-1" }));
       expect(t.r, String(program)).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
-      expect(aiSends()).toHaveLength(0);
+      expect(answerSends()).toHaveLength(0);
     }
   });
   it("kartu TANPA HARGA: harga dan tautan diblokir walau ada baris Buka", async () => {
@@ -600,7 +605,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
     await resetDb(); mock.reset();
     const link = await turn(await mk(), () => jawab("Silakan daftar.", { program: "HACCP-CONTOH", kode_batch: "B-1", sertakan_tautan: true }));
     expect(link.r).toMatchObject({ status: "ditahan", reason: "tautan:tanpa_harga" });
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
   });
   it("CHEF per kota × skema: dua skema pada batch yang sama ⇒ tanpa skema harga/tautan ambigu (diblokir); dengan skema hanya nilai skema itu yang sah", async () => {
     const mk = () => world(async (agent) => {
@@ -638,7 +643,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
       await resetDb(); mock.reset();
       const t = await turn(await mk(), () => jawab(text, { program: "TOTL6-CONTOH", ...extra }));
       expect(t.r, `${text} ${JSON.stringify(extra)}`).toMatchObject({ status: "ditahan", reason });
-      expect(aiSends()).toHaveLength(0);
+      expect(answerSends()).toHaveLength(0);
     }
   });
   it("C16/C17 + promo: diskon/kuota terbatas, nama sheet, janji waktu, URL bukan tautan baris → ditahan tanpa perbaikan", async () => {
@@ -655,7 +660,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
       const t = await turn(await world(), () => jawab(text, { program: "KPK-CONTOH", kode_batch: "B-1" }));
       expect(t.r, text).toMatchObject({ status: "ditahan", reason });
       expect(t.p.seen, text).toHaveLength(1);
-      expect(aiSends(), text).toHaveLength(0);
+      expect(answerSends(), text).toHaveLength(0);
     }
   });
 });
@@ -681,7 +686,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): perbaikan gaya SATU kali, lalu e
     const dua = await turn(await world(), () => jawab(panjang));
     expect(dua.r).toMatchObject({ status: "ditahan", reason: "validasi:terlalu_banyak_kalimat" });
     expect(dua.p.seen).toHaveLength(2);
-    expect(aiSends()).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
     await resetDb(); mock.reset();
     const isi = await turn(await world(), () => jawab("Hubungi 0811 2222 3333."), "nomor admin?"); // guard-operational:allow-g3 — nomor karangan
     expect(isi.r).toMatchObject({ status: "ditahan", reason: "validasi:data_pribadi" });
@@ -730,7 +735,7 @@ describe("@tahap-4 penjaga keluaran (butir 11): brief disusun KODE dari template
       await resetDb(); mock.reset();
       const t = await turn(await build(), () => jawab("Ini brief-nya.", label === "batch ambigu" ? { program: "HR-CONTOH", kirim_brief: true } : ask1), "minta brief");
       expect(t.r, label).toMatchObject({ status: "ditahan", reason });
-      expect(aiSends(), label).toHaveLength(0);
+      expect(answerSends(), label).toHaveLength(0);
     }
     await resetDb(); mock.reset();
     const x = await mk(); await reviseBatch("cutoff_at = now() - interval '1 hour'");
@@ -771,5 +776,237 @@ describe("@tahap-4 kartu hasil IMPOR (hanya source_text): isi kartu sampai ke mo
     const t = await turn(x, () => jawab("Berikut brief-nya.", { program: "ALFA-CONTOH", kode_batch: "B-1", kirim_brief: true }), "minta brief ALFA-CONTOH");
     expect(t.r).toMatchObject({ status: "selesai" });
     expect(sentBody()).toBe("Berikut brief-nya.\n\n🧾 BRIEF Program ALFA-CONTOH\n💰 Investasi: Rp2.222.000");
+  });
+});
+
+// ───────────────────────── Butir 12: eskalasi terstruktur (ADR-0024) ─────────────────────────
+const TIM = "Tim Admisi (CONTOH)";
+const eskalasiData = (alasan: string, data: Record<string, unknown> = {}, ringkasan = "ringkasan uji") => ok(JSON.stringify({ keputusan: "eskalasi", alasan, ringkasan, data }));
+const escRows = (conv: string) => q("select * from ai_escalations where conversation_id=$1 order by created_at", [conv]);
+const sendsAll = () => aiSends().map(bodyOf);
+/** Eskalasi + AI Off dibuat langsung di DB (untuk menguji pemeriksaan ulang pesan pengantar secara terpisah). */
+async function manualEscalation(conv: string, team: string) {
+  await ownerQuery("update conversations set ai_status='off', ai_off_reason='eskalasi', ai_version = ai_version + 1 where id=$1", [conv]);
+  const v = (await q("select ai_version from conversations where id=$1", [conv]))[0].ai_version as number;
+  const summary = JSON.stringify({ v: 1, fields: {}, pemicu: "uji", status: "ESKALASI", tag: "belum diberikan", prioritas: "belum diberikan", catatan: "belum diberikan" });
+  const r = await ownerQuery("insert into ai_escalations(conversation_id, channel_id, reason, summary, routed, team_id, ai_version_after) select $1, channel_id, 'default', $2::jsonb, true, $3, $4 from conversations where id=$1 returning id", [conv, summary, team, v]);
+  return r.rows[0].id as string;
+}
+
+describe("@tahap-4 eskalasi (butir 12): dicatat aplikasi → routing → ringkasan → pesan pengantar SETELAH tercatat", () => {
+  it("keputusan model → AI Off berversi + tim tujuan + ringkasan Agent Spec + tepat SATU pesan pengantar sesuai alasan; audit tanpa isi chat", async () => {
+    const x = await world();
+    const t = await turn(x, () => eskalasiData("minta_manusia", { nama: "Budi Santoso", organisasi: "Hotel Uji", kota: "Bandung", pertanyaan_terakhir: "Boleh bicara dengan orangnya?", segmen: "HOTEL" }), "Boleh bicara dengan orangnya?");
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:minta_manusia" });
+    const st = await aiState(t.conv);
+    expect(st).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    const [e] = await escRows(t.conv);
+    expect(e).toMatchObject({ kind: "eskalasi", reason: "minta_manusia", routed: true, team_id: x.team, failure_reason: null, intro_status: "terkirim", ai_version_after: st.ai_version, job_id: t.job });
+    expect(e.summary).toMatchObject({ status: "ESKALASI", pemicu: "Minta berbicara dengan manusia", fields: { nama: "Budi Santoso", organisasi: "Hotel Uji", kota: "Bandung", segmen: "HOTEL", jenisOrganisasi: "belum diberikan" } });
+    expect(aiSends()).toHaveLength(1);
+    expect(sendsAll()).toEqual([renderIntro("minta_manusia", TIM)]);
+    expect(answerSends()).toHaveLength(0);
+    // pesan pengantar tercatat SETELAH eskalasi, sebagai pesan keluar AI yang tertaut pada eskalasi
+    const [m] = await q("select id, source, direction, body, received_at from messages where id=$1", [e.intro_message_id]);
+    expect(m).toMatchObject({ source: "ai", direction: "keluar" });
+    expect(new Date(m.received_at).getTime()).toBeGreaterThanOrEqual(new Date(e.created_at).getTime());
+    // routing: tim percakapan + akses tim hanya untuk percakapan ini
+    expect((await q("select team_id from conversations where id=$1", [t.conv]))[0].team_id).toBe(x.team);
+    expect((await q("select team_id from conversation_team_access where conversation_id=$1 and revoked_at is null", [t.conv])).map((r) => r.team_id)).toEqual([x.team]);
+    // audit: ada jejak, tetapi TANPA isi chat/ringkasan pelanggan
+    const audits = await q("select action, metadata from audit_log where object_id=$1 and action in ('ai_escalation.recorded','ai_escalation.intro_committed','conversation.ai_escalated') order by id", [t.conv]);
+    expect(audits.map((a) => a.action).sort()).toEqual(["ai_escalation.intro_committed", "ai_escalation.recorded", "conversation.ai_escalated"]);
+    expect(JSON.stringify(audits)).not.toMatch(/Budi|Hotel Uji|bicara dengan orangnya/);
+  });
+  it("routing per alasan: tim khusus + pesan pengantar buatan pemilik ({tim}); alasan tanpa entri → tim bawaan; setiap alasan memakai teks bawaan D-30", async () => {
+    const mk = () => world(async (agent, team) => {
+      const t2 = await makeTeam("Tim Kemitraan (CONTOH)");
+      await ownerQuery("update ai_agent_versions set config=$2 where id=$1", [agent.versionId, JSON.stringify(AGENT_CONFIG(team, { eskalasi: [{ alasan: "default", timId: team }, { alasan: "lead_b2b", timId: t2, pesan: "Kami teruskan ke tim {tim} ya." }] }))]);
+    });
+    const b2b = await turn(await mk(), () => eskalasiData("lead_b2b", { organisasi: "PT Uji", jumlah_peserta: "12", tag: "LEAD_INHOUSE", prioritas: "P1" }), "in house untuk 12 orang");
+    const [team2] = await q("select id from teams where name='Tim Kemitraan (CONTOH)'");
+    expect((await escRows(b2b.conv))[0]).toMatchObject({ reason: "lead_b2b", team_id: team2.id, routed: true, intro_status: "terkirim" });
+    expect((await escRows(b2b.conv))[0].summary).toMatchObject({ tag: "LEAD_INHOUSE", prioritas: "P1", fields: { jumlahPeserta: "12" } });
+    expect(sendsAll()).toEqual(["Kami teruskan ke tim Tim Kemitraan (CONTOH) ya."]);
+    for (const alasan of ["keluhan", "komersial", "tanya_identitas"]) {
+      await resetDb(); mock.reset();
+      const t = await turn(await mk(), () => eskalasiData(alasan), "halo");
+      expect((await escRows(t.conv))[0], alasan).toMatchObject({ reason: alasan, routed: true });
+      expect(sendsAll(), alasan).toEqual([renderIntro(alasan as never, TIM)]);
+      expect((await q("select team_id from conversations where id=$1", [t.conv]))[0].team_id, alasan).not.toBe(team2.id);
+    }
+  });
+  it("penahanan sistem juga dieskalasi dengan pengantar sesuai alasan: model galat/keluaran rusak → default; batas balasan D-29 → batas_balasan_ai; jadwal tidak layak → waitlist (tanpa nama tim)", async () => {
+    const galat = await turn(await world(), () => ({ ok: false, category: "timeout", message: "t", httpStatus: null, latencyMs: 1 }) as unknown as CompletionResult);
+    expect(galat.r).toMatchObject({ status: "ditahan", reason: "galat_model:timeout" });
+    expect((await escRows(galat.conv))[0]).toMatchObject({ reason: "default", routed: true, intro_status: "terkirim" });
+    expect(sendsAll()).toEqual([renderIntro("default", TIM)]);
+    await resetDb(); mock.reset();
+    const w = await world();
+    const { conv, job } = await ask(w, "halo");
+    await ownerQuery("update org_settings set ai_reply_limit_per_hour = 1 where id = 1");
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','ai','text','balasan sebelumnya','diterima_api' from conversations where id=$1", [conv]);
+    await ownerQuery("update messages set received_at = now() - interval '30 minutes' where conversation_id=$1 and body='balasan sebelumnya'", [conv]); // sebelum pesan pemicu, di dalam jendela 1 jam
+    await fast(job!);
+    expect(await run(job!, prov(() => jawab("x")).provider)).toMatchObject({ status: "ditahan", reason: "batas_balasan_ai" });
+    expect((await escRows(conv))[0]).toMatchObject({ reason: "batas_balasan_ai" });
+    expect(sendsAll()).toEqual([renderIntro("batas_balasan_ai", TIM)]);
+    await resetDb(); mock.reset();
+    const wl = await world();
+    await reviseBatch("cutoff_at = now() - interval '1 hour'");
+    const t = await turn(wl, () => jawab("Silakan.", { program: "KPK-CONTOH", kode_batch: "B-1", sertakan_tautan: true }));
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "tautan:jadwal_tidak_layak" });
+    expect((await escRows(t.conv))[0].reason).toBe("waitlist");
+    expect(sendsAll()).toEqual([renderIntro("waitlist", TIM)]);
+    expect(sendsAll()[0]).not.toContain(TIM);
+  });
+});
+
+describe("@tahap-4 eskalasi (butir 12): eskalasi gagal ⇒ 0 pesan + peringatan; admin lebih dulu ⇒ 0 pesan; pemicu ganda ⇒ 1 pesan", () => {
+  it("tim tujuan nonaktif → AI tetap berhenti, eskalasi dicatat GAGAL, 0 pesan apa pun ke pelanggan, audit peringatan, hitungan banner naik; hilang setelah admin membalas", async () => {
+    const x = await world();
+    await ownerQuery("update teams set is_active=false where id=$1", [x.team]);
+    const t = await turn(x, () => eskalasiData("keluhan"), "saya mau komplain");
+    expect(t.r).toMatchObject({ status: "ditahan" });
+    expect(await aiState(t.conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect((await escRows(t.conv))[0]).toMatchObject({ routed: false, team_id: null, failure_reason: "tim_nonaktif", intro_status: "dilewati", intro_skip_reason: "eskalasi_gagal", intro_message_id: null });
+    expect(aiSends()).toHaveLength(0);
+    expect((await q("select metadata from audit_log where action='ai_escalation.failed' and object_id=$1", [t.conv])).length).toBe(1);
+    expect((await q("select team_id from conversations where id=$1", [t.conv]))[0].team_id).toBeNull();
+    expect(await countFailedEscalations()).toBe(1);
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','Halo, kami bantu','diterima_api' from conversations where id=$1", [t.conv]);
+    expect(await countFailedEscalations()).toBe(0);
+  });
+  it("admin mengambil alih SAAT model menjawab (model memutuskan eskalasi) → tidak ada eskalasi kedua, 0 pesan; job dibatalkan", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "tolong dibantu");
+    const p = prov(async () => {
+      await ownerQuery("update conversations set ai_status='off', ai_off_reason='admin_mengambil_alih', ai_version = ai_version + 1 where id=$1", [conv]);
+      return eskalasiData("minta_manusia");
+    });
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan" });
+    expect(await escRows(conv)).toHaveLength(0);
+    expect(aiSends()).toHaveLength(0);
+    expect(await aiState(conv)).toMatchObject({ ai_off_reason: "admin_mengambil_alih" });
+  });
+  it("pemicu ganda: dua job pada percakapan yang sama mengeskalasi bersamaan, atau job yang sama dua kali ⇒ satu eskalasi dan SATU pesan", async () => {
+    const x = await world();
+    const first = await ask(x, "halo, perlu bantuan");
+    await inbound({ text: "dan satu lagi" });
+    const jobs = await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' order by created_at, id", [first.conv]);
+    expect(jobs.length).toBeGreaterThanOrEqual(2);
+    const { loadAgentRuntime } = await import("@/modules/automation/ai-context");
+    const rt = await loadAgentRuntime(x.agent.id);
+    const rows = await q("select * from automation_jobs where id = any($1::uuid[])", [jobs.map((j) => j.id)]);
+    const asJob = (r: Record<string, unknown>) => ({ id: r.id, conversationId: r.conversation_id, channelId: r.channel_id, aiVersion: r.ai_version, feature: r.feature, kind: r.kind, payload: r.payload }) as never;
+    const results = await Promise.all(rows.map((r) => escalateFromJob({ job: asJob(r), config: rt!.config, reason: "default", trigger: "uji" })));
+    expect(results.filter((r) => r.outcome === "dieskalasi")).toHaveLength(1);
+    expect(results.filter((r) => r.outcome === "berubah")).toHaveLength(rows.length - 1);
+    expect(await escRows(first.conv)).toHaveLength(1);
+    expect(aiSends()).toHaveLength(1);
+    const again = await escalateFromJob({ job: asJob(rows[0]!), config: rt!.config, reason: "default", trigger: "uji" });
+    expect(again.outcome).toBe("berubah");
+    expect(aiSends()).toHaveLength(1);
+  });
+  it("pengantar diperiksa ulang tepat sebelum kirim: admin lebih dulu / admin sudah membalas / kill switch / jendela tertutup / penerima di luar daftar uji ⇒ dilewati (0 pesan); klaim atomik ⇒ pemanggilan ganda ≤ 1 pesan", async () => {
+    const cases: Array<[string, (conv: string) => Promise<void>, string]> = [
+      ["admin lebih dulu", async (c) => { await ownerQuery("update conversations set ai_status='aktif', ai_off_reason=null, ai_version = ai_version + 1 where id=$1", [c]); }, "admin_lebih_dulu"],
+      ["admin sudah membalas", async (c) => { await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','Halo dari admin','diterima_api' from conversations where id=$1", [c]); }, "admin_sudah_membalas"],
+      ["kill switch chat", async (c) => { await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values('chat',$1,true,'uji',now())", [c]); }, "kill_switch:chat"],
+      ["jendela tertutup", async (c) => { await ownerQuery("update conversations set last_customer_message_at = now() - interval '25 hours' where id=$1", [c]); }, "jendela_tertutup"],
+      ["penerima di luar daftar uji", async () => { await ownerQuery("delete from test_recipients"); }, "penerima_di_luar_daftar_uji"],
+    ];
+    for (const [label, mutate, reason] of cases) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { conv } = await ask(x, "halo");
+      const esc = await manualEscalation(conv, x.team);
+      await mutate(conv);
+      const out = await sendIntro(esc, { text: renderIntro("default", TIM) });
+      expect(out, label).toMatchObject({ status: "dilewati", reason: expect.stringContaining(reason) });
+      expect(aiSends(), label).toHaveLength(0);
+      expect((await escRows(conv))[0], label).toMatchObject({ intro_status: "dilewati", intro_message_id: null });
+    }
+    await resetDb(); mock.reset();
+    const x = await world();
+    const { conv } = await ask(x, "halo");
+    const esc = await manualEscalation(conv, x.team);
+    const outs = await Promise.all([sendIntro(esc, { text: renderIntro("default", TIM) }), sendIntro(esc, { text: renderIntro("default", TIM) }), sendIntro(esc, { text: renderIntro("default", TIM) })]);
+    expect(outs.filter((o) => o.status === "terkirim")).toHaveLength(1);
+    expect(outs.filter((o) => o.status === "sudah_diproses")).toHaveLength(2);
+    expect(aiSends()).toHaveLength(1);
+    expect((await escRows(conv))[0]).toMatchObject({ intro_status: "terkirim" });
+  });
+  it("teks pengantar tidak sah (tautan/nominal/janji waktu) tidak pernah dikirim walau lolos sampai sini; kill switch dinyalakan SAAT pengiriman → pesan dibatalkan PASTI", async () => {
+    for (const bad of ["Lihat https://contoh.invalid ya.", "Biaya Rp1.000.000 ya.", "Kami balas dalam 2 jam ya."]) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { conv } = await ask(x, "halo");
+      const esc = await manualEscalation(conv, x.team);
+      expect(await sendIntro(esc, { text: bad }), bad).toMatchObject({ status: "dilewati", reason: expect.stringContaining("teks_pengantar_tidak_sah") });
+      expect(aiSends(), bad).toHaveLength(0);
+    }
+  });
+});
+
+/** Menua percakapan: pesan pelanggan 26 jam lalu, jawaban AI 25 jam lalu (urutan dipertahankan). */
+const age = async (conv: string) => {
+  await ownerQuery("update messages set received_at = now() - interval '26 hours' where conversation_id=$1 and direction='masuk'", [conv]);
+  await ownerQuery("update messages set received_at = now() - interval '25 hours' where conversation_id=$1 and direction='keluar'", [conv]);
+};
+describe("@tahap-4 eskalasi (butir 12): pelanggan diam 24 jam (D-31) = TIDAK_ADA_RESPON P3 internal, TANPA pesan", () => {
+  it("pesan AI terakhir > 24 jam tanpa balasan → satu catatan; tidak mengubah status AI; tidak ada pesan; sapuan berulang idempoten", async () => {
+    const x = await world();
+    const t = await turn(x, () => jawab("Pelatihan berlangsung online."), "apakah online?");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    const sent = aiSends().length;
+    expect((await sweepSilentConversations(new Date())).recorded).toBe(0); // belum 24 jam
+    await age(t.conv);
+    const before = await aiState(t.conv);
+    expect((await sweepSilentConversations(new Date())).recorded).toBe(1);
+    expect((await sweepSilentConversations(new Date())).recorded).toBe(0);
+    const [e] = await escRows(t.conv);
+    expect(e).toMatchObject({ kind: "tidak_ada_respon", reason: "tidak_ada_respon", routed: false, intro_status: "dilewati", intro_message_id: null, team_id: null });
+    expect(e.summary).toMatchObject({ status: "TIDAK_ADA_RESPON", prioritas: "P3" });
+    expect(aiSends()).toHaveLength(sent);
+    expect(await aiState(t.conv)).toEqual(before);
+    expect(await countFailedEscalations()).toBe(0); // bukan eskalasi gagal
+  });
+  it("tidak dicatat bila: pelanggan sudah membalas, AI tidak Aktif, pesan terakhir bukan dari AI, atau fitur `ai_answers` mati", async () => {
+    const mk = async () => { const x = await world(); const t = await turn(x, () => jawab("Online ya."), "online?"); await age(t.conv); return t; };
+    let t = await mk();
+    await inbound({ text: "oke terima kasih" });
+    expect((await sweepSilentConversations()).recorded).toBe(0);
+    await resetDb(); mock.reset();
+    t = await mk();
+    await ownerQuery("update conversations set ai_status='off', ai_off_reason='manual', ai_version = ai_version + 1 where id=$1", [t.conv]);
+    expect((await sweepSilentConversations()).recorded).toBe(0);
+    await resetDb(); mock.reset();
+    t = await mk();
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status, received_at) select $1, channel_id, 'keluar','te_one','text','dari admin','diterima_api', now() - interval '24 hours 30 minutes' from conversations where id=$1", [t.conv]);
+    expect((await sweepSilentConversations()).recorded).toBe(0);
+    await resetDb(); mock.reset();
+    t = await mk();
+    await ownerQuery("delete from feature_flag_overrides where key='ai_answers'");
+    await ownerQuery("update feature_flag_overrides set enabled=false where key='ai_answers'");
+    expect((await sweepSilentConversations()).recorded).toBe(0);
+  });
+});
+
+describe("@tahap-4 eskalasi (butir 12): ringkasan terlihat di detail percakapan — hanya untuk yang berhak melihat percakapan itu", () => {
+  it("tim tujuan melihat ringkasan Agent Spec + status pengantar; admin Hotline (channel lain) tidak dapat membuka percakapan itu", async () => {
+    const x = await world();
+    const t = await turn(x, () => eskalasiData("keluhan", { nama: "Siti", kota: "Solo", pertanyaan_terakhir: "Kenapa link kelas belum ada?" }), "kenapa link kelas belum ada?");
+    expect(t.r).toMatchObject({ status: "ditahan" });
+    const a = await x.w.login(x.w.adminA);
+    const d = (await a.get(`/api/v1/conversations/${t.conv}`)).body;
+    expect(d.escalations).toHaveLength(1);
+    expect(d.escalations[0]).toMatchObject({ kind: "eskalasi", reason: "keluhan", routed: true, team: TIM, intro: { status: "terkirim" } });
+    expect(d.escalations[0].summary).toMatchObject({ status: "ESKALASI", tag: "KELUHAN", fields: { nama: "Siti", kota: "Solo", pertanyaanTerakhir: "Kenapa link kelas belum ada?" } });
+    const b = await x.w.login(x.w.adminB);
+    const denied = await b.get(`/api/v1/conversations/${t.conv}`);
+    expect(denied.status).toBeGreaterThanOrEqual(403);
+    expect(JSON.stringify(denied.body)).not.toMatch(/Siti|Solo|escalations/);
   });
 });

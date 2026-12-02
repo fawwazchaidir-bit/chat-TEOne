@@ -116,7 +116,8 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
     "",
     "FORMAT KELUARAN — satu objek JSON saja, tanpa teks lain:",
     `{"keputusan":"jawab","teks":"…","program":"KODE atau null","kode_batch":"kode batch atau null","skema":"skema atau null","sertakan_tautan":true|false,"kirim_brief":true|false}`,
-    `{"keputusan":"eskalasi","alasan":"<salah satu: ${ESCALATION_REASONS.join(" | ")}>","ringkasan":"ringkasan singkat kebutuhan pelanggan"}`,
+    `{"keputusan":"eskalasi","alasan":"<salah satu: ${ESCALATION_REASONS.join(" | ")}>","ringkasan":"ringkasan singkat kebutuhan pelanggan","data":{"nama":"…","organisasi":"…","jenis_organisasi":"…","kota":"…","kode_program":"…","segmen":"SPPG|HOTEL|RESTO|KATERING|OWNER|PENGAJAR|KOPERASI|SEKOLAH/KAMPUS|INSTANSI|PERUSAHAAN|KOMUNITAS|LAINNYA","kualifikasi":"…","skema_batch":"…","jumlah_peserta":"…","target_waktu":"…","pertanyaan_terakhir":"…","tag":"WAITLIST|LEAD_INHOUSE|LEAD_KEMITRAAN|KELUHAN","prioritas":"P1|P2|P3"}}`,
+    "Isi \"data\" HANYA dengan hal yang benar-benar disebut pelanggan; yang belum diberikan dikosongkan (null). JANGAN menulis kalimat pengantar/eskalasi untuk pelanggan: sistem yang mengirim pesan pengantar setelah eskalasi tercatat.",
     `Arti alasan eskalasi: ${reasons}.`,
   ];
   if (c.instruksi.trim()) lines.push("", "INSTRUKSI PEMILIK AGENT:", c.instruksi.trim());

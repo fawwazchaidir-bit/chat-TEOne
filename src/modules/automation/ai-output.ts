@@ -13,12 +13,13 @@
 import { z } from "zod";
 import { ESCALATION_REASONS, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
 import { redactText } from "@/modules/ai-agents";
+import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-summary";
 
 export const MAX_ANSWER_CHARS = 1000;
 
 export type ModelDecision =
   | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; skema: string | null }
-  | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string }
+  | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
 const answerSchema = z.object({
@@ -30,7 +31,13 @@ const answerSchema = z.object({
   sertakan_tautan: z.boolean().optional(),
   kirim_brief: z.boolean().optional(),
 });
-const escalateSchema = z.object({ keputusan: z.literal("eskalasi"), alasan: z.string().max(60), ringkasan: z.string().max(1000).optional() });
+const dataField = z.string().max(400).nullish();
+/** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
+const escalateData = z.object({
+  nama: dataField, organisasi: dataField, jenis_organisasi: dataField, kota: dataField, kode_program: dataField, segmen: dataField, kualifikasi: dataField, skema_batch: dataField,
+  jumlah_peserta: dataField, target_waktu: dataField, pertanyaan_terakhir: dataField, tag: dataField, prioritas: dataField,
+}).partial().catch({});
+const escalateSchema = z.object({ keputusan: z.literal("eskalasi"), alasan: z.string().max(60), ringkasan: z.string().max(1000).optional(), data: escalateData.optional() });
 
 /** Membaca keluaran model tanpa melempar. Pagar kode (```json) dan teks di luar objek JSON pertama diabaikan; apa pun yang tidak sah → `tidak_valid` (tidak dikirim). */
 export function parseModelOutput(raw: string): ModelDecision {
@@ -50,7 +57,10 @@ export function parseModelOutput(raw: string): ModelDecision {
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
     const alasan = (ESCALATION_REASONS as readonly string[]).includes(esc.data.alasan) ? (esc.data.alasan as EscalationReason) : "tidak_dikenal";
-    return { kind: "eskalasi", alasan, ringkasan: (esc.data.ringkasan ?? "").trim() };
+    const raw = esc.data.data ?? {};
+    const data: ModelSummaryData = { tag: raw.tag, prioritas: raw.prioritas };
+    for (const k of SUMMARY_KEYS) data[k] = (raw as Record<string, string | null | undefined>)[MODEL_KEY[k]];
+    return { kind: "eskalasi", alasan, ringkasan: (esc.data.ringkasan ?? "").trim(), data };
   }
   return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
 }

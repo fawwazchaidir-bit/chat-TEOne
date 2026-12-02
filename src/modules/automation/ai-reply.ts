@@ -15,16 +15,18 @@ import { getDb, type Executor } from "@/db/client";
 import { getEnv } from "@/lib/env";
 import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
-import { runCompletion, getOpenTrip, resolveModel, type AiProvider } from "@/modules/ai-agents";
+import { ESCALATION_REASONS, runCompletion, getOpenTrip, resolveModel, type AiProvider, type EscalationReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed, setAiState } from "@/modules/conversations-messages";
+import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed } from "@/modules/conversations-messages";
 import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
+import { escalateFromJob } from "./escalation";
+import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
@@ -94,19 +96,32 @@ async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: b
   return { ok: true, conv, trigger: m, conn, to: idn.v, passed };
 }
 
-/** Tahan untuk admin: bila percakapan masih AI Aktif pada versi job → AI Off `eskalasi` + audit; kalau status sudah berubah (admin lebih dulu) → hanya batalkan. */
-async function holdForAdmin(job: Job, reason: string, extra: Record<string, unknown> = {}) {
+/** Alasan teknis penahanan → alasan eskalasi aplikasi (menentukan tim tujuan dan teks pengantar; D-30). */
+export function escalationReasonFor(reason: string): EscalationReason {
+  if (reason.startsWith("eskalasi_model:")) {
+    const r = reason.slice("eskalasi_model:".length);
+    return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
+  }
+  if (reason === "batas_balasan_ai") return "batas_balasan_ai";
+  if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";
+  return "default";
+}
+
+/**
+ * Tahan untuk admin = ESKALASI oleh aplikasi (butir 12; ADR-0024): bila percakapan masih AI Aktif pada versi job → AI Off 'eskalasi' + routing tim + ringkasan +
+ * pesan pengantar (hanya setelah tercatat); kalau status sudah berubah (admin lebih dulu) → hanya batalkan, TANPA pesan.
+ */
+async function holdForAdmin(job: Job, reason: string, extra: Record<string, unknown> = {}, model: { data?: ModelSummaryData; ringkasan?: string } = {}) {
   const db = getDb();
-  const res = await db.transaction(async (tx) => {
-    const [conv] = await tx.select().from(conversations).where(eq(conversations.id, job.conversationId)).for("update");
-    if (!conv || conv.aiStatus !== "aktif" || conv.aiVersion !== job.aiVersion) return "berubah" as const;
-    await setAiState(tx, conv.id, { to: "off", reason: "eskalasi" }, { audit: AI_ACTOR, actorId: null, label: AI_ACTOR.actorLabel }, { locked: conv });
-    await writeAudit(tx, { ...AI_ACTOR, action: "conversation.ai_escalated", objectType: "conversation", objectId: conv.id, metadata: { reason: reason.slice(0, 120), jobId: job.id, via: "pipeline_jawab", ...extra } });
-    return "ditahan" as const;
+  const agentId = (job.payload as JobPayload).agentId;
+  const rt = await loadAgentRuntime(agentId).catch(() => null);
+  const res = await escalateFromJob({
+    job, config: rt?.config ?? { eskalasi: [] }, reason: escalationReasonFor(reason), trigger: reason, data: model.data, ringkasan: model.ringkasan,
+    runId: typeof extra.runId === "string" ? extra.runId : null, auditExtra: extra,
   });
-  if (res === "berubah") return await cancelJob(job, `${reason}:status_sudah_berubah`);
+  if (res.outcome === "berubah") return await cancelJob(job, `${reason}:status_sudah_berubah`);
   await setJob(job.id, { status: "ditahan", statusReason: reason.slice(0, 200) });
-  await writeAudit(db, { ...AI_ACTOR, action: "automation.job_held", objectType: "automation_job", objectId: job.id, result: "denied", metadata: { reason, conversationId: job.conversationId, ...extra } });
+  await writeAudit(db, { ...AI_ACTOR, action: "automation.job_held", objectType: "automation_job", objectId: job.id, result: "denied", metadata: { reason, conversationId: job.conversationId, escalationId: res.escalationId ?? null, outcome: res.outcome, intro: res.intro?.status ?? null, ...extra } });
   return { status: "ditahan" as const, reason };
 }
 
@@ -145,7 +160,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     }
     const decision = parseModelOutput(out.result.text);
     if (decision.kind === "tidak_valid") return await holdForAdmin(job, `keluaran_tidak_valid:${decision.detail}`, { runId: out.runId });
-    if (decision.kind === "eskalasi") return await holdForAdmin(job, `eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, { runId: out.runId, ringkasan: decision.ringkasan.slice(0, 300) });
+    if (decision.kind === "eskalasi") return await holdForAdmin(job, `eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, { runId: out.runId, ringkasan: decision.ringkasan.slice(0, 300) }, { data: decision.data, ringkasan: decision.ringkasan });
 
     // ── #9: penjaga keluaran (butir 11; ADR-0023): nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
     const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;

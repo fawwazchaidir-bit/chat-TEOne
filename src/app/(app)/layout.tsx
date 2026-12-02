@@ -5,6 +5,7 @@ import { LogoutButton } from "@/components/auth-forms";
 import { NotAvailable } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
 import { getOpenTrip, TRIP_LABEL, type TripReason } from "@/modules/ai-agents";
+import { countFailedEscalations } from "@/modules/automation";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 
 const FUTURE = [
@@ -19,6 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const ctx = await requireFull();
   const p = ctx.perms;
   const openTrip = ctx.user.isSuperAdmin ? await getOpenTrip() : null; // notifikasi Super Admin: batas biaya AI tercapai (butir 8)
+  const failedEscalations = ctx.user.isSuperAdmin ? await countFailedEscalations() : 0; // butir 12: eskalasi AI gagal dirutekan = 0 pesan ke pelanggan, perlu tindakan manusia
   const inboxOn = await isFeatureEnabled("inbox");
   const cardsOn = await isFeatureEnabled("ai_agents"); // Tahap 4: Kartu Program & Jadwal Aktif (modul lain Tahap 4 tetap "belum tersedia")
   const seeCards = cardsOn && (p.can("programcard.manage") || p.can("programcard.publish"));
@@ -72,6 +74,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <div className="card" role="alert" style={{ borderColor: "var(--bad, #b00020)" }}>
               <strong>AI dihentikan: {TRIP_LABEL[openTrip.reason as TripReason]}.</strong> {openTrip.escalatedConversations} percakapan berjalan dieskalasi ke admin. AI tidak menyala kembali sendiri.{" "}
               <Link href="/pengaturan">Tinjau di Pengaturan organisasi</Link>
+            </div>
+          )}
+          {failedEscalations > 0 && (
+            <div className="card" role="alert" style={{ borderColor: "var(--bad, #b00020)" }}>
+              <strong>{failedEscalations} eskalasi AI gagal dirutekan.</strong> Tim tujuan tidak ada atau nonaktif; pelanggan belum menerima pesan apa pun. Perbaiki tim tujuan eskalasi pada agent dan tangani percakapannya secara manual.{" "}
+              <Link href="/inbox">Buka inbox</Link>
             </div>
           )}
           {children}

@@ -17,7 +17,7 @@ describe("@tahap-4 ai-output: pembacaan keputusan model", () => {
     expect(parseModelOutput('Berikut jawabannya: {"keputusan":"jawab","teks":"Hai"} selesai')).toMatchObject({ kind: "jawab", teks: "Hai" });
   });
   it("eskalasi: alasan dikenal dipertahankan; tidak dikenal → 'tidak_dikenal'; ringkasan dipotong aman", () => {
-    expect(parseModelOutput('{"keputusan":"eskalasi","alasan":"minta_manusia","ringkasan":"ingin bicara"}')).toEqual({ kind: "eskalasi", alasan: "minta_manusia", ringkasan: "ingin bicara" });
+    expect(parseModelOutput('{"keputusan":"eskalasi","alasan":"minta_manusia","ringkasan":"ingin bicara"}')).toMatchObject({ kind: "eskalasi", alasan: "minta_manusia", ringkasan: "ingin bicara" });
     expect(parseModelOutput('{"keputusan":"eskalasi","alasan":"ngawur"}')).toMatchObject({ kind: "eskalasi", alasan: "tidak_dikenal", ringkasan: "" });
   });
   it("apa pun yang tidak sah → tidak_valid (tidak dikirim): bukan JSON, JSON rusak, skema salah, teks kosong, keputusan tak dikenal, teks terlalu panjang", () => {

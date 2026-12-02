@@ -171,6 +171,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
   const others = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${sql.join([await conversationAccessSql(ctx, "view"), sql`${conversations.contactId} = ${conv.contactId}::uuid`, sql`${conversations.id} <> ${id}::uuid`], sql` AND `)} ORDER BY ${conversations.lastMessageAt} DESC NULLS LAST LIMIT 20`)).rows as Row[];
   const aiEvents = (await db.execute(sql`SELECT from_status, to_status, reason, version, actor_label, boundary_at, created_at FROM conversation_ai_events WHERE conversation_id = ${id}::uuid ORDER BY id DESC LIMIT 15`)).rows as Row[];
   const activity = (await db.execute(sql`SELECT action, actor_label, result, occurred_at AS created_at, metadata FROM audit_log WHERE object_type = 'conversation' AND object_id = ${id} AND action IN ('conversation.assigned','conversation.transferred','conversation.stray_lead','conversation.ai_changed','conversation.escalated') ORDER BY id DESC LIMIT 15`)).rows as Row[];
+  const escalations = (await db.execute(sql`SELECT e.id, e.kind, e.reason, e.routed, e.failure_reason, e.summary, e.intro_status, e.intro_skip_reason, e.created_at, t.name AS team_name FROM ai_escalations e LEFT JOIN teams t ON t.id = e.team_id WHERE e.conversation_id = ${id}::uuid ORDER BY e.created_at DESC, e.id DESC LIMIT 5`)).rows as Row[];
   const jobs = (await db.execute(sql`SELECT id, kind, status, status_reason, ai_version, created_at, updated_at FROM automation_jobs WHERE conversation_id = ${id}::uuid ORDER BY created_at DESC LIMIT 10`)).rows as Row[];
   const win = evaluateWindow(conv.lastCustomerMessageAt);
   // Hak aksi untuk percakapan INI (cermin keputusan server; UI memakainya hanya untuk menampilkan tombol — server tetap memeriksa).
@@ -195,6 +196,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     otherChannels: others.map(toItem),
     ai: { status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null, label: aiLabel(conv.aiStatus, conv.aiOffReason), connected: false },
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
+    escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
     can, routing,
     aiEvents: aiEvents.map((e) => ({ from: e.from_status, to: e.to_status, reason: e.reason, version: e.version, actor: e.actor_label, at: iso(e.created_at) })),

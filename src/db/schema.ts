@@ -1116,3 +1116,44 @@ export const aiBudgetTrips = pgTable(
     check("ai_budget_trips_resolve_consistency", sql`(${t.resolvedAt} IS NULL AND ${t.resolvedBy} IS NULL AND ${t.resolveNote} IS NULL) OR (${t.resolvedAt} IS NOT NULL AND ${t.resolvedBy} IS NOT NULL AND length(btrim(coalesce(${t.resolveNote}, ''))) > 0)`),
   ],
 );
+
+// ───────────── Eskalasi AI terstruktur (Tahap 4 butir 12; ADR-0024) ─────────────
+/**
+ * Satu baris per eskalasi yang DICATAT aplikasi (kind `eskalasi`) atau per pelanggan diam 24 jam (kind `tidak_ada_respon`, D-31; tanpa pesan).
+ * `summary` = ringkasan format Agent Spec (J8-08). Pesan pengantar (D-15/D-30) hanya dikirim setelah baris ini tercatat dan `routed` = true;
+ * `intro_status` berpindah `belum → diproses` secara atomik sehingga pemicu ganda menghasilkan paling banyak SATU pesan.
+ */
+export const aiEscalations = pgTable(
+  "ai_escalations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    channelId: uuid("channel_id").notNull().references(() => channels.id),
+    kind: text("kind").notNull().default("eskalasi"),
+    reason: text("reason").notNull(),
+    /** Job `ai_reply` pemicu (unik): pemicu ganda dari job yang sama tidak membuat baris kedua. */
+    jobId: uuid("job_id").references(() => automationJobs.id),
+    /** Pesan pelanggan/AI pemicu untuk kind `tidak_ada_respon` (unik per kind): sapuan berulang tidak menggandakan. */
+    triggerMessageId: uuid("trigger_message_id").references(() => messages.id),
+    teamId: uuid("team_id").references(() => teams.id),
+    routed: boolean("routed").notNull().default(false),
+    failureReason: text("failure_reason"),
+    summary: jsonb("summary").notNull(),
+    aiVersionAfter: integer("ai_version_after"),
+    introStatus: text("intro_status").notNull().default("belum"),
+    introSkipReason: text("intro_skip_reason"),
+    introMessageId: uuid("intro_message_id").references(() => messages.id),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ai_escalations_job_idx").on(t.jobId).where(sql`${t.jobId} IS NOT NULL`),
+    uniqueIndex("ai_escalations_trigger_idx").on(t.kind, t.triggerMessageId).where(sql`${t.triggerMessageId} IS NOT NULL`),
+    index("ai_escalations_conversation_idx").on(t.conversationId, t.createdAt),
+    index("ai_escalations_failed_idx").on(t.createdAt).where(sql`${t.routed} = false AND ${t.kind} = 'eskalasi'`),
+    check("ai_escalations_kind", sql`${t.kind} IN ('eskalasi','tidak_ada_respon')`),
+    check("ai_escalations_reason", sql`${t.reason} IN ('default','tanya_identitas','batas_balasan_ai','minta_manusia','keluhan','di_luar_knowledge','bantuan_pendaftaran','komersial','waitlist','lead_b2b','haccp_akhir','tidak_ada_respon')`),
+    check("ai_escalations_intro_status", sql`${t.introStatus} IN ('belum','diproses','terkirim','gagal','belum_pasti','dilewati')`),
+    check("ai_escalations_silent_no_message", sql`${t.kind} = 'eskalasi' OR (${t.introStatus} = 'dilewati' AND ${t.introMessageId} IS NULL)`),
+    check("ai_escalations_failed_no_message", sql`${t.routed} OR ${t.introMessageId} IS NULL`),
+  ],
+);
