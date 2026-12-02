@@ -15,15 +15,13 @@ import { getDb, type Executor } from "@/db/client";
 import { getEnv } from "@/lib/env";
 import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
-import { ESCALATION_REASONS, runCompletion, getOpenTrip, resolveModel, type AiProvider, type EscalationReason } from "@/modules/ai-agents";
+import { ESCALATION_REASONS, getOpenTrip, type AiProvider, type EscalationReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
 import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed } from "@/modules/conversations-messages";
-import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
-import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
-import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
+import { decideReply } from "./ai-decide";
 import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
 import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
@@ -150,78 +148,12 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (rt.configKind !== "v1") return await holdForAdmin(job, `konfigurasi_agent_${rt.configKind}`);
     const ctx = await buildContext(rt, pre.conv.id, now());
 
-    // ── Panggilan model: penyamaran data + penjaga biaya (#10) terjadi di `runCompletion`; tidak ada percobaan ulang ──
-    const out = await runCompletion({
-      purpose: "jawab", agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: deps.provider,
-      request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages: [{ role: "system", content: ctx.system }, ...ctx.turns] },
-    });
-    await mergePayload(job.id, { runId: out.runId });
-    if (!out.result.ok) {
-      if (out.result.category === "anggaran") return await cancelJob(job, "batas_biaya");
-      return await holdForAdmin(job, `galat_model:${out.result.category}`, { runId: out.runId });
-    }
-    const decision = parseModelOutput(out.result.text);
-    if (decision.kind === "tidak_valid") return await holdForAdmin(job, `keluaran_tidak_valid:${decision.detail}`, { runId: out.runId });
-    if (decision.kind === "eskalasi") return await holdForAdmin(job, `eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, { runId: out.runId }, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke audit (AGENTS §9; audit PR #36 P-4)
-
-    // ── #9: penjaga keluaran (butir 11; ADR-0023): nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
-    const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
-    const offer = card ? await listOfferableBatches(decision.program!, now(), { allowSample: getEnv().APP_ENV !== "production" }) : [];
-    const narrowed = offer
-      .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
-      .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
-    const noPrice = card?.priceRule === "TANPA_HARGA";
-    const scope = buildScope(narrowed, !!card && !noPrice);
-    let teks = decision.teks;
-    let v = teks ? guardAnswer(teks, rt.config, scope) : ({ ok: true } as const);
-    let repairRunId: string | null = null;
-    if (!v.ok && FIXABLE_RULES.has(v.rule)) {
-      // Perbaikan SATU kali untuk pelanggaran gaya (prompt §11): satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
-      const fix = await runCompletion({
-        purpose: "jawab", agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: deps.provider,
-        request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages: [
-          { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
-          { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
-        ] },
-      });
-      repairRunId = fix.runId;
-      await mergePayload(job.id, { repairRunId: fix.runId });
-      if (fix.result.ok) {
-        const d2 = parseModelOutput(fix.result.text);
-        if (d2.kind === "jawab" && d2.teks) {
-          const v2 = guardAnswer(d2.teks, rt.config, scope);
-          if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
-        }
-      }
-    }
-    if (!v.ok) return await holdForAdmin(job, `validasi:${v.rule}`, { runId: out.runId, ...(repairRunId ? { repairRunId } : {}) });
-
-    const pick = scope.valuesAllowed && narrowed.length === 1 ? narrowed[0]! : null;
-    let finalText = teks;
-    let briefInfo: { kode: string; kodeBatch: string | null } | null = null;
-    if (decision.kirimBrief) {
-      if (!card) return await holdForAdmin(job, "brief:program_tidak_diizinkan", { runId: out.runId });
-      if (!noPrice && !pick) return await holdForAdmin(job, scope.ambiguous ? "brief:batch_ambigu" : "brief:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
-      const r = renderBrief(card.brief, noPrice ? null : pick);
-      if (!r.ok) return await holdForAdmin(job, `brief:${r.reason}`, { runId: out.runId, program: decision.program });
-      const bv = guardComposed(r.text, scope);
-      if (!bv.ok) return await holdForAdmin(job, `brief_validasi:${bv.rule}`, { runId: out.runId, program: decision.program });
-      finalText = teks ? `${teks}\n\n${r.text}` : r.text;
-      briefInfo = { kode: card.kode[0] ?? decision.program!, kodeBatch: pick?.batchCode ?? null };
-    }
-    let linkInfo: { kode: string; kodeBatch: string } | null = null;
-    if (decision.sertakanTautan) {
-      if (!card) return await holdForAdmin(job, "tautan:program_tidak_diizinkan", { runId: out.runId });
-      if (noPrice) return await holdForAdmin(job, "tautan:tanpa_harga", { runId: out.runId, program: decision.program });
-      if (!pick) return await holdForAdmin(job, scope.ambiguous ? "tautan:batch_ambigu" : "tautan:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
-      const url = pick.registrationUrl ? validateRegistrationUrl(pick.registrationUrl) : null;
-      if (!url || !url.ok || !url.value) return await holdForAdmin(job, "tautan:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
-      finalText = `${finalText}\nLink pendaftaran: ${url.value}`;
-      linkInfo = { kode: pick.kode, kodeBatch: pick.batchCode };
-    }
-    // Pemeriksaan akhir atas SELURUH teks yang akan dikirim (nilai selain dari baris terpilih tidak boleh ada).
-    const fin = guardFinal(finalText, scope);
-    if (!fin.ok) return await holdForAdmin(job, `validasi_akhir:${fin.rule}`, { runId: out.runId });
+    // ── Keputusan (ai-decide.ts; dipakai bersama simulator): model → penjaga keluaran → brief/tautan oleh kode → pemeriksaan akhir ──
+    const d = await decideReply({ rt, ctx, provider: deps.provider, now: now(), purpose: "jawab", onRun: (patch) => mergePayload(job.id, patch) });
+    if (d.kind === "batas_biaya") return await cancelJob(job, "batas_biaya");
+    if (d.kind === "tahan") return await holdForAdmin(job, d.reason, d.extra, d.model); // ringkasan model HANYA ke ai_escalations.summary, tidak ke audit (AGENTS §9)
+    const { text: finalText, link: linkInfo, brief: briefInfo, repairRunId } = d;
+    const out = { runId: d.runId };
 
     // ── TITIK KOMIT: seluruh pemeriksaan diulang pada kondisi terbaru, percakapan dikunci, pesan dicatat dalam transaksi yang sama ──
     type Stop = { reason: string; action: "batal" | "tahan" };
