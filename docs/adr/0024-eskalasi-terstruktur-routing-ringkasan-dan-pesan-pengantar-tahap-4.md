@@ -17,6 +17,7 @@ Butir 10 hanya mematikan AI dan mencatat audit saat model/aplikasi menahan jawab
 7. **Penjaga DB (TE032):** `ai_escalations` tidak dapat dihapus; identitas, alasan, tim, `routed`, ringkasan tidak berubah; `intro_status` hanya maju dan status final tidak berubah; pesan pengantar tidak diganti.
 
 ## Batas jujur
+- **Diperbarui (D-42, ADR-0025):** notifikasi WhatsApp (template) ke staf tim tujuan untuk `lead_b2b` dan `keluhan` kini ada (PR terpisah). Teks di bawah menggambarkan keadaan sebelum itu.
 - **"Notifikasi TE One" = percakapan masuk tim tujuan (akses per percakapan), kartu ringkasan di detail, dan banner Super Admin untuk eskalasi gagal.** Tidak ada push/email/WhatsApp internal ke anggota tim (**Belum dibuat**); tim melihatnya di inbox seperti percakapan lain (belum dibaca, "Eskalasi" pada status AI).
 - Pengantar dapat tidak terkirim (jendela 24 jam tertutup, penerima di luar daftar uji pada non-production, kill switch): eskalasi tetap tercatat; kartu menampilkan "tidak dikirim (alasan)".
 - Teks pengantar bawaan adalah **ASUMSI** (D-30) sampai pemilik mengubahnya; pengeditan lewat UI agent **Belum tersedia** (hanya lewat konfigurasi/API).

@@ -1081,6 +1081,15 @@ describe("@tahap-4 D-42 notifikasi eskalasi: template WhatsApp ke staf tim tujua
     expect(audits).not.toMatch(/15550002002|Rahasia|12 orang/);
     expect(await countUnnotifiedEscalations()).toBe(0);
   });
+  it("status notifikasi tampil pada detail percakapan (hanya bagi yang berhak melihat percakapan) tanpa nomor staf", async () => {
+    const x = await world();
+    await configureNotify(x, { contacts: [{ label: "Staf Satu", number: STAFF }, { label: "Luar Daftar", number: STAFF_OUT }] });
+    const t = await turn(x, () => eskalasiData("keluhan"), "kecewa");
+    const a = await x.w.login(x.w.adminA);
+    const d = (await a.get(`/api/v1/conversations/${t.conv}`)).body;
+    expect(d.escalations[0].notify.map((n: { status: string; skipReason: string | null; n: number }) => `${n.status}:${n.skipReason ?? ""}:${n.n}`).sort()).toEqual(["dilewati:penerima_di_luar_daftar_uji:1", "terkirim::1"]);
+    expect(JSON.stringify(d)).not.toMatch(/15550002002|15559990009/);
+  });
   it("hanya alasan wajib (lead_b2b, keluhan + tambahan pengaturan) yang diberitahukan; alasan lain tanpa notifikasi dan tanpa peringatan", async () => {
     const x = await world();
     await configureNotify(x);
