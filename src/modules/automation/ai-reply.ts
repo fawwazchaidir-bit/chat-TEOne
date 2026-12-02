@@ -15,7 +15,7 @@ import { getDb, type Executor } from "@/db/client";
 import { getEnv } from "@/lib/env";
 import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
-import { ESCALATION_REASONS, getOpenTrip, type AiProvider, type EscalationReason } from "@/modules/ai-agents";
+import { getOpenTrip, type AiProvider } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
 import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed } from "@/modules/conversations-messages";
@@ -94,18 +94,8 @@ async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: b
   return { ok: true, conv, trigger: m, conn, to: idn.v, passed };
 }
 
-/** Alasan teknis penahanan → alasan eskalasi aplikasi (menentukan tim tujuan dan teks pengantar; D-30). */
-export function escalationReasonFor(reason: string): EscalationReason {
-  if (reason.startsWith("eskalasi_model:")) {
-    const r = reason.slice("eskalasi_model:".length);
-    return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
-  }
-  if (reason === "batas_balasan_ai") return "batas_balasan_ai";
-  if (reason === "validasi:identitas_diri") return "tanya_identitas"; // D-10: model menyebut/menyangkal identitas → eskalasi tanya_identitas
-  if (reason === "validasi:janji_komersial") return "komersial"; // cicilan/jaminan lulus → ditangani manusia
-  if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";
-  return "default";
-}
+import { escalationReasonFor } from "./escalation-route";
+export { escalationReasonFor };
 
 /**
  * Tahan untuk admin = ESKALASI oleh aplikasi (butir 12; ADR-0024): bila percakapan masih AI Aktif pada versi job → AI Off 'eskalasi' + routing tim + ringkasan +
