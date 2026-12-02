@@ -145,6 +145,10 @@ describe("@tahap-4 simulator: isolasi generik (0 efek di luar ai_runs dan audit_
     expect(r.outcome.kind).toBe("batas_biaya");
     expect(p.seen).toHaveLength(0);
     expect(await fingerprint()).toEqual(before);
+    // pemeriksaan AWAL (bukan hanya penjaga di dalam runCompletion): tidak ada panggilan sama sekali ⇒ tidak ada baris ai_runs, run id kosong, audit menandai model:false
+    expect(await q("select 1 from ai_runs")).toHaveLength(0);
+    expect(r.runId).toBeNull();
+    expect((await q("select metadata from audit_log where action='ai_simulator.run' and object_id=$1", [x.agent.id]))[0]!.metadata).toMatchObject({ outcome: "batas_biaya", model: false });
   });
 });
 
@@ -196,6 +200,16 @@ describe("@tahap-4 simulator: hasil dan sumber", () => {
     expect(r.outcome.notify).toMatchObject({ required: true, configured: true, activeRecipients: 1, wouldSend: true });
     expect(await q("select 1 from ai_escalation_notifications")).toHaveLength(0);
     expect(mock.sends()).toHaveLength(0);
+  });
+
+  it("rencana notifikasi: terkonfigurasi tetapi tim TANPA penerima aktif ⇒ tidak akan dikirim dan ada PERINGATAN penerima", async () => {
+    const x = await world();
+    await ownerQuery("update org_settings set escalation_notify_channel_id=$1, escalation_notify_template='eskalasi_tim' where id=1", [x.w.chA.id]);
+    await ownerQuery("insert into team_notify_contacts(team_id, label, identity_value, active) values($1,'Nonaktif','6281290000103',false)", [x.team]); // guard-operational:allow-g3 — nomor karangan
+    const r = await sim(await ctxFor({ superAdmin: true }), x, "Saya komplain", { provider: prov(() => eskalasi("keluhan")).provider });
+    if (r.outcome.kind !== "eskalasi") throw new Error("harus eskalasi");
+    expect(r.outcome.notify).toMatchObject({ required: true, configured: true, activeRecipients: 0, wouldSend: false });
+    expect(r.outcome.notify.note).toMatch(/PERINGATAN.*penerima/);
   });
 
   it("tim tujuan nonaktif/tidak ada: rutekan GAGAL dilaporkan (tanpa pengantar, tanpa notifikasi)", async () => {
