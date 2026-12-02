@@ -19,10 +19,11 @@ import { runCompletion, getOpenTrip, resolveModel, type AiProvider } from "@/mod
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
 import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed, setAiState } from "@/modules/conversations-messages";
-import { listOfferableBatches, validateRegistrationUrl } from "@/modules/program-cards";
+import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
-import { parseModelOutput, validateAnswerText } from "./ai-output";
+import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
+import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
 import { evaluateReplyLimit } from "./reply-limit";
 
@@ -146,21 +147,64 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (decision.kind === "tidak_valid") return await holdForAdmin(job, `keluaran_tidak_valid:${decision.detail}`, { runId: out.runId });
     if (decision.kind === "eskalasi") return await holdForAdmin(job, `eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, { runId: out.runId, ringkasan: decision.ringkasan.slice(0, 300) });
 
-    // ── #9: validasi jawaban oleh aplikasi ──
-    const v = validateAnswerText(decision.teks, rt.config);
-    if (!v.ok) return await holdForAdmin(job, `validasi:${v.rule}`, { runId: out.runId });
-    let finalText = decision.teks;
+    // ── #9: penjaga keluaran (butir 11; ADR-0023): nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
+    const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
+    const offer = card ? await listOfferableBatches(decision.program!, now(), { allowSample: getEnv().APP_ENV !== "production" }) : [];
+    const narrowed = offer
+      .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
+      .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
+    const noPrice = card?.priceRule === "TANPA_HARGA";
+    const scope = buildScope(narrowed, !!card && !noPrice);
+    let teks = decision.teks;
+    let v = teks ? guardAnswer(teks, rt.config, scope) : ({ ok: true } as const);
+    let repairRunId: string | null = null;
+    if (!v.ok && FIXABLE_RULES.has(v.rule)) {
+      // Perbaikan SATU kali untuk pelanggaran gaya (prompt §11): satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
+      const fix = await runCompletion({
+        purpose: "jawab", agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: deps.provider,
+        request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages: [
+          { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
+          { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
+        ] },
+      });
+      repairRunId = fix.runId;
+      await mergePayload(job.id, { repairRunId: fix.runId });
+      if (fix.result.ok) {
+        const d2 = parseModelOutput(fix.result.text);
+        if (d2.kind === "jawab" && d2.teks) {
+          const v2 = guardAnswer(d2.teks, rt.config, scope);
+          if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
+        }
+      }
+    }
+    if (!v.ok) return await holdForAdmin(job, `validasi:${v.rule}`, { runId: out.runId, ...(repairRunId ? { repairRunId } : {}) });
+
+    const pick = scope.valuesAllowed && narrowed.length === 1 ? narrowed[0]! : null;
+    let finalText = teks;
+    let briefInfo: { kode: string; kodeBatch: string | null } | null = null;
+    if (decision.kirimBrief) {
+      if (!card) return await holdForAdmin(job, "brief:program_tidak_diizinkan", { runId: out.runId });
+      if (!noPrice && !pick) return await holdForAdmin(job, scope.ambiguous ? "brief:batch_ambigu" : "brief:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
+      const r = renderBrief(card.brief, noPrice ? null : pick);
+      if (!r.ok) return await holdForAdmin(job, `brief:${r.reason}`, { runId: out.runId, program: decision.program });
+      const bv = guardComposed(r.text, scope);
+      if (!bv.ok) return await holdForAdmin(job, `brief_validasi:${bv.rule}`, { runId: out.runId, program: decision.program });
+      finalText = teks ? `${teks}\n\n${r.text}` : r.text;
+      briefInfo = { kode: card.kode[0] ?? decision.program!, kodeBatch: pick?.batchCode ?? null };
+    }
     let linkInfo: { kode: string; kodeBatch: string } | null = null;
     if (decision.sertakanTautan) {
-      const kode = decision.program;
-      if (!kode || !rt.cards.some((c) => c.kode.some((k) => k.toLowerCase() === kode.toLowerCase()))) return await holdForAdmin(job, "tautan:program_tidak_diizinkan", { runId: out.runId });
-      const offer = await listOfferableBatches(kode, now(), { allowSample: getEnv().APP_ENV !== "production" });
-      const pick = decision.kodeBatch ? offer.find((b) => b.batchCode.toLowerCase() === decision.kodeBatch!.toLowerCase()) : offer.length === 1 ? offer[0] : undefined;
-      const url = pick?.registrationUrl ? validateRegistrationUrl(pick.registrationUrl) : null;
-      if (!pick || !url || !url.ok) return await holdForAdmin(job, "tautan:jadwal_tidak_layak", { runId: out.runId, program: kode });
-      finalText = `${decision.teks}\nLink pendaftaran: ${pick.registrationUrl}`;
+      if (!card) return await holdForAdmin(job, "tautan:program_tidak_diizinkan", { runId: out.runId });
+      if (noPrice) return await holdForAdmin(job, "tautan:tanpa_harga", { runId: out.runId, program: decision.program });
+      if (!pick) return await holdForAdmin(job, scope.ambiguous ? "tautan:batch_ambigu" : "tautan:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
+      const url = pick.registrationUrl ? validateRegistrationUrl(pick.registrationUrl) : null;
+      if (!url || !url.ok || !url.value) return await holdForAdmin(job, "tautan:jadwal_tidak_layak", { runId: out.runId, program: decision.program });
+      finalText = `${finalText}\nLink pendaftaran: ${url.value}`;
       linkInfo = { kode: pick.kode, kodeBatch: pick.batchCode };
     }
+    // Pemeriksaan akhir atas SELURUH teks yang akan dikirim (nilai selain dari baris terpilih tidak boleh ada).
+    const fin = guardFinal(finalText, scope);
+    if (!fin.ok) return await holdForAdmin(job, `validasi_akhir:${fin.rule}`, { runId: out.runId });
 
     // ── TITIK KOMIT: seluruh pemeriksaan diulang pada kondisi terbaru, percakapan dikunci, pesan dicatat dalam transaksi yang sama ──
     type Stop = { reason: string; action: "batal" | "tahan" };
@@ -175,7 +219,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       const messageId = (ins[0] as { id: string }).id;
       await tx.update(automationJobs).set({ status: "dikirim", outboundMessageId: messageId, updatedAt: new Date(), lockedUntil: null }).where(eq(automationJobs.id, job.id));
       await writeAudit(tx, { ...AI_ACTOR, action: "ai_reply.committed", objectType: "automation_job", objectId: job.id, metadata: {
-        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, checks: chk.passed, validasi: "lolos",
+        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, checks: chk.passed, validasi: "lolos",
       } });
       return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key } };
     });

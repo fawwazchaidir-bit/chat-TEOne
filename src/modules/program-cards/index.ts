@@ -8,6 +8,9 @@ export { bolehDitawarkan, isTerbuka, ketersediaanJadwal, statusEfektif } from ".
 export type { BatchStatusInput, KetersediaanJadwal, OfferInput, StatusEfektif, TipeProgram } from "./status-efektif";
 export { JADWAL_COLUMNS, JADWAL_HEADER, listBatchesByKode, listOfferableBatches, proyeksiUntukModel } from "./batches";
 export type { BatchRow, BatchUntukModel } from "./batches";
+export { extractBriefTemplate, withoutBriefTemplate } from "./card-sections";
+export { renderBrief } from "./brief";
+export type { BriefResult } from "./brief";
 export { actorOf, operatorActor } from "./actor";
 export type { Actor } from "./actor";
 export { MAX_CARD_CHARS, parseCardMd, parseIdDate, todayWib } from "./card-parse";

@@ -185,13 +185,14 @@ describe("@tahap-4 pipeline jawab: penyaringan sumber SEBELUM model (prompt §9,
     const all = JSON.stringify(p.seen);
     expect(all).toContain("KPK-CONTOH");
     expect(all).toContain("Panduan CONTOH");
-    for (const bad of ["TANPA-IZIN", "ARSIP-CONTOH", "B-LEWAT", "RAHASIA-KHUSUS-AGENT-LAIN", "RAHASIA-SHARED-TANPA-IZIN", "Rp9.999.999", "contoh.invalid", "CATATAN-INTERNAL-RAHASIA"]) expect(all, bad).not.toContain(bad);
+    for (const bad of ["TANPA-IZIN", "ARSIP-CONTOH", "B-LEWAT", "RAHASIA-KHUSUS-AGENT-LAIN", "RAHASIA-SHARED-TANPA-IZIN", "contoh.invalid", "CATATAN-INTERNAL-RAHASIA"]) expect(all, bad).not.toContain(bad);
+    expect(all).toContain("investasi Rp9.999.999"); // butir 11: harga baris TERBUKA ikut (penjaga mencocokkan persis); tautan tidak
     expect(all).toContain("kode_batch B-1"); // jadwal terbuka efektif ada
   });
 });
 
 describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () => {
-  it("proyeksi jadwal untuk model TIDAK memuat bidang tautan, harga, atau kuota sama sekali (bukan sekadar tidak dicetak ke instruksi)", async () => {
+  it("proyeksi jadwal untuk model TIDAK memuat bidang tautan, catatan internal, atau kuota (bukan sekadar tidak dicetak); harga baris terbuka ikut (butir 11)", async () => {
     const x = await world();
     const { loadAgentRuntime, loadOfferable } = await import("@/modules/automation/ai-context");
     const rt = await loadAgentRuntime(x.agent.id);
@@ -199,7 +200,9 @@ describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () =>
     expect(offer.length).toBeGreaterThan(0);
     for (const b of offer) {
       expect(Object.keys(b)).not.toContain("linkPendaftaran");
-      expect(JSON.stringify(b)).not.toMatch(/contoh\.invalid|Rp9\.999|CATATAN-INTERNAL/);
+      expect(JSON.stringify(b)).not.toMatch(/contoh\.invalid|CATATAN-INTERNAL/);
+      expect(Object.keys(b)).not.toContain("kuota");
+      expect(b.investasi).toBe("Rp9.999.999");
     }
   });
   it("jadwal layak + model meminta tautan → URL dari BARIS JADWAL disisipkan kode (bukan model); URL buatan model ditolak", async () => {
@@ -211,15 +214,15 @@ describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () =>
     expect((aiSends()[0]!.json as { text: { body: string } }).text.body).toBe(`Silakan daftar melalui tautan berikut.\nLink pendaftaran: ${URL_PENDAFTARAN}`);
     const x2 = await world().catch(() => null); void x2;
   });
-  it("URL tulisan model → ditahan (validasi:url_dari_model), AI Off 'eskalasi', tidak ada pesan terkirim", async () => {
+  it("URL tulisan model (bukan tautan baris jadwal) → ditahan (validasi:url_tidak_sesuai), AI Off 'eskalasi', tidak ada pesan terkirim", async () => {
     const x = await world();
     const { conv, job } = await ask(x, "link daftar?");
     const p = prov(() => jawab("Daftar di https://palsu.example/daftar ya."));
     await fast(job!);
-    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "validasi:url_dari_model" });
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "validasi:url_tidak_sesuai" });
     expect(aiSends()).toHaveLength(0);
     expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
-    expect((await escalations(conv)).map((e) => e.metadata.reason)).toEqual(["validasi:url_dari_model"]);
+    expect((await escalations(conv)).map((e) => e.metadata.reason)).toEqual(["validasi:url_tidak_sesuai"]);
   });
   it("jadwal tidak layak (cut-off lewat) / program tidak diizinkan / tautan tanpa program → tidak ada tautan, ditahan + AI Off", async () => {
     for (const [label, setup, resp, reason] of [
@@ -362,7 +365,7 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
       [`${"kata ".repeat(16).trim()}.`, "validasi:kalimat_terlalu_panjang"],
       ["Siapa nama Anda? Dari kota mana?", "validasi:terlalu_banyak_pertanyaan"],
       ["Baik 🚀", "validasi:emoji_tidak_diizinkan"],
-      ["Biayanya Rp 2 juta.", "validasi:nominal_dari_model"],
+      ["Biayanya Rp 2 juta.", "validasi:nominal_tidak_sesuai"],
       ["Hubungi 0811 2222 3333.", "validasi:data_pribadi"], // guard-operational:allow-g3 — nomor karangan
       ["Kami hubungi dalam 2 jam.", "validasi:janji_waktu"],
       ["Status WAITLIST untuk Anda.", "validasi:teks_internal"],
@@ -510,5 +513,243 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
     expect(system.role).toBe("system");
     expect(system.content).not.toContain("Sari");
     expect(p.seen[0]!.messages.slice(1).every((m) => m.role !== "system")).toBe(true);
+  });
+});
+
+// ───────────────────────── Butir 11: penjaga keluaran (ADR-0023) ─────────────────────────
+async function addCardFull(agent: { id: string; versionId: string }, code: string, o: { priceRule?: string | null; brief?: string | null; sourceText?: string | null } = {}) {
+  const c = (await q("insert into program_cards(code) values($1) returning id", [code]))[0].id as string;
+  await ownerQuery("insert into program_card_versions(program_card_id, version_no, name, category, mode, location, requirements, price_rule, brief_text, source_text) values($1,1,$2,'Pelatihan','online','Zoom','KTP',$3,$4,$5)", [c, `Program ${code}`, o.priceRule ?? null, o.brief ?? null, o.sourceText ?? null]);
+  await ownerQuery("update program_card_versions set status='terbit', published_by=$2, published_at=now() where program_card_id=$1", [c, randomUUID()]);
+  await ownerQuery("update program_cards set status = 'aktif' where id = $1", [c]);
+  await ownerQuery("insert into program_card_codes(program_card_id, kode) values($1,$2)", [c, code]);
+  await ownerQuery("insert into program_card_agents(program_card_id, agent_id) values($1,$2)", [c, agent.id]);
+  await ownerQuery("insert into ai_agent_version_sources(version_id, program_card_id) values($1,$2)", [agent.versionId, c]);
+  return c;
+}
+async function addBatchFull(kode: string, o: { batch?: string; skema?: string; price?: string | null; dp?: string | null; url?: string | null; exam?: string | null; training?: string | null } = {}) {
+  await ownerQuery(
+    `insert into program_batches(kode, batch_code, program, skema, kota, manual_status, cutoff_at, training_dates, exam_date, registration_url, price_text, dp_text, internal_note, publish_status, published_by, published_at)
+     values($1,$2,$3,$4,'Bandung','buka', now() + interval '10 day', $5, $6, $7, $8, $9, 'CATATAN-INTERNAL-RAHASIA', 'terbit', $10, now())`,
+    [kode, o.batch ?? "B-1", `Program ${kode}`, o.skema ?? "", o.training === undefined ? "20-22 Jan 2099" : o.training, o.exam ?? null,
+      o.url === undefined ? `https://contoh.invalid/daftar-${kode.toLowerCase()}` : o.url, o.price === undefined ? "Rp1.111.111" : o.price, o.dp ?? null, randomUUID()]);
+}
+const sentBody = () => (aiSends()[0]!.json as { text: { body: string } }).text.body;
+/** Satu putaran: pelanggan bertanya → model (provider tiruan) menjawab → hasil job + jumlah panggilan model. */
+async function turn(x: World, resp: (n: number) => CompletionResult, text = "berapa biayanya?") {
+  const { conv, job } = await ask(x, text);
+  const p = prov((_r, n) => resp(n));
+  await fast(job!);
+  const r = await run(job!, p.provider);
+  return { conv, job: job!, r, p };
+}
+
+describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris terbuka KODE yang dibahas (C01/C02, J8-06)", () => {
+  it("harga persis dari baris Buka KODE yang dinyatakan → terkirim (juga dengan spasi/titik berbeda); DP ikut sah", async () => {
+    const x = await world(async (agent) => { await addCardFull(agent, "TOTL4-CONTOH"); await addBatchFull("TOTL4-CONTOH", { price: "Rp1.999.000", dp: "Rp999.000" }); });
+    const t = await turn(x, () => jawab("Investasinya Rp 1.999.000, DP Rp999.000 ya.", { program: "TOTL4-CONTOH", kode_batch: "B-1" }));
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toBe("Investasinya Rp 1.999.000, DP Rp999.000 ya.");
+  });
+  it("nominal salah, dihitung, dibulatkan, tanpa 'Rp', angka dieja, atau milik program lain → ditahan, 0 pesan", async () => {
+    const x0 = async () => world(async (agent) => {
+      await addCardFull(agent, "TOTL4-CONTOH"); await addBatchFull("TOTL4-CONTOH", { price: "Rp1.999.000", dp: "Rp999.000" });
+      await addCardFull(agent, "KPW-CONTOH"); await addBatchFull("KPW-CONTOH", { price: "Rp2.500.000" });
+    });
+    const cases: Array<[string, string, string]> = [
+      ["Investasinya Rp1.999.001 ya.", "TOTL4-CONTOH", "validasi:nominal_tidak_sesuai"],
+      ["Untuk dua orang Rp3.998.000 ya.", "TOTL4-CONTOH", "validasi:nominal_tidak_sesuai"],
+      ["Sekitar Rp2 juta ya.", "TOTL4-CONTOH", "validasi:nominal_tidak_sesuai"],
+      ["Biayanya 1.999.000 ya.", "TOTL4-CONTOH", "validasi:nominal_dari_model"],
+      ["Biayanya dua juta ya.", "TOTL4-CONTOH", "validasi:nominal_dari_model"],
+      ["Biayanya Rp2.500.000 ya.", "TOTL4-CONTOH", "validasi:nominal_tidak_sesuai"], // harga KPW pada percakapan TOTL4
+      ["Biayanya Rp1.999.000 ya.", "KPW-CONTOH", "validasi:nominal_tidak_sesuai"], // harga TOTL4 pada percakapan KPW
+      ["Biayanya Rp1.999.000 ya.", "PROGRAM-ASING", "validasi:nominal_tidak_sesuai"], // program tanpa kartu/baris
+    ];
+    for (const [text, program, reason] of cases) {
+      await resetDb(); mock.reset();
+      const x = await x0();
+      const t = await turn(x, () => jawab(text, { program, kode_batch: "B-1" }));
+      expect(t.r, text).toMatchObject({ status: "ditahan", reason });
+      expect(aiSends(), text).toHaveLength(0);
+      expect(t.p.seen, text).toHaveLength(1); // pelanggaran isi bukan gaya: tanpa perbaikan
+    }
+  });
+  it("harga tanpa program yang dinyatakan → ditahan; kode mirip: HACCP (tanpa harga) tidak pernah memakai harga PHACCP", async () => {
+    const x = await world(async (agent) => {
+      await addCardFull(agent, "HACCP-CONTOH", { priceRule: "TANPA_HARGA" });
+      await addCardFull(agent, "PHACCP-CONTOH"); await addBatchFull("PHACCP-CONTOH", { price: "Rp4.500.000" });
+    });
+    const sah = await turn(x, () => jawab("Biayanya Rp4.500.000 ya.", { program: "PHACCP-CONTOH", kode_batch: "B-1" }));
+    expect(sah.r).toMatchObject({ status: "selesai" });
+    for (const program of ["HACCP-CONTOH", null]) {
+      await resetDb(); mock.reset();
+      const y = await world(async (agent) => {
+        await addCardFull(agent, "HACCP-CONTOH", { priceRule: "TANPA_HARGA" });
+        await addCardFull(agent, "PHACCP-CONTOH"); await addBatchFull("PHACCP-CONTOH", { price: "Rp4.500.000" });
+      });
+      const t = await turn(y, () => jawab("Biayanya Rp4.500.000 ya.", { program, kode_batch: "B-1" }));
+      expect(t.r, String(program)).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
+      expect(aiSends()).toHaveLength(0);
+    }
+  });
+  it("kartu TANPA HARGA: harga dan tautan diblokir walau ada baris Buka", async () => {
+    const mk = () => world(async (agent) => { await addCardFull(agent, "HACCP-CONTOH", { priceRule: "TANPA_HARGA" }); await addBatchFull("HACCP-CONTOH", { price: "Rp4.500.000" }); });
+    const harga = await turn(await mk(), () => jawab("Biayanya Rp4.500.000 ya.", { program: "HACCP-CONTOH", kode_batch: "B-1" }));
+    expect(harga.r).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
+    await resetDb(); mock.reset();
+    const link = await turn(await mk(), () => jawab("Silakan daftar.", { program: "HACCP-CONTOH", kode_batch: "B-1", sertakan_tautan: true }));
+    expect(link.r).toMatchObject({ status: "ditahan", reason: "tautan:tanpa_harga" });
+    expect(aiSends()).toHaveLength(0);
+  });
+  it("CHEF per kota × skema: dua skema pada batch yang sama ⇒ tanpa skema harga/tautan ambigu (diblokir); dengan skema hanya nilai skema itu yang sah", async () => {
+    const mk = () => world(async (agent) => {
+      await addCardFull(agent, "CHEF-CONTOH");
+      await addBatchFull("CHEF-CONTOH", { batch: "SLO12", skema: "Demi Chef", price: "Rp2.500.000", url: "https://contoh.invalid/demi" });
+      await addBatchFull("CHEF-CONTOH", { batch: "SLO12", skema: "Chef de Partie", price: "Rp3.500.000", url: "https://contoh.invalid/cdp" });
+    });
+    const ambigu = await turn(await mk(), () => jawab("Biayanya Rp2.500.000 ya.", { program: "CHEF-CONTOH", kode_batch: "SLO12" }));
+    expect(ambigu.r).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
+    await resetDb(); mock.reset();
+    const tautanAmbigu = await turn(await mk(), () => jawab("Silakan daftar.", { program: "CHEF-CONTOH", kode_batch: "SLO12", sertakan_tautan: true }));
+    expect(tautanAmbigu.r).toMatchObject({ status: "ditahan", reason: "tautan:batch_ambigu" });
+    await resetDb(); mock.reset();
+    const sah = await turn(await mk(), () => jawab("Biayanya Rp3.500.000 ya.", { program: "CHEF-CONTOH", kode_batch: "SLO12", skema: "Chef de Partie", sertakan_tautan: true }));
+    expect(sah.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toBe("Biayanya Rp3.500.000 ya.\nLink pendaftaran: https://contoh.invalid/cdp");
+    await resetDb(); mock.reset();
+    const tertukar = await turn(await mk(), () => jawab("Biayanya Rp2.500.000 ya.", { program: "CHEF-CONTOH", kode_batch: "SLO12", skema: "Chef de Partie" }));
+    expect(tertukar.r).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
+  });
+  it("C16/C17 + promo: diskon/kuota terbatas, nama sheet, janji waktu, URL bukan tautan baris → ditahan tanpa perbaikan", async () => {
+    const bad: Array<[string, string]> = [
+      ["Ada diskon spesial minggu ini.", "validasi:promo_atau_kuota"],
+      ["Kuota terbatas ya.", "validasi:promo_atau_kuota"],
+      ["Sesuai Kartu Jadwal Aktif ya.", "validasi:nama_sheet_internal"],
+      ["Kami balas dalam 1 jam.", "validasi:janji_waktu"],
+      ["Daftar di www.contoh.invalid ya.", "validasi:url_dari_model"],
+      ["Daftar di https://contoh.invalid/daftar-kpk-palsu ya.", "validasi:url_tidak_sesuai"],
+    ];
+    for (const [text, reason] of bad) {
+      await resetDb(); mock.reset();
+      const t = await turn(await world(), () => jawab(text, { program: "KPK-CONTOH", kode_batch: "B-1" }));
+      expect(t.r, text).toMatchObject({ status: "ditahan", reason });
+      expect(t.p.seen, text).toHaveLength(1);
+      expect(aiSends(), text).toHaveLength(0);
+    }
+  });
+});
+
+describe("@tahap-4 penjaga keluaran (butir 11): perbaikan gaya SATU kali, lalu eskalasi", () => {
+  const panjang = "Satu kalimat. Dua kalimat. Tiga kalimat.";
+  it("pelanggaran gaya → satu panggilan perbaikan (koreksi sistem + draf) → jawaban baru sah terkirim; dua run tercatat dan terhubung", async () => {
+    const x = await world();
+    const t = await turn(x, (n) => (n === 1 ? jawab(panjang) : jawab("Dua kalimat saja. Boleh.")));
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(t.p.seen).toHaveLength(2);
+    expect(sentBody()).toBe("Dua kalimat saja. Boleh.");
+    const last = t.p.seen[1]!.messages;
+    expect(last[last.length - 1]).toMatchObject({ role: "system" });
+    expect(last[last.length - 1]!.content).toContain("KOREKSI SISTEM");
+    expect(last[last.length - 1]!.content).toContain("terlalu_banyak_kalimat");
+    expect(last.some((m) => m.role === "assistant" && m.content.includes("Tiga kalimat"))).toBe(true);
+    expect((await q("select purpose from ai_runs order by created_at")).map((r) => r.purpose)).toEqual(["jawab", "jawab"]);
+    const [a] = await q("select metadata from audit_log where action='ai_reply.committed' and object_id=$1", [t.job]);
+    expect(a.metadata.repairRunId).toBeTruthy();
+  });
+  it("perbaikan masih melanggar → eskalasi (tepat 2 panggilan, tidak berulang); pelanggaran isi tidak diperbaiki; galat perbaikan → eskalasi", async () => {
+    const dua = await turn(await world(), () => jawab(panjang));
+    expect(dua.r).toMatchObject({ status: "ditahan", reason: "validasi:terlalu_banyak_kalimat" });
+    expect(dua.p.seen).toHaveLength(2);
+    expect(aiSends()).toHaveLength(0);
+    await resetDb(); mock.reset();
+    const isi = await turn(await world(), () => jawab("Hubungi 0811 2222 3333."), "nomor admin?"); // guard-operational:allow-g3 — nomor karangan
+    expect(isi.r).toMatchObject({ status: "ditahan", reason: "validasi:data_pribadi" });
+    expect(isi.p.seen).toHaveLength(1);
+    await resetDb(); mock.reset();
+    const galat = await turn(await world(), (n) => (n === 1 ? jawab(panjang) : ({ ok: false, category: "timeout", message: "t", httpStatus: null, latencyMs: 1 } as unknown as CompletionResult)));
+    expect(galat.r).toMatchObject({ status: "ditahan", reason: "validasi:terlalu_banyak_kalimat" });
+    expect(galat.p.seen).toHaveLength(2);
+  });
+});
+
+describe("@tahap-4 penjaga keluaran (butir 11): brief disusun KODE dari template kartu (dikecualikan dari batas gaya)", () => {
+  const TEMPLATE = ["BRIEF {Program}", "Investasi: {Investasi}{jika ada DP: \", DP {DP}\"}", "Pelatihan: {Tanggal diklat}", "Uji kompetensi: {Tanggal uji kompetensi}", "Ditutup {Cut-off}"].join("\n");
+  const mk = (o: { brief?: string | null; priceRule?: string | null; rows?: Array<Parameters<typeof addBatchFull>[1]> } = {}) => world(async (agent) => {
+    await addCardFull(agent, "HR-CONTOH", { brief: o.brief === undefined ? TEMPLATE : o.brief, priceRule: o.priceRule ?? null });
+    for (const r of o.rows ?? [{ price: "Rp1.999.000" }]) await addBatchFull("HR-CONTOH", r);
+  });
+  const ask1 = { program: "HR-CONTOH", kode_batch: "B-1", kirim_brief: true };
+  it("brief diisi dari baris jadwal; baris bernilai kosong dibuang; kalimat banyak tidak diblokir gaya; teks pembuka tetap diperiksa gaya", async () => {
+    const t = await turn(await mk(), () => jawab("Berikut informasinya ya 🙏", ask1), "minta brief");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    const body = sentBody();
+    expect(body.startsWith("Berikut informasinya ya 🙏\n\nBRIEF Program HR-CONTOH\nInvestasi: Rp1.999.000\nPelatihan: 20-22 Jan 2099\nDitutup ")).toBe(true);
+    expect(body).not.toContain("DP");
+    expect(body).not.toContain("Uji kompetensi");
+    expect(body).not.toMatch(/[{}]/);
+    const [a] = await q("select metadata from audit_log where action='ai_reply.committed' and object_id=$1", [t.job]);
+    expect(a.metadata.brief).toMatchObject({ kode: "HR-CONTOH", kodeBatch: "B-1" });
+  });
+  it("DP dan tanggal uji tampil bila ada di baris", async () => {
+    const t = await turn(await mk({ rows: [{ price: "Rp1.999.000", dp: "Rp999.000", exam: "25 Jan 2099" }] }), () => jawab("", ask1), "minta brief");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toContain("Investasi: Rp1.999.000, DP Rp999.000\nPelatihan: 20-22 Jan 2099\nUji kompetensi: 25 Jan 2099");
+  });
+  it("brief gagal ⇒ eskalasi: tanpa template, kolom terlarang/tak dikenal (Kuota), [ISI] tersisa, harga di template ≠ baris, URL di template ≠ tautan baris, batch ambigu, jadwal tidak layak", async () => {
+    const cases: Array<[string, () => ReturnType<typeof mk>, string]> = [
+      ["tanpa template", () => mk({ brief: null }), "brief:tanpa_template"],
+      ["kolom Kuota", () => mk({ brief: "Kuota {Kuota}" }), "brief:kolom_tidak_dikenal:Kuota"],
+      ["kolom asing", () => mk({ brief: "X {Warna}" }), "brief:kolom_tidak_dikenal:Warna"],
+      ["[ISI] tersisa", () => mk({ brief: "Materi: [ISI]" }), "brief:placeholder_tersisa"],
+      ["harga template salah", () => mk({ brief: "Investasi Rp1.000" }), "brief_validasi:nominal_tidak_sesuai"],
+      ["URL template salah", () => mk({ brief: "Daftar https://contoh.invalid/lain" }), "brief_validasi:url_tidak_sesuai"],
+      ["batch ambigu", () => mk({ rows: [{ batch: "B-1", price: "Rp1.999.000" }, { batch: "B-2", price: "Rp2.999.000" }] }), "brief:batch_ambigu"],
+    ];
+    for (const [label, build, reason] of cases) {
+      await resetDb(); mock.reset();
+      const t = await turn(await build(), () => jawab("Ini brief-nya.", label === "batch ambigu" ? { program: "HR-CONTOH", kirim_brief: true } : ask1), "minta brief");
+      expect(t.r, label).toMatchObject({ status: "ditahan", reason });
+      expect(aiSends(), label).toHaveLength(0);
+    }
+    await resetDb(); mock.reset();
+    const x = await mk(); await reviseBatch("cutoff_at = now() - interval '1 hour'");
+    const tl = await turn(x, () => jawab("Ini brief-nya.", ask1), "minta brief");
+    expect(tl.r).toMatchObject({ status: "ditahan", reason: "brief:jadwal_tidak_layak" });
+  });
+  it("program TANPA HARGA tanpa baris jadwal: brief statis terkirim tanpa baris ber-placeholder; harga di template diblokir", async () => {
+    const t = await turn(await mk({ priceRule: "TANPA_HARGA", rows: [], brief: "Pendampingan dapur.\nInvestasi: {Investasi}\nJadwal: {Tanggal diklat}\nTim kami menyusun rencana." }), () => jawab("Berikut gambarannya.", { program: "HR-CONTOH", kirim_brief: true }), "minta brief");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toBe("Berikut gambarannya.\n\nPendampingan dapur.\nTim kami menyusun rencana.");
+    await resetDb(); mock.reset();
+    const bad = await turn(await mk({ priceRule: "TANPA_HARGA", rows: [], brief: "Biaya Rp1.000.000." }), () => jawab("Berikut.", { program: "HR-CONTOH", kirim_brief: true }), "minta brief");
+    expect(bad.r).toMatchObject({ status: "ditahan", reason: "brief_validasi:nominal_tidak_sesuai" });
+  });
+});
+
+describe("@tahap-4 kartu hasil IMPOR (hanya source_text): isi kartu sampai ke model, template brief diekstrak kode (temuan butir 11)", () => {
+  const SRC = (fakta: string) => ["# [KARTU PROGRAM] X", "", "========================================", "1. FAKTA", "========================================", fakta, "",
+    "========================================", "2. TEMPLATE BRIEF X (isi dari baris jadwal, kirim apa adanya)", "========================================",
+    "Kirim bersama flyer dari kolom Flyer baris tersebut. Baris yang nilainya kosong, \"-\", atau [ISI] dihapus dari brief.", "", "🧾 BRIEF {Program}", "💰 Investasi: {Investasi}", "", "========================================", "3. PENUTUP", "========================================", "Selesai."].join("\n");
+  it("model menerima TEKS KARTU hanya untuk kartu relevan (tanpa isi template brief); kartu lain hanya tercantum ringkas", async () => {
+    const x = await world(async (agent) => {
+      await addCardFull(agent, "ALFA-CONTOH", { sourceText: SRC("FAKTA-ALFA-UNIK: alfa memakai metode studio.") });
+      await addCardFull(agent, "BETA-CONTOH", { sourceText: SRC("FAKTA-BETA-UNIK: beta memakai metode lapangan.") });
+    });
+    const t = await turn(x, () => jawab("Alfa memakai metode studio.", { program: "ALFA-CONTOH" }), "Tanya program ALFA-CONTOH dong");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    const sys = t.p.seen[0]!.messages[0]!.content;
+    expect(sys).toContain("FAKTA-ALFA-UNIK");
+    expect(sys).not.toContain("FAKTA-BETA-UNIK");
+    expect(sys).toContain("TEKS KARTU Program ALFA-CONTOH");
+    expect(sys).not.toContain("{Investasi}");
+    expect(sys).not.toContain("Kirim bersama flyer");
+    expect(sys).toContain("template brief disusun oleh sistem");
+  });
+  it("brief dari kartu impor (brief_text kosong): diekstrak dari source_text dan dirender kode; petunjuk flyer tidak ikut terkirim", async () => {
+    const x = await world(async (agent) => { await addCardFull(agent, "ALFA-CONTOH", { sourceText: SRC("fakta") }); await addBatchFull("ALFA-CONTOH", { price: "Rp2.222.000" }); });
+    const t = await turn(x, () => jawab("Berikut brief-nya.", { program: "ALFA-CONTOH", kode_batch: "B-1", kirim_brief: true }), "minta brief ALFA-CONTOH");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toBe("Berikut brief-nya.\n\n🧾 BRIEF Program ALFA-CONTOH\n💰 Investasi: Rp2.222.000");
   });
 });
