@@ -97,7 +97,7 @@ async function skipIntro(escId: string, conversationId: string, reason: string):
  * sebelum kirim (kontrak inti #6): AI masih Off 'eskalasi' pada versi yang dicatat (admin belum mengambil alih), tidak ada balasan admin sejak eskalasi,
  * kill switch, jendela layanan, daftar penerima uji, dan teks pengantar lolos aturan isi. Kill switch diperiksa lagi tepat sebelum Meta dipanggil.
  */
-export async function sendIntro(escId: string, o: { text: string; now?: () => Date }): Promise<IntroOutcome> {
+export async function sendIntro(escId: string, o: { text: string; now?: () => Date; /** Hanya untuk uji: dipanggil setelah pesan tercatat dan SEBELUM Meta dipanggil (mensimulasikan perubahan di antara keduanya). */ beforeSend?: () => Promise<void> }): Promise<IntroOutcome> {
   const db = getDb();
   const claimed = await db.update(aiEscalations).set({ introStatus: "diproses" })
     .where(and(eq(aiEscalations.id, escId), eq(aiEscalations.introStatus, "belum"), eq(aiEscalations.routed, true), eq(aiEscalations.kind, "eskalasi"))).returning();
@@ -139,6 +139,7 @@ export async function sendIntro(escId: string, o: { text: string; now?: () => Da
     });
     if ("stop" in plan) return await skipIntro(esc.id, esc.conversationId, plan.stop);
     const s = plan.send;
+    await o.beforeSend?.();
     const res = await executeSend({
       messageId: s.messageId, channelId: s.channelId, conversationId: esc.conversationId, conn: s.conn, to: s.to, kind: "text", text: o.text, idempotencyKey: s.key, actor: AI_ACTOR, auditObject: "automation",
       preSend: async () => ((await checkAutomation({ channelId: s.channelId, feature: "ai_reply", chatId: esc.conversationId })).blocked ? "kill_switch" : null),

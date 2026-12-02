@@ -28,7 +28,6 @@ const aiSends = () => mock.sends();
 const INTRO_BODIES = new Set(ESCALATION_REASONS.map((r) => renderIntro(r, "Tim Admisi (CONTOH)")));
 const bodyOf = (s: { json?: unknown }) => (s.json as { text: { body: string } }).text.body;
 const answerSends = () => aiSends().filter((s) => !INTRO_BODIES.has(bodyOf(s)));
-const introSends = () => aiSends().filter((s) => INTRO_BODIES.has(bodyOf(s)));
 const AGENT_CONFIG = (team: string, o: Record<string, unknown> = {}) => ({
   skema: "agent-v1", peran: "Admisi (CONTOH)", identitas: "Agen CONTOH", bahasa: "Bahasa Indonesia", nada: "Resmi dan ramah", sapaan: "Bapak/Ibu",
   emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 },
@@ -938,7 +937,17 @@ describe("@tahap-4 eskalasi (butir 12): eskalasi gagal ⇒ 0 pesan + peringatan;
     expect(aiSends()).toHaveLength(1);
     expect((await escRows(conv))[0]).toMatchObject({ intro_status: "terkirim" });
   });
-  it("teks pengantar tidak sah (tautan/nominal/janji waktu) tidak pernah dikirim walau lolos sampai sini; kill switch dinyalakan SAAT pengiriman → pesan dibatalkan PASTI", async () => {
+  it("kill switch dinyalakan SETELAH pengantar tercatat dan SEBELUM Meta dipanggil → pesan dibatalkan PASTI (0 panggilan Meta), status pengantar gagal", async () => {
+    const x = await world();
+    const { conv } = await ask(x, "halo");
+    const esc = await manualEscalation(conv, x.team);
+    const out = await sendIntro(esc, { text: renderIntro("default", TIM), beforeSend: async () => { await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values('global','',true,'uji',now())"); } });
+    expect(out).toMatchObject({ status: "gagal", reason: "kill_switch" });
+    expect(aiSends()).toHaveLength(0);
+    expect((await escRows(conv))[0]).toMatchObject({ intro_status: "gagal" });
+    expect((await q("select status, error_category from messages where id=$1", [(await escRows(conv))[0].intro_message_id]))[0]).toMatchObject({ status: "gagal", error_category: "kill_switch" });
+  });
+  it("teks pengantar tidak sah (tautan/nominal/janji waktu) tidak pernah dikirim walau lolos sampai sini", async () => {
     for (const bad of ["Lihat https://contoh.invalid ya.", "Biaya Rp1.000.000 ya.", "Kami balas dalam 2 jam ya."]) {
       await resetDb(); mock.reset();
       const x = await world();
