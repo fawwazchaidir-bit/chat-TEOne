@@ -70,3 +70,5 @@ Audit butir 10 + 11 + 12 (berurutan). Butir 13 (simulator terisolasi), 14 (harne
 ## Verifikasi penuh
 `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks` seluruh riwayat: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1087 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **542**/3.
 **Riwayat:** putaran pertama gagal 4 langkah (guard G3: nomor karangan tanpa penanda per baris di tes baru; 2 tes penjaga turunannya; E2E G3: temuan M3-12-G). Ketiganya diperbaiki dan seluruh verifikasi diulang dari awal.
+
+**Verifikasi penuh setelah perbaikan audit (gabungan dengan perbaikan #35):** `verify-all` 10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan (gitleaks, alat tidak ada di sandbox; bukan bukti lulus). **Vitest 1095 lulus / 0 gagal / 0 dilewati**, E2E 13 lulus (+7 placeholder resmi). Baseline `@tahap-4` 542 → **550**; tag lain tidak berubah.
