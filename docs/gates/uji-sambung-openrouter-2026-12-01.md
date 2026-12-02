@@ -49,3 +49,24 @@ Setelah uji, model bawaan staging (`AI_DEFAULT_MODEL`) diatur ke `openai/gpt-6-l
 
 ## Larangan yang diperiksa
 Laporan tidak memuat kunci, nomor telepon, atau data pelanggan. Tidak ada akses ke nomor Admisi/Hotline atau Halo AI. Probe memakai kalimat tetap tanpa data pelanggan.
+
+## Pemeriksaan bukti `docs/reports/bukti/ai-probe-staging-2026-12-01.md` — 2 Desember 2026
+**Diperiksa:** branch `claude/wizardly-brahmagupta-8huu48` @ `06d869d` (ditulis sesi pemandu operator; bukan pembangun, bukan auditor). Probe ketiga: `ai_runs` `ce3bee2b-…`, `openai/gpt-6-luna`, `ok`, HTTP 200, token 14/5/19, `cost_usd` 0.000004, `request_ref` terisi.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Klaim perilaku kode dicocokkan dengan `cbade3d` (`provider/openrouter.ts` baris 58, 72, 83, 86, 100, 135–137) | **Sesuai**: `usage.include`, `provider.data_collection`, `nonNegNum(usage.cost)`, `servedModel`/`servedProvider`/`requestRef`, 402 → `kredit_habis` |
+| Konsistensi keluaran probe ↔ baris `ai_runs` | **Sesuai** (model, penyedia, token, biaya, latensi 1554 ms, dicatat sebelum panggilan) |
+| Rahasia / data pelanggan / nomor operasional | Tidak ada. Hanya panjang kunci (73) yang disebut; itu format publik, tidak bermakna sebagai rahasia |
+| Penandaan status jujur (AGENTS §4) | Ya: yang belum terbukti (402, galat 4xx/5xx, satuan USD, penegakan `data_collection`) dinyatakan terbuka |
+
+**Kesimpulan:** dokumen ini **memenuhi syarat ke-3 D-40** ("hasil `ai:probe` di staging tercatat"). Ketiga syarat D-40 sebelum butir 10 kini terpenuhi; butir 10 boleh memanggil `runCompletion`, dengan PR-nya sendiri diaudit sebelum merge (E-4).
+
+**Status temuan:**
+- **F-5: Tertutup untuk jalur sukses.** `usage.cost` dilaporkan untuk panggilan sukses. `AI_UNKNOWN_RUN_COST_USD=0.05` tetap sebagai pengaman (ASUMSI) untuk panggilan yang biayanya tak diketahui; ditinjau ulang dengan data `ai_runs` setelah uji D-21.
+- **M2-7-A: Tertutup sebagian**, sesuai usulan dokumen. Jalur galat (terutama 402) tetap terbuka. Tidak perlu dipicu sengaja: batas USD 20 ditegakkan lebih dulu oleh penjaga aplikasi (butir 8); 402 adalah lapis kedua.
+- **OR-1 tetap terbuka.** Satuan USD dan besaran biaya belum dicocokkan dengan dashboard OpenRouter. Biaya Haiku (24/4 token) dan Luna (14/5 token) sama-sama 0.000004, sehingga pencocokan tetap perlu.
+
+**Catatan rendah (koreksi dokumen bukti, tidak menghalangi):** §5 menyebut model `anthropic/...` "belum diuji", padahal probe 1 Des `038e4505-…` (`anthropic/claude-haiku-5-5` → `anthropic/claude-haiku-5.5`, penyedia Claude Platform on AWS, biaya dilaporkan) berhasil. Tambahkan rujukan ke dokumen ini.
+
+**Proses:** branch `claude/wizardly-brahmagupta-8huu48` belum punya PR. Bukti ini baru sah sebagai catatan gate setelah masuk `main` lewat PR.
