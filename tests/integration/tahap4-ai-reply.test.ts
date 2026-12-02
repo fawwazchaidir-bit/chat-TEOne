@@ -621,6 +621,26 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
     const tertukar = await turn(await mk(), () => jawab("Biayanya Rp2.500.000 ya.", { program: "CHEF-CONTOH", kode_batch: "SLO12", skema: "Chef de Partie" }));
     expect(tertukar.r).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
   });
+  it("beberapa batch ber-harga berbeda pada satu KODE: `kode_batch` memilih batch; harga batch lain/tanpa batch diblokir", async () => {
+    const mk = () => world(async (agent) => {
+      await addCardFull(agent, "TOTL6-CONTOH");
+      await addBatchFull("TOTL6-CONTOH", { batch: "B-5", price: "Rp3.399.000", url: "https://contoh.invalid/b5" });
+      await addBatchFull("TOTL6-CONTOH", { batch: "B-20", price: "Rp3.599.000", url: "https://contoh.invalid/b20" });
+    });
+    const sah = await turn(await mk(), () => jawab("Batch ini Rp3.599.000 ya.", { program: "TOTL6-CONTOH", kode_batch: "B-20", sertakan_tautan: true }));
+    expect(sah.r).toMatchObject({ status: "selesai" });
+    expect(sentBody()).toBe("Batch ini Rp3.599.000 ya.\nLink pendaftaran: https://contoh.invalid/b20");
+    for (const [text, extra, reason] of [
+      ["Batch ini Rp3.399.000 ya.", { kode_batch: "B-20" }, "validasi:nominal_tidak_sesuai"], // harga batch lain
+      ["Batch ini Rp3.599.000 ya.", {}, "validasi:nominal_tidak_sesuai"], // tanpa batch ⇒ ambigu
+      ["Batch ini Rp3.599.000 ya.", { kode_batch: "B-99" }, "validasi:nominal_tidak_sesuai"], // batch tidak ada
+    ] as Array<[string, Record<string, unknown>, string]>) {
+      await resetDb(); mock.reset();
+      const t = await turn(await mk(), () => jawab(text, { program: "TOTL6-CONTOH", ...extra }));
+      expect(t.r, `${text} ${JSON.stringify(extra)}`).toMatchObject({ status: "ditahan", reason });
+      expect(aiSends()).toHaveLength(0);
+    }
+  });
   it("C16/C17 + promo: diskon/kuota terbatas, nama sheet, janji waktu, URL bukan tautan baris → ditahan tanpa perbaikan", async () => {
     const bad: Array<[string, string]> = [
       ["Ada diskon spesial minggu ini.", "validasi:promo_atau_kuota"],
