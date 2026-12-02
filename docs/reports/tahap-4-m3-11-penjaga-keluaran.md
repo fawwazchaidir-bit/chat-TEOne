@@ -23,7 +23,7 @@ Harga dan tautan dari model kini hanya lolos bila **persis** sama dengan baris t
 | Perilaku dengan model nyata | **Belum dapat diuji** (butir 14–15) |
 
 ## 4. Hasil pengujian
-Tes baru `@tahap-4`: lihat bagian verifikasi penuh. **Uji mutasi manual: 27 mutan; 26 tertangkap, 1 setara fungsional** (pemeriksaan akhir `guardFinal` dibuang: tiap bagian teks sudah diperiksa sebelumnya, lapis cadangan). Putaran pertama: 24 tertangkap; mutan "filter kode batch dilepas" **lolos** ⇒ tes pemilihan batch ditambah ⇒ tertangkap; mutan angka dieja salah pasang ⇒ diperbaiki ⇒ tertangkap.
+Tes baru `@tahap-4`: **+39** (baseline Vitest 474 → **513**; Playwright tetap 3, tanpa UI baru): 24 unit penjaga/brief/ekstraksi/relevansi + 15 integrasi (harga persis, kode mirip, TANPA HARGA, CHEF skema, pemilihan batch, promo/sheet, perbaikan sekali, brief, kartu impor). **Uji mutasi manual: 27 mutan; 26 tertangkap, 1 setara fungsional** (pemeriksaan akhir `guardFinal` dibuang: tiap bagian teks sudah diperiksa sebelumnya, lapis cadangan). Putaran pertama: 24 tertangkap; mutan "filter kode batch dilepas" **lolos** ⇒ tes pemilihan batch ditambah ⇒ tertangkap; mutan angka dieja salah pasang ⇒ diperbaiki ⇒ tertangkap.
 **Nyata:** tidak ada.
 
 ## 5. CCP Tahap 4 yang disentuh
@@ -56,3 +56,6 @@ Tidak ada akses Meta/Halo AI; semua nomor/URL uji karangan (`contoh.invalid`; G3
 
 ## 12. Prasyarat berikutnya
 Audit butir 10 + 11 (bersama, lihat M3-11-A). Butir 12 (eskalasi terstruktur, routing, notifikasi, pesan pengantar) bertumpuk di branch ini.
+
+## Verifikasi penuh
+`PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh` pada commit sebelum baseline ini: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks` seluruh riwayat: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1058 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **513**/3.
