@@ -18,23 +18,12 @@ import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
 import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, recipientAllowed, setAiState } from "@/modules/conversations-messages";
 import { evaluateReplyLimit } from "./reply-limit";
+import { ACTOR, cancelJob, setJob } from "./job-util";
+import { runAiReplyJob, type AiReplyDeps } from "./ai-reply";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 
 export const SIM_TEXT = "[SIMULASI] Terima kasih, pesan Anda sudah kami terima. Ini balasan uji otomatis, bukan balasan AI sungguhan.";
 const MAX_ATTEMPTS = 3;
-const ACTOR = { actorLabel: "sistem:ai-simulasi" } as const;
-
-type Job = typeof automationJobs.$inferSelect;
-
-async function setJob(id: string, patch: Partial<Pick<Job, "status" | "statusReason" | "outboundMessageId">>) {
-  await getDb().update(automationJobs).set({ ...patch, updatedAt: new Date(), lockedUntil: null }).where(eq(automationJobs.id, id));
-}
-
-async function cancelJob(job: Job, reason: string, result: "denied" | "failure" = "denied") {
-  await setJob(job.id, { status: "dibatalkan", statusReason: reason });
-  await writeAudit(getDb(), { ...ACTOR, action: "automation.job_cancelled", objectType: "automation_job", objectId: job.id, result, metadata: { reason, conversationId: job.conversationId, kind: job.kind } });
-  return { status: "dibatalkan" as const, reason };
-}
 
 /** Membuat job simulasi untuk pesan pemicu (idempoten: UNIQUE(kind, trigger_message_id)). Mengembalikan id job baru atau null. */
 export async function createSimJob(c: { id: string; channelId: string; aiVersion: number }, triggerMessageId: string): Promise<string | null> {
@@ -46,12 +35,20 @@ export async function createSimJob(c: { id: string; channelId: string; aiVersion
   return row?.id ?? null;
 }
 
-export async function runAutomationJob(jobId: string): Promise<{ status: string; reason?: string }> {
+export async function runAutomationJob(jobId: string, deps: AiReplyDeps = {}): Promise<{ status: string; reason?: string }> {
   const db = getDb();
+  // Pemrosesan BERURUTAN per percakapan untuk jawaban AI (prompt §11): job `ai_reply` hanya diklaim bila tidak ada job `ai_reply` lain pada percakapan itu yang sedang
+  // diproses dan tidak ada yang lebih awal masih menunggu. Job simulasi tidak berubah perilakunya.
   const [job] = await db.update(automationJobs)
     .set({ status: "diproses", attempts: sql`${automationJobs.attempts} + 1`, lockedUntil: sql`now() + interval '2 minutes'`, updatedAt: new Date() })
-    .where(and(eq(automationJobs.id, jobId), eq(automationJobs.status, "menunggu"), lte(automationJobs.runAfter, sql`now()`))).returning();
+    .where(and(
+      eq(automationJobs.id, jobId), eq(automationJobs.status, "menunggu"), lte(automationJobs.runAfter, sql`now()`),
+      sql`(${automationJobs.kind} <> 'ai_reply' OR NOT EXISTS (
+        SELECT 1 FROM automation_jobs o WHERE o.conversation_id = ${automationJobs.conversationId} AND o.kind = 'ai_reply' AND o.id <> ${automationJobs.id}
+          AND (o.status = 'diproses' OR (o.status = 'menunggu' AND (o.created_at, o.id) < (${automationJobs.createdAt}, ${automationJobs.id})))))`,
+    )).returning();
   if (!job) return { status: "tidak_diklaim" };
+  if (job.kind === "ai_reply") return await runAiReplyJob(job, deps);
 
   try {
     if (!(await isFeatureEnabled("ai_simulation"))) return await cancelJob(job, "fitur_mati");

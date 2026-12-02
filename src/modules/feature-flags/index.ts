@@ -15,6 +15,7 @@ export const FEATURE_FLAGS = [
   { key: "history_sync", label: "Sinkronisasi kontak & riwayat coexistence (SMB App Data API; sekali pakai per nomor)", stage: 2 },
   { key: "inbox", label: "Inbox & routing", stage: 3 },
   { key: "ai_agents", label: "AI agent", stage: 4 },
+  { key: "ai_answers", label: "Jawaban AI (pipeline jawab Tahap 4; mengirim ke pelanggan di channel yang ditempati agent)", stage: 4 },
   { key: "ai_simulation", label: "Simulasi AI (khusus uji; tidak pernah di production)", stage: 3 },
   { key: "labels_pipelines", label: "Label, pipeline & laporan", stage: 5 },
   { key: "follow_up", label: "Template & follow-up", stage: 6 },

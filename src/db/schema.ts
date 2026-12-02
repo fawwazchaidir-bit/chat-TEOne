@@ -675,7 +675,7 @@ export const automationJobs = pgTable(
     uniqueIndex("automation_jobs_trigger_unique").on(t.kind, t.triggerMessageId),
     index("automation_jobs_queue_idx").on(t.status, t.runAfter),
     index("automation_jobs_conversation_idx").on(t.conversationId),
-    check("automation_jobs_kind", sql`${t.kind} IN ('ai_sim')`),
+    check("automation_jobs_kind", sql`${t.kind} IN ('ai_sim','ai_reply')`),
     check("automation_jobs_status", sql`${t.status} IN ('menunggu','diproses','dikirim','belum_pasti','selesai','dibatalkan','ditahan','gagal')`),
   ],
 );

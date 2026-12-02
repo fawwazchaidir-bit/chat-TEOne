@@ -1,0 +1,483 @@
+/**
+ * @tahap-4 Pipeline jawaban AI (butir 10, ADR-0022; kontrak inti #4/#6/#7; prompt §11 sepuluh pemeriksaan; prompt §5 pergantian agent; D-38 sapaan).
+ * Model = provider TIRUAN yang disuntikkan (tanpa jaringan, tanpa kunci); Meta = mock Graph lokal. Hasil = TERBUKTI SIMULASI.
+ * Job dibuat oleh subscriber pesan pelanggan dengan jeda besar (AI_REPLY_DELAY_MS) lalu dijalankan eksplisit oleh tes agar urutan dapat dikendalikan.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { closeDb } from "@/db/client";
+import { resetEnvCacheForTests } from "@/lib/env";
+import { createMockProvider, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
+import { runAutomationJob } from "@/modules/automation";
+import { resetAccessCacheForTests } from "@/modules/conversations-messages";
+import { MockGraph } from "../helpers/mock-graph";
+import { ownerQuery, resetDb } from "../helpers/db";
+import { convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
+import { CUSTOMER, secAgo } from "../helpers/whatsapp";
+
+const mock = new MockGraph();
+const prev = { ...process.env };
+beforeAll(async () => { await mock.start(); process.env.META_GRAPH_BASE_URL = mock.url; });
+afterAll(async () => { await mock.stop(); process.env = { ...prev }; resetEnvCacheForTests(); await closeDb(); });
+beforeEach(async () => { await resetDb(); mock.reset(); resetAccessCacheForTests(); process.env.AI_REPLY_DELAY_MS = "300000"; delete process.env.AI_MONTHLY_BUDGET_USD; resetEnvCacheForTests(); });
+afterEach(() => { resetEnvCacheForTests(); });
+
+const q = async (sql: string, p: unknown[] = []) => (await ownerQuery(sql, p)).rows;
+const aiSends = () => mock.sends();
+const AGENT_CONFIG = (team: string, o: Record<string, unknown> = {}) => ({
+  skema: "agent-v1", peran: "Admisi (CONTOH)", identitas: "Agen CONTOH", bahasa: "Bahasa Indonesia", nada: "Resmi dan ramah", sapaan: "Bapak/Ibu",
+  emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 },
+  instruksi: "Jawab hanya dari sumber yang diizinkan.", eskalasi: [{ alasan: "default", timId: team }], ...o,
+});
+const URL_PENDAFTARAN = "https://contoh.invalid/daftar-kpk";
+
+/** Agent + versi 1. Sumber hanya boleh ditambah saat versi DRAFT (trigger DB), jadi `publish:false` memberi kesempatan menambah sumber lalu `publishVersion`. */
+async function newAgent(team: string, name: string, o: { publish?: boolean } = {}) {
+  const id = (await q("insert into ai_agents(name) values($1) returning id", [name]))[0].id as string;
+  const v = (await q("insert into ai_agent_versions(agent_id, version_no, config) values($1,1,$2) returning id", [id, JSON.stringify(AGENT_CONFIG(team))]))[0].id as string;
+  const a = { id, versionId: v };
+  if (o.publish !== false) await publishVersion(a);
+  return a;
+}
+const publishVersion = (a: { versionId: string }) => ownerQuery("update ai_agent_versions set status='terbit', published_by=$2, published_at=now() where id=$1", [a.versionId, randomUUID()]);
+async function place(channelId: string, agentId: string, assignedAgoMin = 60) {
+  return (await q("insert into ai_channel_agents(channel_id, agent_id, assigned_at) values($1,$2, now() - ($3 * interval '1 minute')) returning id", [channelId, agentId, assignedAgoMin]))[0].id as string;
+}
+async function addCard(agent: { id: string; versionId: string }, code: string, o: { optIn?: boolean; status?: string } = {}) {
+  const c = (await q("insert into program_cards(code) values($1) returning id", [code]))[0].id as string;
+  await ownerQuery("insert into program_card_versions(program_card_id, version_no, name, category, mode, location, requirements) values($1,1,$2,'Pelatihan','online','Zoom','KTP')", [c, `Program ${code}`]);
+  await ownerQuery("update program_card_versions set status='terbit', published_by=$2, published_at=now() where program_card_id=$1", [c, randomUUID()]);
+  await ownerQuery("update program_cards set status = $2 where id = $1", [c, o.status ?? "aktif"]);
+  await ownerQuery("insert into program_card_codes(program_card_id, kode) values($1,$2)", [c, code]);
+  if (o.optIn !== false) await ownerQuery("insert into program_card_agents(program_card_id, agent_id) values($1,$2)", [c, agent.id]);
+  await ownerQuery("insert into ai_agent_version_sources(version_id, program_card_id) values($1,$2)", [agent.versionId, c]);
+  return c;
+}
+/** Mengubah baris jadwal TERBIT: kembali ke draft, ubah, terbitkan ulang (pola resmi trigger `te_batch_guard`). */
+async function reviseBatch(setSql: string) {
+  await ownerQuery("update program_batches set publish_status='draft', published_by=null, published_at=null, version = version + 1");
+  await ownerQuery(`update program_batches set ${setSql}, version = version + 1`);
+  await ownerQuery("update program_batches set publish_status='terbit', published_by=$1, published_at=now(), version = version + 1", [randomUUID()]);
+}
+async function addBatch(kode: string, o: { cutoffDays?: number; url?: string | null; batch?: string } = {}) {
+  const days = o.cutoffDays ?? 10;
+  await ownerQuery(
+    `insert into program_batches(kode, batch_code, program, skema, kota, manual_status, cutoff_at, training_dates, registration_url, price_text, internal_note, publish_status, published_by, published_at)
+     values($1,$2,'Program contoh','Skema contoh','Bandung','buka', now() + ($3 * interval '1 day'), '20-22 Jan 2099', $4, 'Rp9.999.999', 'CATATAN-INTERNAL-RAHASIA', 'terbit', $5, now())`,
+    [kode, o.batch ?? "B-1", days, o.url === undefined ? URL_PENDAFTARAN : o.url, randomUUID()]);
+}
+async function addKnowledge(agent: { id: string; versionId: string }, title: string, text: string, o: { optIn?: boolean; scope?: "shared" | "agent"; owner?: string } = {}) {
+  const scope = o.scope ?? "shared";
+  const s = (await q("insert into knowledge_sources(title, scope, owner_agent_id, kind, status) values($1,$2,$3,'teks','draft') returning id", [title, scope, scope === "agent" ? (o.owner ?? agent.id) : null]))[0].id as string;
+  await ownerQuery("insert into knowledge_source_versions(source_id, version_no, content_text) values($1,1,$2)", [s, text]);
+  await ownerQuery("update knowledge_source_versions set status='terbit', published_by=$2, published_at=now() where source_id=$1", [s, randomUUID()]);
+  await ownerQuery("update knowledge_sources set status='aktif' where id=$1", [s]);
+  if (scope === "shared" && o.optIn !== false) await ownerQuery("insert into knowledge_source_agents(source_id, agent_id) values($1,$2)", [s, agent.id]);
+  await ownerQuery("insert into ai_agent_version_sources(version_id, knowledge_source_id) values($1,$2)", [agent.versionId, s]);
+  return s;
+}
+
+async function world(extra?: (agent: { id: string; versionId: string }, team: string) => Promise<void>) {
+  await enableFlag("ai_answers");
+  const w = await inboxWorld();
+  const team = await makeTeam("Tim Admisi (CONTOH)", { channelIds: [w.chA.id] });
+  const agent = await newAgent(team, "Chelsea CONTOH", { publish: false });
+  await addCard(agent, "KPK-CONTOH");
+  await addBatch("KPK-CONTOH");
+  await addKnowledge(agent, "Panduan CONTOH", "Pelatihan KPK-CONTOH berlangsung online melalui Zoom dan memberikan sertifikat kompetensi.");
+  if (extra) await extra(agent, team);
+  await publishVersion(agent);
+  const placementId = await place(w.chA.id, agent.id);
+  return { w, team, agent, placementId };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+/** Pesan pelanggan masuk → subscriber membuat job `ai_reply` (jeda besar: belum berjalan). Mengembalikan id percakapan dan job terbaru. */
+async function ask(w: World, text: string, o: { ts?: string } = {}) {
+  await inbound({ text, ts: o.ts });
+  const conv = await convId(w.w.chA.id);
+  const job = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' order by created_at desc, id desc limit 1", [conv]))[0]?.id as string | undefined;
+  return { conv, job };
+}
+const fast = (jobId: string) => ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [jobId]);
+const jobRow = async (id: string) => (await q("select status, status_reason from automation_jobs where id=$1", [id]))[0];
+
+const ok = (text: string): CompletionResult => ({ ok: true, text, finishReason: "stop", servedModel: "mock/model", servedProvider: "mock", requestRef: "r", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0 }, httpStatus: 200, latencyMs: 1 });
+const jawab = (teks: string, o: Record<string, unknown> = {}) => ok(JSON.stringify({ keputusan: "jawab", teks, program: null, kode_batch: null, sertakan_tautan: false, ...o }));
+const eskalasi = (alasan: string, ringkasan = "ringkasan uji") => ok(JSON.stringify({ keputusan: "eskalasi", alasan, ringkasan }));
+/** Provider penangkap: mencatat semua permintaan; `respond` menentukan jawaban. */
+function prov(respond: (req: CompletionRequest, n: number) => CompletionResult | Promise<CompletionResult>) {
+  const seen: CompletionRequest[] = [];
+  const provider: AiProvider = createMockProvider((req) => { seen.push(req); return respond(req, seen.length); });
+  return { provider, seen };
+}
+const run = (jobId: string, provider: AiProvider) => runAutomationJob(jobId, { provider });
+const escalations = (conv: string) => q("select metadata from audit_log where action='conversation.ai_escalated' and object_id=$1 and actor_label='sistem:ai-jawab' order by id", [conv]);
+const aiState = async (conv: string) => (await q("select ai_status, ai_off_reason, ai_version from conversations where id=$1", [conv]))[0];
+
+describe("@tahap-4 pipeline jawab: alur utama dan jejak", () => {
+  it("pesan pelanggan → job → konteks dari sumber terizin → jawaban terkirim lewat titik komit; ai_runs mencatat agent, versi, sumber; audit memuat pemeriksaan yang lolos", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "Apakah pelatihan KPK-CONTOH online?");
+    expect(job).toBeTruthy();
+    expect((await jobRow(job!)).status).toBe("menunggu"); // jeda besar: belum berjalan
+    const p = prov(() => jawab("Pelatihan KPK-CONTOH berlangsung online melalui Zoom. Boleh saya tahu nama dan kota asal Bapak/Ibu?"));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "selesai" });
+    expect(p.seen).toHaveLength(1);
+    expect(aiSends()).toHaveLength(1);
+    expect((aiSends()[0]!.json as { text: { body: string } }).text.body).toContain("berlangsung online");
+    expect((await q("select source, direction, status from messages where conversation_id=$1 and direction='keluar'", [conv]))).toEqual([{ source: "ai", direction: "keluar", status: expect.stringMatching(/diterima_api|terkirim|diterima|dibaca|diproses/) }]);
+    const [r] = await q("select purpose, agent_id, agent_version_id, source_versions, status from ai_runs order by created_at desc limit 1");
+    expect(r).toMatchObject({ purpose: "jawab", agent_id: x.agent.id, agent_version_id: x.agent.versionId, status: "ok" });
+    expect((r.source_versions as Array<{ tipe: string }>).map((s) => s.tipe).sort()).toEqual(["kartu", "knowledge"]);
+    const [a] = await q("select metadata from audit_log where action='ai_reply.committed' and object_id=$1", [job]);
+    expect(a.metadata).toMatchObject({ agentId: x.agent.id, agentVersionId: x.agent.versionId, validasi: "lolos" });
+    expect(a.metadata.checks).toEqual(["ai_aktif", "channel_agent_aktif", "agent_ditetapkan", "kill_switch", "pesan_layak", "admin_belum_ambil_alih", "jendela_terbuka", "penerima_uji", "batas_balasan"]);
+  });
+
+  it("flag `ai_answers` mati (bawaan): tidak ada job dibuat dan tidak ada jawaban; tanpa penempatan agent: tidak ada job", async () => {
+    const x = await world();
+    await ownerQuery("delete from feature_flag_overrides where key='ai_answers'");
+    expect((await ask(x, "halo")).job).toBeUndefined();
+    await enableFlag("ai_answers");
+    await ownerQuery("update ai_channel_agents set ended_at = now() where id = $1", [x.placementId]);
+    expect((await ask(x, "halo lagi", { ts: secAgo(2) })).job).toBeUndefined();
+    expect(aiSends()).toHaveLength(0);
+  });
+
+  it("sapaan D-38: instruksi menanyakan nama+kota dan default 'Bapak/Ibu'; nama/kota yang DIKETIK pelanggan ikut ke model; nama profil WhatsApp dan nomor TIDAK; telepon yang diketik disamarkan", async () => {
+    const x = await world();
+    await inbound({ text: "Nama saya Budi, dari Bandung. HP saya 0812-3456-7890", name: "NAMA-PROFIL-WA-RAHASIA" }); // guard-operational:allow-g3 — nomor karangan uji penyamaran
+    const conv = await convId(x.w.chA.id);
+    const job = (await q("select id from automation_jobs where conversation_id=$1", [conv]))[0].id as string;
+    const p = prov(() => jawab("Terima kasih Pak Budi."));
+    await fast(job);
+    await run(job, p.provider);
+    const sent = JSON.stringify(p.seen[0]);
+    const system = p.seen[0]!.messages[0]!.content;
+    expect(system).toContain('sapaan bawaan "Bapak/Ibu"');
+    expect(system).toContain("tanyakan keduanya dengan sopan dalam SATU pertanyaan");
+    expect(sent).toContain("Budi");
+    expect(sent).toContain("Bandung");
+    expect(sent).toContain("[NOMOR_TELEPON]");
+    expect(sent).not.toContain("0812");
+    expect(sent).not.toContain("NAMA-PROFIL-WA-RAHASIA");
+    expect(sent).not.toContain(CUSTOMER);
+  });
+});
+
+describe("@tahap-4 pipeline jawab: penyaringan sumber SEBELUM model (prompt §9, akses dua arah)", () => {
+  it("hanya sumber yang dipilih versi agent DAN mengizinkan agent; kartu diarsipkan/tanpa izin, knowledge agent lain, dan jadwal tertutup tidak masuk; harga, tautan, dan catatan internal tidak pernah dikirim ke model", async () => {
+    const x = await world(async (agent, team) => {
+      await addCard(agent, "TANPA-IZIN", { optIn: false });
+      await addCard(agent, "ARSIP-CONTOH", { status: "diarsipkan" });
+      await addBatch("KPK-CONTOH", { batch: "B-LEWAT", cutoffDays: -2 });
+      const other = await newAgent(team, "Agent Uji Kedua", { publish: false });
+      await addKnowledge(other, "Rahasia Agent Lain", "RAHASIA-KHUSUS-AGENT-LAIN pelatihan KPK-CONTOH", { scope: "agent", owner: other.id });
+      await publishVersion(other);
+      await addKnowledge(agent, "Shared Tanpa Izin", "RAHASIA-SHARED-TANPA-IZIN pelatihan KPK-CONTOH", { optIn: false });
+    });
+    const { job } = await ask(x, "pelatihan KPK-CONTOH");
+    const p = prov(() => jawab("Boleh."));
+    await fast(job!);
+    await run(job!, p.provider);
+    const all = JSON.stringify(p.seen);
+    expect(all).toContain("KPK-CONTOH");
+    expect(all).toContain("Panduan CONTOH");
+    for (const bad of ["TANPA-IZIN", "ARSIP-CONTOH", "B-LEWAT", "RAHASIA-KHUSUS-AGENT-LAIN", "RAHASIA-SHARED-TANPA-IZIN", "Rp9.999.999", "contoh.invalid", "CATATAN-INTERNAL-RAHASIA"]) expect(all, bad).not.toContain(bad);
+    expect(all).toContain("kode_batch B-1"); // jadwal terbuka efektif ada
+  });
+});
+
+describe("@tahap-4 pipeline jawab: tautan hanya dari kode (ADR-0011 §4)", () => {
+  it("jadwal layak + model meminta tautan → URL dari BARIS JADWAL disisipkan kode (bukan model); URL buatan model ditolak", async () => {
+    const x = await world();
+    const { job } = await ask(x, "Saya mau daftar KPK-CONTOH");
+    const p = prov(() => jawab("Silakan daftar melalui tautan berikut.", { program: "KPK-CONTOH", kode_batch: "B-1", sertakan_tautan: true }));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "selesai" });
+    expect((aiSends()[0]!.json as { text: { body: string } }).text.body).toBe(`Silakan daftar melalui tautan berikut.\nLink pendaftaran: ${URL_PENDAFTARAN}`);
+    const x2 = await world().catch(() => null); void x2;
+  });
+  it("URL tulisan model → ditahan (validasi:url_dari_model), AI Off 'eskalasi', tidak ada pesan terkirim", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "link daftar?");
+    const p = prov(() => jawab("Daftar di https://palsu.example/daftar ya."));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "validasi:url_dari_model" });
+    expect(aiSends()).toHaveLength(0);
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect((await escalations(conv)).map((e) => e.metadata.reason)).toEqual(["validasi:url_dari_model"]);
+  });
+  it("jadwal tidak layak (cut-off lewat) / program tidak diizinkan / tautan tanpa program → tidak ada tautan, ditahan + AI Off", async () => {
+    for (const [label, setup, resp, reason] of [
+      ["cut-off lewat", async () => { await reviseBatch("cutoff_at = now() - interval '1 hour'"); }, jawab("Silakan.", { program: "KPK-CONTOH", kode_batch: "B-1", sertakan_tautan: true }), "tautan:jadwal_tidak_layak"],
+      ["URL kosong", async () => { await reviseBatch("registration_url = null"); }, jawab("Silakan.", { program: "KPK-CONTOH", kode_batch: "B-1", sertakan_tautan: true }), "tautan:jadwal_tidak_layak"],
+      ["program asing", async () => undefined, jawab("Silakan.", { program: "PROGRAM-LAIN", kode_batch: "B-1", sertakan_tautan: true }), "tautan:program_tidak_diizinkan"],
+      ["tanpa program", async () => undefined, jawab("Silakan.", { sertakan_tautan: true }), "tautan:program_tidak_diizinkan"],
+    ] as const) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      await (setup as () => Promise<void>)();
+      const { conv, job } = await ask(x, "daftar KPK-CONTOH");
+      const p = prov(() => resp);
+      await fast(job!);
+      expect(await run(job!, p.provider), label).toMatchObject({ status: "ditahan", reason });
+      expect(aiSends(), label).toHaveLength(0);
+      expect((await aiState(conv)).ai_status, label).toBe("off");
+    }
+  });
+});
+
+describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal satu ⇒ TIDAK kirim", () => {
+  const stops = async (setup: (x: World, conv: string, job: string) => Promise<void>, reason: string, o: { modelCalls?: number; text?: string } = {}) => {
+    const x = await world();
+    const { conv, job } = await ask(x, o.text ?? "tanya program");
+    await setup(x, conv, job!);
+    const p = prov(() => jawab("Baik."));
+    await fast(job!);
+    const r = await run(job!, p.provider);
+    expect(r, reason).toMatchObject({ status: "dibatalkan", reason });
+    expect(aiSends(), reason).toHaveLength(0);
+    expect(p.seen.length, `${reason}: panggilan model`).toBe(o.modelCalls ?? 0); // gagal SEBELUM model ⇒ biaya tidak keluar
+    expect((await q("select count(*)::int n from messages where conversation_id=$1 and source='ai'", [conv]))[0].n).toBe(0);
+    return { x, conv, job: job!, p };
+  };
+
+  it("#1 AI Off (pengambilalihan) sebelum job berjalan → dibatalkan, model tidak dipanggil", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("update conversations set ai_status='off', ai_off_reason='admin_mengambil_alih', ai_version = ai_version + 1 where id=$1", [conv]); }, "ai_off");
+  });
+  it("#1 status AI berubah (Off lalu Aktif lagi) → versi beda → job lama dibatalkan", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("update conversations set ai_version = ai_version + 2, ai_boundary_at = now() - interval '1 second' where id=$1", [conv]); }, "versi_berubah");
+  });
+  it("#2 channel diarsipkan → dibatalkan; agent terbit ulang (versi baru) → hasil agent lama tidak dikirim", async () => {
+    await stops(async (x) => { await ownerQuery("update channels set archived_at = now() where id=$1", [x.w.chA.id]); }, "channel_tidak_aktif");
+    await resetDb(); mock.reset();
+    await stops(async (x) => {
+      await ownerQuery("update ai_agent_versions set status='diganti' where id=$1", [x.agent.versionId]);
+      const v2 = (await q("insert into ai_agent_versions(agent_id, version_no, config) values($1,2,$2) returning id", [x.agent.id, JSON.stringify(AGENT_CONFIG(x.team))]))[0].id as string;
+      await ownerQuery("update ai_agent_versions set status='terbit', published_by=$2, published_at=now() where id=$1", [v2, randomUUID()]);
+    }, "versi_agent_berubah");
+  });
+  it("#3 agent diganti pada channel (penempatan berakhir + agent lain) → job agent lama dibatalkan; pesan sebelum penempatan tidak memicu job", async () => {
+    const r = await stops(async (x) => {
+      await ownerQuery("update ai_channel_agents set ended_at = now() where id=$1", [x.placementId]);
+      const other = await newAgent(x.team, "Agent Pengganti");
+      await place(x.w.chA.id, other.id, 0);
+    }, "agent_diganti");
+    // pesan lama (sebelum penempatan baru) tidak dijawab agent baru: pesan baru HARUS datang setelah penempatan
+    const { createAiReplyJob } = await import("@/modules/automation");
+    const old = (await q("select id from messages where conversation_id=$1 and direction='masuk' limit 1", [r.conv]))[0].id as string;
+    expect(await createAiReplyJob(r.conv, old)).toMatchObject({ jobId: null, reason: "sebelum_penempatan" });
+  });
+  it("#4 kill switch pada keempat tingkat (global, channel, fitur, chat) → dibatalkan sebelum model", async () => {
+    const sets: Array<[string, (x: World, conv: string) => string[]]> = [
+      ["global", () => ["global", ""]], ["channel", (x) => ["channel", x.w.chA.id]], ["feature", () => ["feature", "ai_reply"]], ["chat", (_x, conv) => ["chat", conv]],
+    ];
+    for (const [label, ref] of sets) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { conv, job } = await ask(x, "tanya program");
+      const [t, r] = ref(x, conv);
+      await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values($1,$2,true,'uji',now())", [t, r]);
+      const p = prov(() => jawab("Baik."));
+      await fast(job!);
+      expect(await run(job!, p.provider), label).toMatchObject({ status: "dibatalkan", reason: label === "global" ? "kill_switch:global" : `kill_switch:${t}:${r}` });
+      expect(p.seen, label).toHaveLength(0);
+      expect(aiSends(), label).toHaveLength(0);
+    }
+  });
+  it("#5 pesan history / sebelum batas aktivasi tidak memicu job; pesan yang sudah dijawab tidak dijawab lagi", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "halo");
+    const old = (await q("select id from messages where conversation_id=$1 and direction='masuk' limit 1", [conv]))[0].id as string;
+    const { createAiReplyJob } = await import("@/modules/automation");
+    const hist = (await q("insert into messages(conversation_id, channel_id, direction, source, type, body, is_history, provider_ts) select $1, channel_id, 'masuk','history','text','pesan lama dari riwayat', true, now() - interval '2 hours' from conversations where id=$1 returning id", [conv]))[0].id as string;
+    expect(await createAiReplyJob(conv, hist)).toMatchObject({ jobId: null, reason: "history" });
+    expect(await createAiReplyJob(conv, old)).toMatchObject({ jobId: null, reason: "sudah_ada" }); // idempoten: UNIQUE(kind, pesan)
+    await ownerQuery("update conversations set ai_boundary_at = now() + interval '1 hour' where id=$1", [conv]);
+    expect(await createAiReplyJob(conv, old)).toMatchObject({ jobId: null, reason: "sebelum_batas" });
+    await ownerQuery("update conversations set ai_boundary_at = null where id=$1", [conv]);
+    // sudah dijawab (AI) setelah pesan pemicu → job tidak menjawab lagi
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','ai','text','sudah dijawab','terkirim' from conversations where id=$1", [conv]);
+    const p = prov(() => jawab("Baik."));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "sudah_dijawab" });
+    expect(p.seen).toHaveLength(0);
+  });
+  it("#6 admin sudah membalas setelah pesan pemicu → dibatalkan sebelum model", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','balasan admin','terkirim' from conversations where id=$1", [conv]); }, "admin_sudah_membalas");
+  });
+  it("#6 admin mengambil alih SAAT model sedang menjawab → hasil AI ditahan di titik komit (tidak terkirim); model dipanggil sekali", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "tanya program");
+    const p = prov(async () => { await ownerQuery("update conversations set ai_status='off', ai_off_reason='admin_mengambil_alih', ai_version = ai_version + 1 where id=$1", [conv]); return jawab("Jawaban terlambat."); });
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "ai_off" });
+    expect(p.seen).toHaveLength(1);
+    expect(aiSends()).toHaveLength(0);
+    expect((await q("select count(*)::int n from messages where conversation_id=$1 and source='ai'", [conv]))[0].n).toBe(0);
+  });
+  it("#7 jendela layanan tertutup → dibatalkan sebelum model", async () => {
+    await stops(async (_x, conv) => { await ownerQuery("update conversations set last_customer_message_at = now() - interval '25 hours' where id=$1", [conv]); }, "jendela_tertutup");
+  });
+  it("#8 penerima di luar daftar uji → dibatalkan sebelum model", async () => {
+    await stops(async () => { await ownerQuery("delete from test_recipients"); }, "penerima_di_luar_daftar_uji");
+  });
+  it("#9 jawaban melanggar gaya/aturan → ditahan + AI Off 'eskalasi' (tidak dikirim): terlalu banyak kalimat, kalimat panjang, banyak pertanyaan, emoji tak diizinkan, harga, telepon, janji waktu, teks internal", async () => {
+    const bad: Array<[string, string]> = [
+      ["Satu. Dua. Tiga.", "validasi:terlalu_banyak_kalimat"],
+      [`${"kata ".repeat(16).trim()}.`, "validasi:kalimat_terlalu_panjang"],
+      ["Siapa nama Anda? Dari kota mana?", "validasi:terlalu_banyak_pertanyaan"],
+      ["Baik 🚀", "validasi:emoji_tidak_diizinkan"],
+      ["Biayanya Rp 2 juta.", "validasi:nominal_dari_model"],
+      ["Hubungi 0811 2222 3333.", "validasi:data_pribadi"], // guard-operational:allow-g3 — nomor karangan
+      ["Kami hubungi dalam 2 jam.", "validasi:janji_waktu"],
+      ["Status WAITLIST untuk Anda.", "validasi:teks_internal"],
+      ["", "keluaran_tidak_valid:bukan_json"],
+      ["{ rusak }", "keluaran_tidak_valid:json_rusak"],
+      ['{"keputusan":"jawab"}', "keluaran_tidak_valid:skema_tidak_sesuai"],
+    ];
+    for (const [text, reason] of bad) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { conv, job } = await ask(x, "halo");
+      const mentah = text === "" ? "bukan json sama sekali {" : text.startsWith("{") ? text : null;
+      const p = prov(() => (mentah !== null ? ok(mentah) : jawab(text)));
+      await fast(job!);
+      const r = await run(job!, p.provider);
+      expect(r, text).toMatchObject({ status: "ditahan", reason });
+      expect(aiSends(), text).toHaveLength(0);
+      expect(await aiState(conv), text).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    }
+  });
+  it("#9 jawaban yang sah (gaya sesuai, emoji diizinkan) → terkirim", async () => {
+    const x = await world();
+    const { job } = await ask(x, "halo");
+    const p = prov(() => jawab("Halo Bapak/Ibu 😊 Boleh saya tahu nama dan kota asal Anda?"));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "selesai" });
+    expect(aiSends()).toHaveLength(1);
+  });
+  it("#10 catatan batas biaya terbuka → model tidak dipanggil; batas tercapai saat panggilan → dibatalkan 'batas_biaya', provider tidak dipanggil, AI berhenti (penjaga butir 8)", async () => {
+    const x = await world();
+    const { job } = await ask(x, "halo");
+    await ownerQuery("insert into ai_budget_trips(environment, reason, spent_usd, limit_usd) values('test','batas_bulanan',20,20)");
+    const p = prov(() => jawab("Baik."));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "batas_biaya" });
+    expect(p.seen).toHaveLength(0);
+    // batas bulanan tercapai (provider berbiaya) → runCompletion memblokir sebelum provider
+    await resetDb(); mock.reset(); process.env.AI_MONTHLY_BUDGET_USD = "0.05"; process.env.AI_UNKNOWN_RUN_COST_USD = "0.05"; resetEnvCacheForTests();
+    const y = await world();
+    const a = await ask(y, "halo");
+    await ownerQuery("insert into ai_runs(purpose,environment,provider,requested_model,status,finished_at,cost_usd) values('jawab','test','openrouter','m','ok',now(),0.05)");
+    let calls = 0;
+    const paid: AiProvider = { name: "openrouter", complete: async () => { calls++; return jawab("Baik."); } };
+    await fast(a.job!);
+    expect(await run(a.job!, paid)).toMatchObject({ status: "dibatalkan", reason: "batas_biaya" });
+    expect(calls).toBe(0);
+    expect(aiSends()).toHaveLength(0);
+    expect((await q("select reason from ai_budget_trips"))[0].reason).toBe("batas_bulanan");
+  });
+  it("D-29: batas balasan AI per jam tercapai → ditahan 'batas_balasan_ai', AI Off 'eskalasi', model tidak dipanggil", async () => {
+    const x = await world();
+    await ownerQuery("update org_settings set ai_reply_limit_per_hour = 1");
+    const { conv, job } = await ask(x, "halo");
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status, received_at) select $1, channel_id, 'keluar','ai','text','balasan sebelumnya','terkirim', now() - interval '5 minutes' from conversations where id=$1", [conv]);
+    await ownerQuery("update messages set received_at = now() - interval '10 minutes' where conversation_id=$1 and direction='masuk'", [conv]);
+    const p = prov(() => jawab("Baik."));
+    await fast(job!);
+    // pesan pelanggan lebih lama daripada balasan sebelumnya ⇒ "sudah_dijawab" lebih dulu; ubah urutan: balasan lama (di luar pesan pemicu)
+    await ownerQuery("update messages set received_at = now() - interval '20 minutes' where conversation_id=$1 and direction='keluar'", [conv]);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "batas_balasan_ai" });
+    expect(p.seen).toHaveLength(0);
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect((await escalations(conv))[0].metadata.reason).toBe("batas_balasan_ai");
+  });
+});
+
+describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, urutan", () => {
+  it("kill switch dinyalakan SAAT model menjawab → dibatalkan di titik komit (pemeriksaan diulang); agent diganti saat model menjawab → hasil agent lama tidak dikirim", async () => {
+    const x = await world();
+    const a = await ask(x, "halo");
+    const p = prov(async () => { await ownerQuery("insert into kill_switches(scope_type, scope_ref, engaged, reason, engaged_at) values('feature','ai_reply',true,'uji',now())"); return jawab("Baik."); });
+    await fast(a.job!);
+    expect(await run(a.job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "kill_switch:feature:ai_reply" });
+    expect(p.seen).toHaveLength(1);
+    expect(aiSends()).toHaveLength(0);
+    await resetDb(); mock.reset();
+    const y = await world();
+    const b = await ask(y, "halo");
+    const p2 = prov(async () => {
+      await ownerQuery("update ai_channel_agents set ended_at = now() where id=$1", [y.placementId]);
+      const other = await newAgent(y.team, "Agent Pengganti"); await place(y.w.chA.id, other.id, 0);
+      return jawab("Jawaban agent lama.");
+    });
+    await fast(b.job!);
+    expect(await run(b.job!, p2.provider)).toMatchObject({ status: "dibatalkan", reason: "agent_diganti" });
+    expect(aiSends()).toHaveLength(0);
+  });
+  it("model memutuskan eskalasi (alasan dikenal/tidak dikenal) → tidak ada pesan, AI Off 'eskalasi', alasan + ringkasan tercatat (routing/notifikasi/pengantar = butir 12)", async () => {
+    for (const [alasan, want] of [["minta_manusia", "eskalasi_model:minta_manusia"], ["alasan_ngawur", "eskalasi_model:default"]] as const) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { conv, job } = await ask(x, "saya mau bicara dengan manusia");
+      const p = prov(() => eskalasi(alasan, "Pelanggan minta manusia"));
+      await fast(job!);
+      expect(await run(job!, p.provider), alasan).toMatchObject({ status: "ditahan", reason: want });
+      expect(aiSends()).toHaveLength(0);
+      expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+      expect((await escalations(conv))[0].metadata).toMatchObject({ reason: want, ringkasan: "Pelanggan minta manusia" });
+    }
+  });
+  it("galat model (timeout/penyedia) → TANPA percobaan ulang buta (1 panggilan), ditahan + AI Off; jawaban tidak dikirim", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "halo");
+    const p = prov(() => ({ ok: false, category: "timeout", httpStatus: null, detail: "waktu habis", latencyMs: 1 }));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "galat_model:timeout" });
+    expect(p.seen).toHaveLength(1);
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off" });
+    // job yang sudah ditahan tidak dijalankan ulang
+    expect(await run(job!, p.provider)).toMatchObject({ status: "tidak_diklaim" });
+    expect(p.seen).toHaveLength(1);
+  });
+  it("BERURUTAN per percakapan: job lebih akhir tidak diklaim selagi yang awal belum selesai; pesan lebih baru menggantikan job lama (satu jawaban, dengan seluruh konteks)", async () => {
+    const x = await world();
+    const a = await ask(x, "pesan pertama", { ts: secAgo(30) });
+    const b = await ask(x, "pesan kedua menyusul", { ts: secAgo(20) });
+    expect(a.job).not.toBe(b.job);
+    const p = prov((req) => jawab(`Dijawab dengan ${req.messages.filter((m) => m.role === "user").length} pesan pelanggan.`));
+    await fast(a.job!); await fast(b.job!);
+    expect(await run(b.job!, p.provider)).toMatchObject({ status: "tidak_diklaim" }); // job awal masih menunggu
+    expect(await run(a.job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "digantikan_pesan_baru" });
+    expect(await run(b.job!, p.provider)).toMatchObject({ status: "selesai" });
+    expect(p.seen).toHaveLength(1);
+    expect(aiSends()).toHaveLength(1);
+    expect((aiSends()[0]!.json as { text: { body: string } }).text.body).toContain("2 pesan pelanggan");
+  });
+  it("dua job dijalankan serentak pada percakapan yang sama → paling banyak SATU jawaban terkirim", async () => {
+    const x = await world();
+    const a = await ask(x, "pesan pertama", { ts: secAgo(30) });
+    const b = await ask(x, "pesan kedua", { ts: secAgo(20) });
+    const p = prov(async () => { await new Promise((r) => setTimeout(r, 50)); return jawab("Baik."); });
+    await fast(a.job!); await fast(b.job!);
+    await Promise.all([run(a.job!, p.provider), run(b.job!, p.provider)]);
+    await run(b.job!, p.provider);
+    expect(aiSends().length).toBeLessThanOrEqual(1);
+    expect((await q("select count(*)::int n from messages where source='ai' and direction='keluar'"))[0].n).toBeLessThanOrEqual(1);
+  });
+  it("pesan pelanggan baru setelah AI diaktifkan kembali ditangani; konteks tidak berisi data pelanggan di peran system", async () => {
+    const x = await world();
+    const { job } = await ask(x, "Nama saya Sari dari Medan");
+    const p = prov(() => jawab("Baik."));
+    await fast(job!);
+    await run(job!, p.provider);
+    const system = p.seen[0]!.messages[0]!;
+    expect(system.role).toBe("system");
+    expect(system.content).not.toContain("Sari");
+    expect(p.seen[0]!.messages.slice(1).every((m) => m.role !== "system")).toBe(true);
+  });
+});
