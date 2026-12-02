@@ -24,8 +24,8 @@ describe("@tahap-4 struktur: registri izin (prompt §17) — aditif dan jujur 'b
       expect(m!.channelScoped, k).toBe(true);
       // ADR-0015: fitur Kartu Program & JADWAL AKTIF dibuat pada Tahap 4 butir 3 → programcard.* kini tersedia; ADR-0016: knowledge dibuat pada butir 5 → knowledge.publish
       // (dan knowledge.manage, yang sudah ada) kini tersedia; izin lain tetap "belum tersedia".
-      // ADR-0017: agent dibuat pada butir 6 → agent.view/publish/place (dan agent.manage yang sudah ada) kini tersedia; ai.simulator/testset/audit tetap "belum tersedia".
-      const featureExists = ["programcard.manage", "programcard.publish", "knowledge.publish", "agent.view", "agent.publish", "agent.place"].includes(k);
+      // ADR-0017: agent dibuat pada butir 6 → agent.view/publish/place (dan agent.manage yang sudah ada) kini tersedia; ai.testset/audit tetap "belum tersedia". ADR-0026: simulator dibuat pada butir 13 → ai.simulator kini tersedia.
+      const featureExists = ["programcard.manage", "programcard.publish", "knowledge.publish", "agent.view", "agent.publish", "agent.place", "ai.simulator"].includes(k);
       expect(m!.available, `${k}: 'tersedia' hanya bila fiturnya ada`).toBe(featureExists);
       expect((m as { superAdminOnlyGrant?: boolean }).superAdminOnlyGrant, k).toBeUndefined();
     }

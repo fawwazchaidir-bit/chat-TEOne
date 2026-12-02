@@ -2,7 +2,7 @@
  * Mesin KEPUTUSAN jawaban AI (Tahap 4 butir 10–11 + butir 13; ADR-0022/0023/0026). Satu-satunya tempat aplikasi memanggil model untuk menjawab: konteks → `runCompletion`
  * (penyamaran data + penjaga biaya) → pembacaan keputusan terstruktur → penjaga keluaran (nilai persis per KODE, gaya, perbaikan sekali) → brief/tautan oleh kode → pemeriksaan akhir.
  *
- * Dipakai oleh DUA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab") dan simulator (`simulator.ts`, purpose "simulasi"). Fungsi ini TIDAK mengirim apa pun,
+ * Dipakai oleh DUA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab") dan simulator (`ai-simulator/service.ts`, purpose "simulasi"). Fungsi ini TIDAK mengirim apa pun,
  * tidak menulis pesan/percakapan/job/eskalasi/label/pipeline, dan tidak memeriksa status percakapan: itu tanggung jawab pemanggil. Satu-satunya tulisan = catatan pemakaian `ai_runs`
  * (lewat `runCompletion`; wajib agar biaya terhitung). Hasilnya dikembalikan sebagai data; pemanggil yang memutuskan efeknya.
  */
