@@ -64,8 +64,9 @@ export function buildSummary(o: { reason: EscalationReason | "tidak_ada_respon";
   const byReason = o.reason === "tidak_ada_respon" ? undefined : TAG_BY_REASON[o.reason];
   const modelTag = pickEnum(d.tag, TAGS);
   // Tag dari alasan yang pasti (waitlist/keluhan) mengalahkan usulan model; LEAD_* hanya dari model dan hanya untuk alasan lead_b2b.
-  const tag = byReason ?? (o.reason === "lead_b2b" && modelTag.startsWith("LEAD_") ? modelTag : NOT_GIVEN);
-  const prioritas = o.reason === "lead_b2b" || o.reason === "tidak_ada_respon" ? (o.reason === "tidak_ada_respon" ? "P3" : pickEnum(d.prioritas, PRIORITAS)) : NOT_GIVEN;
+  const isLead = o.reason === "lead_b2b" || o.reason === "haccp_akhir"; // kartu HACCP langkah 6 mewajibkan LEAD_INHOUSE (audit PR #36 P-8)
+  const tag = byReason ?? (isLead && modelTag.startsWith("LEAD_") ? modelTag : NOT_GIVEN);
+  const prioritas = o.reason === "tidak_ada_respon" ? "P3" : isLead ? pickEnum(d.prioritas, PRIORITAS) : NOT_GIVEN;
   return {
     v: 1, fields, status, tag, prioritas,
     pemicu: o.reason === "tidak_ada_respon" ? "Pelanggan diam 24 jam (D-31)" : REASON_LABEL[o.reason],

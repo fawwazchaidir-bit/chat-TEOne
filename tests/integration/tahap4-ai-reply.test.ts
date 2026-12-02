@@ -462,12 +462,16 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
       await resetDb(); mock.reset();
       const x = await world();
       const { conv, job } = await ask(x, "saya mau bicara dengan manusia");
-      const p = prov(() => eskalasi(alasan, "Pelanggan minta manusia"));
+      const p = prov(() => eskalasi(alasan, "Pelanggan Budi dari Hotel Uji minta manusia"));
       await fast(job!);
       expect(await run(job!, p.provider), alasan).toMatchObject({ status: "ditahan", reason: want });
       expect(answerSends()).toHaveLength(0);
       expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
-      expect((await escalations(conv))[0].metadata).toMatchObject({ reason: want, ringkasan: "Pelanggan minta manusia" });
+      expect((await escalations(conv))[0].metadata).toMatchObject({ reason: want });
+      // audit P-4: ringkasan (isi percakapan pelanggan) TIDAK boleh masuk audit; ia hanya ada di ai_escalations.summary (dilindungi izin)
+      const allAudit = JSON.stringify(await q("select metadata from audit_log where object_id=$1 or (metadata->>'conversationId') = $1", [conv]));
+      expect(allAudit).not.toMatch(/Budi|Hotel Uji|ringkasan/);
+      expect((await escRows(conv))[0].summary.catatan).toContain("Pelanggan Budi dari Hotel Uji minta manusia");
     }
   });
   it("galat model (timeout/penyedia) → TANPA percobaan ulang buta (1 panggilan), ditahan + AI Off; jawaban tidak dikirim", async () => {
@@ -802,7 +806,7 @@ async function manualEscalation(conv: string, team: string) {
 describe("@tahap-4 eskalasi (butir 12): dicatat aplikasi → routing → ringkasan → pesan pengantar SETELAH tercatat", () => {
   it("keputusan model → AI Off berversi + tim tujuan + ringkasan Agent Spec + tepat SATU pesan pengantar sesuai alasan; audit tanpa isi chat", async () => {
     const x = await world();
-    const t = await turn(x, () => eskalasiData("minta_manusia", { nama: "Budi Santoso", organisasi: "Hotel Uji", kota: "Bandung", pertanyaan_terakhir: "Boleh bicara dengan orangnya?", segmen: "HOTEL" }), "Boleh bicara dengan orangnya?");
+    const t = await turn(x, () => eskalasiData("minta_manusia", { nama: "Budi Santoso", organisasi: "Hotel Uji", kota: "Bandung", pertanyaan_terakhir: "Boleh bicara dengan orangnya?", segmen: "HOTEL" }, "Budi Santoso dari Hotel Uji ingin bicara dengan orangnya"), "Boleh bicara dengan orangnya?");
     expect(t.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:minta_manusia" });
     const st = await aiState(t.conv);
     expect(st).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
@@ -823,6 +827,9 @@ describe("@tahap-4 eskalasi (butir 12): dicatat aplikasi → routing → ringkas
     const audits = await q("select action, metadata from audit_log where object_id=$1 and action in ('ai_escalation.recorded','ai_escalation.intro_committed','conversation.ai_escalated') order by id", [t.conv]);
     expect(audits.map((a) => a.action).sort()).toEqual(["ai_escalation.intro_committed", "ai_escalation.recorded", "conversation.ai_escalated"]);
     expect(JSON.stringify(audits)).not.toMatch(/Budi|Hotel Uji|bicara dengan orangnya/);
+    // seluruh audit percakapan + job (termasuk automation.job_held) bebas isi ringkasan — fixture memakai ringkasan berisi nama/organisasi (audit PR #36 P-4)
+    const all = JSON.stringify(await q("select metadata from audit_log where object_id=$1 or object_id=$2", [t.conv, t.job]));
+    expect(all).not.toMatch(/Budi|Hotel Uji|Santoso|ringkasan/);
   });
   it("routing per alasan: tim khusus + pesan pengantar buatan pemilik ({tim}); alasan tanpa entri → tim bawaan; setiap alasan memakai teks bawaan D-30", async () => {
     const mk = () => world(async (agent, team) => {
@@ -865,6 +872,20 @@ describe("@tahap-4 eskalasi (butir 12): dicatat aplikasi → routing → ringkas
     expect((await escRows(t.conv))[0].reason).toBe("waitlist");
     expect(sendsAll()).toEqual([renderIntro("waitlist", TIM)]);
     expect(sendsAll()[0]).not.toContain(TIM);
+  });
+});
+
+describe("@tahap-4 eskalasi (butir 12): pelanggaran isi model dieskalasi dengan alasan yang tepat (audit PR #35 → #36)", () => {
+  it("model menyebut/menyangkal identitas → eskalasi tanya_identitas; janji cicilan/jaminan → komersial; klaim serah-terima palsu → default; pengantar sesuai alasan", async () => {
+    for (const [text, reason, rule] of [
+      ["Iya Bapak, ini chatbot otomatis.", "tanya_identitas", "identitas_diri"], ["Bisa dicicil 3x tanpa bunga.", "komersial", "janji_komersial"], ["Baik Bapak, kami teruskan ke tim ya.", "default", "klaim_eskalasi"],
+    ] as const) {
+      await resetDb(); mock.reset();
+      const t = await turn(await world(), () => jawab(text), "halo");
+      expect(t.r, text).toMatchObject({ status: "ditahan", reason: `validasi:${rule}` });
+      expect((await escRows(t.conv))[0], text).toMatchObject({ reason, routed: true });
+      expect(sendsAll(), text).toEqual([renderIntro(reason, TIM)]);
+    }
   });
 });
 

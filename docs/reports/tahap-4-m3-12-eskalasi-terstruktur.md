@@ -58,6 +58,15 @@ Tidak ada akses Meta/Halo AI; semua nomor/URL uji karangan (G3 per baris di `tes
 ## 12. Prasyarat berikutnya
 Audit butir 10 + 11 + 12 (berurutan). Butir 13 (simulator terisolasi), 14 (harness set uji), 15 (uji nyata staging), 16 (laporan Tahap 4 + audit Gate 4). Pemilik: tinjau teks pengantar D-30, putuskan kebutuhan notifikasi push/email, template brief TOT (M3-11-B), isi Metode pada jadwal (J8-15).
 
+## Perbaikan setelah audit independen PR #36 (`docs/gates/audit-pr34-36-2026-12-02.md`)
+| ID | Perbaikan | Bukti |
+|---|---|---|
+| P-4 (sedang) | `ringkasan` model dihapus dari metadata `automation.job_held` dan `conversation.ai_escalated`; hanya ada di `ai_escalations.summary`. Tes lama yang MENGHARUSKAN ringkasan di audit diubah | Tes memakai ringkasan berisi nama/organisasi dan memeriksa SELURUH audit percakapan + job; **tes gagal bila bug dikembalikan** (diuji) |
+| P-8 (rendah) | Tag LEAD_* dan prioritas diizinkan untuk `haccp_akhir` | Tes unit; gagal bila dikembalikan (diuji) |
+| (dari audit #35) | Pelanggaran identitas → eskalasi `tanya_identitas`; janji komersial → `komersial` | Tes integrasi pengantar sesuai alasan |
+| P-6 (rendah) | Pendaftaran subscriber eksplisit di titik awal worker/webhook — **Belum dibuat** (dicatat; tes pembatas impor menjadi penjaga sementara) | — |
+| M3-12-B | **Diputuskan pemilik (D-42):** notifikasi WA/push ke tim wajib sebelum go-live, minimal `lead_b2b` dan `keluhan` → dikerjakan di PR terpisah bertumpuk di PR ini (ADR-0025) | PR berikutnya |
+
 ## Verifikasi penuh
 `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh`: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks` seluruh riwayat: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1087 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **542**/3.
 **Riwayat:** putaran pertama gagal 4 langkah (guard G3: nomor karangan tanpa penanda per baris di tes baru; 2 tes penjaga turunannya; E2E G3: temuan M3-12-G). Ketiganya diperbaiki dan seluruh verifikasi diulang dari awal.

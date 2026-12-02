@@ -33,6 +33,10 @@ describe("@tahap-4 eskalasi: ringkasan format Agent Spec (J8-08)", () => {
     expect(buildSummary({ reason: "keluhan", data: { tag: "WAITLIST" } }).tag).toBe("KELUHAN");
     expect(buildSummary({ reason: "komersial", data: { tag: "LEAD_INHOUSE", prioritas: "P1" } })).toMatchObject({ tag: NOT_GIVEN, prioritas: NOT_GIVEN });
     expect(buildSummary({ reason: "lead_b2b", data: { tag: "WAITLIST" } }).tag).toBe(NOT_GIVEN);
+    // audit P-8: akhir alur HACCP dapur mewajibkan LEAD_INHOUSE (+ prioritas)
+    expect(buildSummary({ reason: "haccp_akhir", data: { tag: "LEAD_INHOUSE", prioritas: "P2" } })).toMatchObject({ tag: "LEAD_INHOUSE", prioritas: "P2" });
+    expect(buildSummary({ reason: "haccp_akhir", data: { tag: "WAITLIST", prioritas: "P9" } })).toMatchObject({ tag: NOT_GIVEN, prioritas: NOT_GIVEN });
+    expect(buildSummary({ reason: "haccp_akhir" })).toMatchObject({ tag: NOT_GIVEN, prioritas: NOT_GIVEN });
   });
   it("pertanyaan terakhir: dari model; bila kosong memakai pesan pelanggan terakhir (dipotong 300)", () => {
     expect(buildSummary({ reason: "default", data: { pertanyaanTerakhir: "Berapa biayanya?" }, lastQuestion: "lain" }).fields.pertanyaanTerakhir).toBe("Berapa biayanya?");
@@ -56,6 +60,8 @@ describe("@tahap-4 eskalasi: keluaran model", () => {
     expect(escalationReasonFor("eskalasi_model:tanya_identitas")).toBe("tanya_identitas");
     expect(escalationReasonFor("eskalasi_model:ngawur")).toBe("default");
     expect(escalationReasonFor("batas_balasan_ai")).toBe("batas_balasan_ai");
+    expect(escalationReasonFor("validasi:identitas_diri")).toBe("tanya_identitas");
+    expect(escalationReasonFor("validasi:janji_komersial")).toBe("komersial");
     expect(escalationReasonFor("tautan:jadwal_tidak_layak")).toBe("waitlist");
     expect(escalationReasonFor("brief:jadwal_tidak_layak")).toBe("waitlist");
     for (const r of ["validasi:terlalu_banyak_kalimat", "galat_model:timeout", "keluaran_tidak_valid:bukan_json", "tautan:batch_ambigu", "brief:tanpa_template"]) expect(escalationReasonFor(r), r).toBe("default");
