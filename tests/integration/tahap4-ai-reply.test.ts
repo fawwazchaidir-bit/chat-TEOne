@@ -653,6 +653,13 @@ describe("@tahap-4 penjaga keluaran (butir 11): harga/tautan persis dari baris t
       ["Kami balas dalam 1 jam.", "validasi:janji_waktu"],
       ["Daftar di www.contoh.invalid ya.", "validasi:url_dari_model"],
       ["Daftar di https://contoh.invalid/daftar-kpk-palsu ya.", "validasi:url_tidak_sesuai"],
+      // audit PR #35: identitas (P-1), klaim eskalasi palsu (P-2), janji komersial (P-3) — langsung eskalasi, tanpa perbaikan
+      ["Iya Bapak, ini chatbot otomatis.", "validasi:identitas_diri"],
+      ["Bukan bot kok Pak, saya staf asli.", "validasi:identitas_diri"],
+      ["Baik Bapak, kami teruskan ke tim ya.", "validasi:klaim_eskalasi"],
+      ["Data Bapak sudah saya catat, tim kami akan menghubungi.", "validasi:klaim_eskalasi"],
+      ["Bisa dicicil 3x tanpa bunga.", "validasi:janji_komersial"],
+      ["Sertifikatnya dijamin lulus 100%.", "validasi:janji_komersial"],
     ];
     for (const [text, reason] of bad) {
       await resetDb(); mock.reset();

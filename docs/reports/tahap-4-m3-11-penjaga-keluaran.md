@@ -57,5 +57,16 @@ Tidak ada akses Meta/Halo AI; semua nomor/URL uji karangan (`contoh.invalid`; G3
 ## 12. Prasyarat berikutnya
 Audit butir 10 + 11 (bersama, lihat M3-11-A). Butir 12 (eskalasi terstruktur, routing, notifikasi, pesan pengantar) bertumpuk di branch ini.
 
+## Perbaikan setelah audit independen PR #35 (`docs/gates/audit-pr34-36-2026-12-02.md`)
+| ID | Perbaikan | Bukti |
+|---|---|---|
+| P-1 (tinggi) | Aturan `identitas_diri` pada teks model (AI/bot/asisten virtual; klaim manusia/bukan bot), tidak diperbaiki — langsung eskalasi `tanya_identitas`; komentar `config.ts` diperbaiki | 16 kalimat terblokir + 5 kalimat sah (topik AI pada materi) lolos; tidak berlaku untuk teks susunan kode |
+| P-2 (tinggi) | Aturan `klaim_eskalasi` ("kami teruskan ke tim", "akan dihubungi", "sudah saya catat", `/escalate`) | 10 kalimat terblokir; pengantar D-30 tetap sah |
+| P-3 (sedang) | Aturan `janji_komersial` (cicilan/angsuran/termin/bunga, jaminan lulus, tekanan jual) — ASUMSI kata luas, diukur di butir 14 | 11 kalimat terblokir + 3 sah lolos |
+| P-7 (rendah) | **Belum dibuat** — dicatat di ADR-0023 | — |
+**Uji mutasi tambahan: 12 dari 12 tertangkap** (tiap aturan dibuang; masuk FIXABLE; berlaku pada teks susunan kode; awalan "di-"; "bukan bot"; "saya manusia"; `/escalate`; "sudah dicatat"). Tes pipeline: 6 kalimat baru ditahan dengan tepat 1 panggilan model (tanpa perbaikan).
+
 ## Verifikasi penuh
 `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium bash scripts/verify-all.sh` pada commit sebelum baseline ini: **10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan** (`gitleaks` seluruh riwayat: alat tidak ada di sandbox; **bukan bukti lulus**, dijalankan di CI). **Vitest 1058 lulus / 0 gagal / 0 dilewati**; E2E 13 lulus (+7 placeholder resmi). Baseline: `@tahap-1` 186/3 · `@tahap-2` 258/4 · `@tahap-3` 101/3 · `@tahap-4` **513**/3.
+
+**Verifikasi penuh setelah perbaikan audit:** `verify-all` 10 dari 11 LULUS, 0 gagal, 1 tidak dapat dijalankan (gitleaks, alat tidak ada di sandbox; bukan bukti lulus). **Vitest 1065 lulus / 0 gagal / 0 dilewati**, E2E 13 lulus (+7 placeholder resmi). Baseline `@tahap-4` 513 → **520**; tag lain tidak berubah.

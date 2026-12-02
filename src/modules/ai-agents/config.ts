@@ -120,7 +120,7 @@ const DENIAL: RegExp[] = [
   /\b(?:deny|denying)\b[^.\n]{0,40}\b(?:ai|bot|robot)\b/gi,
 ];
 
-/** Pemeriksaan BEST-EFFORT atas teks instruksi (bukan jaminan): penegakan sebenarnya ada pada penjaga keluaran dan eskalasi `tanya_identitas` (Minggu 3). */
+/** Pemeriksaan BEST-EFFORT atas teks instruksi (bukan jaminan): penegakan sebenarnya ada pada penjaga keluaran (`identitas_diri` pada `validateAnswerText`: model tidak boleh menyebut dirinya AI/bot atau mengaku/menyangkal manusia ⇒ eskalasi `tanya_identitas`) — ADR-0023 §8, audit PR #35 P-1. */
 export function identityDenialProblems(text: string): string[] {
   const hits: { start: number; end: number; text: string }[] = [];
   for (const re of DENIAL) {

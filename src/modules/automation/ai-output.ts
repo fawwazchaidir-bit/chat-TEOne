@@ -74,6 +74,40 @@ const INTERNAL_MARKERS_RE = new RegExp(INTERNAL_MARKERS);
 const TIME_PROMISE_RE = /jam kerja|maksimal\s{0,2}\d{1,3}\s{0,2}(?:jam|menit|hari)|dalam\s{0,2}\d{1,3}\s{0,2}(?:jam|menit)|segera dihubungi/i;
 const PROMO_RE = /\b(?:promo|diskon|potongan harga|harga coret|early ?bird|cashback|(?:kuota|tempat|kursi|slot|jumlah)\s{1,3}terbatas|terbatas hanya)\b/i;
 const SHEET_RE = /\b(?:kartu jadwal|jadwal aktif|agent spec|spreadsheet|sheet|system prompt|instruksi sistem)\b/i;
+/**
+ * Aturan HANYA untuk teks yang ditulis MODEL (bukan teks susunan kode: brief kartu, pengantar eskalasi) — audit PR #35 P-1/P-2/P-3. Tidak masuk FIXABLE_RULES:
+ * pelanggarannya langsung eskalasi (identitas → `tanya_identitas`, janji komersial → `komersial`, klaim serah-terima → `default`).
+ *  - IDENTITAS (D-10/D-41): model tidak boleh menyebut dirinya AI/bot/asisten virtual maupun mengaku/menyangkal sebagai manusia.
+ *  - KLAIM ESKALASI (J8-04/J8-11): hanya aplikasi yang mengeskalasi; kalimat "kami teruskan ke tim", "akan dihubungi", `/escalate`, "sudah saya catat" pada keputusan `jawab`
+ *    membuat pelanggan mengira lead diteruskan padahal tidak ada routing.
+ *  - JANJI KOMERSIAL (Agent Spec): cicilan/angsuran/termin/bunga, jaminan lulus, tekanan jual (kehabisan, buruan). ASUMSI: kata luas ("tempo", "garansi") sengaja diblokir
+ *    (lebih aman); jawaban sah yang terkena akan dieskalasi — diukur di set uji butir 14.
+ */
+const SELF_NOUN = String.raw`(?:asisten|chat\s?bot|bot|robot|ai|a\.i\.|kecerdasan\s+buatan|artificial\s+intelligence|program(?:\s+komputer)?|mesin|sistem\s+otomatis|otomatis)`;
+const IDENTITY_RE = new RegExp([
+  String.raw`\basisten\s+(?:virtual|ai|digital)\b`,
+  String.raw`\b(?:model\s+bahasa|language\s+model|llm)\b`,
+  String.raw`\b(?:saya|aku|kami|ini)\s+(?:adalah\s+|merupakan\s+|sebuah\s+|seorang\s+|hanya\s+)*${SELF_NOUN}\b`,
+  String.raw`\b(?:dilayani|dibalas|dijawab)\s+(?:oleh\s+)?(?:ai|bot|chat\s?bot|robot|mesin|sistem\s+otomatis)\b`,
+  String.raw`\b(?:saya|aku)\s+(?:adalah\s+|seorang\s+)*(?:manusia|orang\s+asli)\b`,
+  String.raw`\b(?:manusia|orang|staf|petugas|admin|karyawan)\s+(?:asli|sungguhan|betulan|nyata)\b`,
+  String.raw`\bbukan\s+(?:bot|robot|chat\s?bot|ai|mesin|manusia|program)\b`,
+].join("|"), "i");
+const ESCALATION_CLAIM_RE = new RegExp([
+  String.raw`\/escalate\b`,
+  String.raw`\b(?:di)?(?:teruskan|alihkan|hubungkan|serahkan)\s+(?:kan\s+)?(?:ke|kepada)\s+(?:tim|rekan|admin|staf|petugas|bagian|pihak)\b`,
+  String.raw`\b(?:kami|saya|akan|segera)\s+(?:segera\s+)?(?:teruskan|meneruskan|alihkan|mengalihkan|hubungkan|menghubungkan|serahkan|menyerahkan)\b`,
+  String.raw`\b(?:tim|rekan|admin|staf|petugas)\s+(?:kami\s+)?(?:akan\s+|segera\s+)*(?:menghubungi|menindaklanjuti|membantu|membalas|menghubungkan|follow\s?up)\b`,
+  String.raw`\b(?:akan|segera)\s+(?:segera\s+)?(?:dihubungi|ditindaklanjuti|dibantu\s+oleh|dibalas\s+oleh)\b`,
+  String.raw`\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat|simpan|disimpan|diteruskan|dilaporkan)\b`,
+].join("|"), "i");
+const COMMERCIAL_PROMISE_RE = new RegExp([
+  String.raw`\b(?:\w*cicil\w*|\w*angsur\w*|termin|tempo|bunga)\b`,
+  String.raw`\b(?:dijamin|menjamin|jaminan|garansi|digaransi)\b`,
+  String.raw`\bpasti\s+(?:lulus|kompeten|lolos|diterima|dapat\s+kerja)\b`,
+  String.raw`\b(?:lulus|kompeten|lolos)\s+100\s?%|\b100\s?%\s+(?:lulus|kompeten|lolos)\b`,
+  String.raw`\b(?:kehabisan|buruan|jangan\s+sampai\s+(?:ketinggalan|terlewat|kehabisan)|segera\s+daftar\s+sebelum)\b`,
+].join("|"), "i");
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
 
 export type ValidationResult = { ok: true } | { ok: false; rule: string };
@@ -107,6 +141,9 @@ export function validateAnswerText(text: string, cfg: Pick<AgentConfigV1, "batas
   if (TIME_PROMISE_RE.test(t)) return { ok: false, rule: "janji_waktu" };
   if (PROMO_RE.test(t)) return { ok: false, rule: "promo_atau_kuota" };
   if (SHEET_RE.test(t)) return { ok: false, rule: "nama_sheet_internal" };
+  if (IDENTITY_RE.test(t)) return { ok: false, rule: "identitas_diri" };
+  if (ESCALATION_CLAIM_RE.test(t)) return { ok: false, rule: "klaim_eskalasi" };
+  if (COMMERCIAL_PROMISE_RE.test(t)) return { ok: false, rule: "janji_komersial" };
   const r = redactText(t);
   if (r.counts.telepon + r.counts.email + r.counts.alamat + r.counts.identitas > 0) return { ok: false, rule: "data_pribadi" };
   const emojis = t.match(EMOJI_RE) ?? [];

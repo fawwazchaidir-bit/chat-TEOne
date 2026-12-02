@@ -194,3 +194,55 @@ describe("@tahap-4 pickRelevantCards: teks kartu penuh hanya untuk kartu relevan
     expect(pickRelevantCards(cards, "hr haccp tot service excellence").length).toBeLessThanOrEqual(3);
   });
 });
+
+// ───────────────────────── Audit PR #35: P-1 identitas, P-2 klaim eskalasi, P-3 janji komersial ─────────────────────────
+describe("@tahap-4 output-guard: identitas diri (D-10/D-41; audit P-1)", () => {
+  const NONE = scopeOf([], false);
+  it("kalimat dari audit + variannya diblokir: menyebut diri AI/bot/asisten virtual, mengaku/menyangkal manusia", () => {
+    for (const t of [
+      "Saya asisten AI dari Trilogika, siap membantu Bapak.", "Iya Bapak, ini chatbot otomatis.", "Bukan bot kok Pak, saya Chelsea, staf admisi asli.", "Saya manusia, Bu.",
+      "Saya adalah asisten virtual Trilogika.", "Aku sebuah robot ya.", "Ini AI, Pak.", "Kami hanya sistem otomatis.", "Saya program komputer.", "Anda dilayani oleh AI.",
+      "Tenang, saya orang asli.", "Saya bukan robot.", "Saya bukan manusia, Pak.", "Ini staf sungguhan kok.", "Saya dibuat dengan model bahasa.", "Saya seorang manusia asli.",
+    ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "identitas_diri" });
+  });
+  it("jawaban sah tentang program (termasuk topik AI/chatbot) tidak ikut terblokir; 'asisten' sebagai peran orang lain lolos", () => {
+    for (const t of [
+      "Pelatihan ini membahas pemanfaatan kecerdasan buatan untuk pemasaran.", "Materinya mencakup cara membuat chatbot sederhana.", "Pesertanya staf HRD dan asisten manajer.",
+      "Sesi online lewat Zoom bersama instruktur praktisi.", "Saya Chelsea dari tim admisi, ada yang bisa dibantu?",
+    ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
+  });
+  it("aturan ini TIDAK berlaku untuk teks susunan kode (brief kartu, pengantar): validateContentOnly tidak memeriksa identitas", () => {
+    expect(validateContentOnly("Kami asisten virtual Trilogika.", { trustedTemplate: true }).ok).toBe(true);
+    expect(FIXABLE_RULES.has("identitas_diri")).toBe(false);
+  });
+});
+
+describe("@tahap-4 output-guard: klaim eskalasi palsu pada keputusan jawab (J8-04/J8-11; audit P-2)", () => {
+  const NONE = scopeOf([], false);
+  it("kalimat serah-terima, '/escalate', dan 'sudah dicatat' diblokir (aplikasi yang mengeskalasi, bukan model)", () => {
+    for (const t of [
+      "Baik Bapak, kami teruskan ke tim ya 🙏 Mohon kesediaannya menunggu.", "Data Bapak sudah saya catat, tim kami akan menghubungi Bapak.", "/escalate",
+      "Akan saya teruskan ke rekan kami.", "Pertanyaan Bapak diteruskan ke tim admisi.", "Bapak akan dihubungi segera.", "Tim kami akan menindaklanjuti.", "Sudah kami simpan datanya.",
+      "Saya hubungkan dengan admin ya.", "Segera ditindaklanjuti oleh staf kami.",
+    ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "klaim_eskalasi" });
+    expect(FIXABLE_RULES.has("klaim_eskalasi")).toBe(false);
+  });
+  it("jawaban biasa lolos; teks pengantar D-30 (susunan kode) tetap sah", () => {
+    expect(guardAnswer("Pelatihan berlangsung online lewat Zoom.", CFG, NONE)).toEqual({ ok: true });
+    expect(validateContentOnly("Baik Bapak/Ibu, kami teruskan ke tim Admisi ya 🙏 Mohon kesediaannya menunggu.", { trustedTemplate: true }).ok).toBe(true);
+  });
+});
+
+describe("@tahap-4 output-guard: janji komersial dan tekanan jual (audit P-3)", () => {
+  const NONE = scopeOf([], false);
+  it("cicilan/angsuran/termin/bunga, jaminan lulus, dan tekanan jual diblokir (eskalasi komersial)", () => {
+    for (const t of [
+      "Bisa dicicil 3x tanpa bunga.", "Sertifikatnya dijamin lulus 100%.", "Tutup pendaftaran besok, buruan daftar sebelum kehabisan.", "Pembayaran bisa diangsur.", "Ada garansi kompeten.",
+      "Pasti lulus kok, Pak.", "Bayarnya bisa dua termin.", "Jangan sampai ketinggalan ya.", "Ada tempo pembayaran.", "Kami menjamin kelulusan.", "Lulus 100% asal ikut.",
+    ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "janji_komersial" });
+    expect(FIXABLE_RULES.has("janji_komersial")).toBe(false);
+  });
+  it("kalimat sah tentang jadwal/kompetensi lolos", () => {
+    for (const t of ["Pendaftaran ditutup pada 9 Desember.", "Peserta dinyatakan kompeten melalui asesmen.", "Sertifikat kompetensi diberikan oleh BNSP."]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
+  });
+});
