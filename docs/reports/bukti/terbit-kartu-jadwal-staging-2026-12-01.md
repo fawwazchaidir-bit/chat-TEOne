@@ -64,3 +64,28 @@ Semua baris jadwal `is_sample=false` (bukan CONTOH). Terbuka efektif dihitung pe
 | Akun OpenRouter (dinyatakan pemilik) | batas kredit USD 20 aktif; training/logging data mati |
 | Probe `npm run ai:probe` | lingkungan staging · endpoint **OPENROUTER ASLI** · `data_collection: deny` · model diminta & menjawab `openai/gpt-6-luna` (penyedia OpenAI) · latensi 1.554 ms · token 14+5=19 · biaya USD 0.000004 · `ai_runs` `ce3bee2b…` |
 | Status | Adapter provider **terbukti nyata**. Catatan: model bawaan di kode = `anthropic/claude-haiku-5-5`; staging memakai `AI_DEFAULT_MODEL=openai/gpt-6-luna` dari berkas rahasia (perlu dikonfirmasi pemilik sebagai pilihan sementara, bukan keputusan model D-09/D-21) |
+
+## 7. Knowledge dan agent Chelsea terbit — 1–2 Des 2026
+Pemilik menyatakan `AI_DEFAULT_MODEL=openai/gpt-6-luna` adalah **pilihan pemilik** (sementara untuk staging; pemilihan model final tetap lewat uji D-21).
+
+Langkah UI (Super Admin): knowledge **Informasi Bisnis** diterbitkan; agent **Chelsea** diisi dengan `docs/tahap-4/data-j0-08/chelsea-form-agent-v1.md` (Agent Spec pemilik tanpa janji waktu, `/escalate`, dan follow-up — J8-01 A, J8-03, J8-04, J8-11; lolos pemeriksaan D-10 `identityDenialProblems` = 0 temuan), 12 sumber dipilih, lalu diterbitkan. **Tidak** ditempatkan di channel.
+
+```
+agent Chelsea status=aktif contoh=true | v1 terbit skema=agent-v1 model=(bawaan) instruksi_karakter=9211 janji_jam_kerja=false eskalasi=3
+sumber_kartu_dipilih|11
+sumber_knowledge_dipilih|1
+kartu_mengizinkan_chelsea|11
+penempatan_aktif_chelsea|0
+knowledge Informasi Bisnis status=aktif | v1 terbit
+```
+Panjang instruksi (9.211 karakter) sama persis dengan blok instruksi di berkas isian → disalin utuh. Akses dua arah lengkap (11 kartu dipilih agent + 11 kartu mengizinkan agent; 1 knowledge).
+
+**Catatan:** agent bertanda `contoh=true` (berasal dari impor J0-08 yang menandai agent sebagai CONTOH). Untuk staging tidak menghalangi; sebelum production perlu agent non-CONTOH (keputusan/penanganan terpisah).
+
+## 8. Posisi akhir
+| Komponen | Status (AGENTS §4) |
+|---|---|
+| Kartu Program (11) & Jadwal Aktif (13) terbit di staging | **Terbukti nyata** (kueri DB) |
+| Adapter OpenRouter | **Terbukti nyata** (probe, `ai_runs` tercatat) |
+| Agent Chelsea v1 terbit + sumber dua arah | **Terbukti nyata** (kueri DB); belum menjawab siapa pun |
+| Pipeline jawab, penjaga keluaran (C01/C02/C17), eskalasi sebagai tindakan, harness uji D-21 | **Belum dibuat** (butir 10 / Minggu 3) — prasyarat uji pemilihan model |
