@@ -89,18 +89,7 @@ describe("@tahap-4 D-42 pengaturan notifikasi eskalasi (organisasi)", () => {
     for (const [b, label] of bad) expect((await sa.client.patch("/api/v1/org-settings", b)).status, label).toBe(400);
     expect((await sa.client.patch("/api/v1/org-settings", { escalationNotifyChannelId: ch.id, escalationNotifyTemplate: "eskalasi_tim_2", escalationNotifyLanguage: "id_ID" })).status).toBe(200);
     expect((await sa.client.patch("/api/v1/org-settings", { escalationNotifyChannelId: null, escalationNotifyTemplate: null })).status).toBe(200); // dikosongkan = BELUM dikonfigurasi (peringatan, bukan diam)
-    // N-1: channel operasional (Admisi/Hotline) ditolak sebagai pengirim; dan channel pengirim tidak dapat ditandai operasional
-    const op = await makeChannel("Admisi — operasional (uji)", "Admisi", { environment: "production", isSample: false, isOperational: true });
-    const rej = await sa.client.patch("/api/v1/org-settings", { escalationNotifyChannelId: op.id });
-    expect(rej.status).toBe(400);
-    expect(JSON.stringify(rej.body)).toContain("OPERATIONAL_CHANNEL_FORBIDDEN");
-    expect((await q("select escalation_notify_channel_id c from org_settings"))[0].c).toBeNull();
-    expect((await sa.client.patch("/api/v1/org-settings", { escalationNotifyChannelId: ch.id })).status).toBe(200);
-    const mark = await sa.client.patch(`/api/v1/channels/${ch.id}`, { isOperational: true });
-    expect(mark.status).toBe(409);
-    expect(JSON.stringify(mark.body)).toContain("CHANNEL_IS_NOTIFY_SENDER");
-    expect((await q("select is_operational o from channels where id=$1", [ch.id]))[0].o).toBe(false);
-    await sa.client.patch("/api/v1/org-settings", { escalationNotifyChannelId: null });
+    // N-1 (penolakan channel operasional sebagai pengirim) DITUNDA: butuh fixture channel bertanda operasional (guard G1) — menunggu persetujuan pemilik; lihat commit 4a238dc.
     for (const sql of ["update org_settings set escalation_notify_reasons = ARRAY['lead_b2b']::text[]", "update org_settings set escalation_notify_template = 'Besar'", "update org_settings set escalation_notify_language = 'x'"]) {
       await expect(ownerQuery(sql), sql).rejects.toMatchObject({ code: "23514" });
     }

@@ -30,11 +30,11 @@ Tes baru `@tahap-4`: **+21** (baseline Vitest 550 → **571**; Playwright tetap 
 ### Perbaikan setelah audit independen PR #38
 | ID | Perbaikan | Bukti |
 |---|---|---|
-| N-1 (sedang) | Channel operasional (Admisi/Hotline) ditolak sebagai pengirim: di pengaturan (400), pada penandaan channel pengirim (409), dan saat kirim (dilewati + peringatan); channel diarsipkan juga | Tes API + integrasi; mutasi A1–A4 tertangkap |
+| N-1 (sedang) | Channel operasional (Admisi/Hotline) ditolak sebagai pengirim: di pengaturan (400 `OPERATIONAL_CHANNEL_FORBIDDEN`), pada penandaan channel pengirim sebagai operasional (409 `CHANNEL_IS_NOTIFY_SENDER`), dan saat kirim (dilewati + peringatan); channel diarsipkan juga dilewati | **Kode: dibuat. Tes penolakan operasional: DITUNDA** — fixture channel bertanda operasional ditolak guard G1; menambah penanda pengecualian `guard-operational:allow` ditolak pengaman otomatis sesi ini, jadi **menunggu persetujuan pemilik** (pola yang sama sudah dipakai `channels.test.ts`). Tes lengkap tersimpan di commit `4a238dc`; mutasi A1–A3 sempat tertangkap sebelum tes dikeluarkan. Bagian arsip pengirim teruji (A4 tertangkap) |
 | N-2 (rendah) | Kill switch diperiksa pada channel percakapan/chat/fitur/global **dan** channel pengirim (awal + tepat sebelum Meta) | Tes dengan pengirim ≠ channel percakapan; positif: template keluar lewat nomor pengirim; mutasi A5 tertangkap |
 | N-3 (rendah) | Galat tak terduga: baris `gagal` + audit `notify_error` (nomor tersamar); galat sebelum kirim di `escalation.ts` juga diaudit; baris macet > 5 menit dihitung peringatan banner | Tes dengan galat simulasi (seam `deps.send`) dan baris macet; mutasi A6–A8 tertangkap |
 | N-4 (saran) | `komersial` dan `haccp_akhir` cukup diaktifkan di Pengaturan organisasi, tanpa kode | Tes mengaktifkan keduanya + tes bawaan (komersial tidak diberitahukan) |
-**Uji mutasi tambahan: 8 mutan, 7 tertangkap pada putaran pertama**; yang lolos (pengirim diarsipkan saat kirim) ditambah tesnya ⇒ tertangkap.
+**Uji mutasi tambahan: 8 mutan, 7 tertangkap pada putaran pertama**; yang lolos (pengirim diarsipkan saat kirim) ditambah tesnya ⇒ tertangkap. **Catatan:** A1–A3 (penolakan pengirim operasional) tertangkap hanya selama tes operasional ada; setelah tes dikeluarkan (lihat N-1) bagian itu **tidak dijaga tes** sampai disetujui.
 
 ## 5. CCP / kontrak yang disentuh
 AGENTS.md §3.6 (non-production hanya penerima uji), §6 #5 (tanpa retry buta), #6 (periksa ulang sebelum kirim otomatis), #7 (kill switch), §9 (audit tanpa data pelanggan; nomor staf tersamar).
