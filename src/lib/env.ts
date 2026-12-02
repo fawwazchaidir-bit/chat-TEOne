@@ -28,6 +28,8 @@ const schema = z.object({
   /** true = webhook memicu pemrosesan segera di proses yang sama; worker terpisah tetap aman (SKIP LOCKED). */
   WORKER_INLINE: z.enum(["true", "false"]).default("true"),
   /** Tahap 3: jeda (ms) sebelum job AI SIMULASI dijalankan — hanya untuk uji kill switch/pengambilalihan; 0 = langsung. */
+  /** Tahap 4 butir 10: jeda (ms) sebelum job jawaban AI berjalan (mengumpulkan pesan beruntun; juga dipakai uji untuk bentrok dengan pengambilalihan admin). 0 = langsung. */
+  AI_REPLY_DELAY_MS: z.coerce.number().int().min(0).max(600000).default(0),
   AI_SIM_DELAY_MS: z.coerce.number().int().min(0).max(600000).default(0),
   // ── Tahap 4 butir 7 (ADR-0018): adapter provider AI. `mock` (bawaan) tidak memakai jaringan; `openrouter` butuh kunci API dari secret store per lingkungan.
   //    KUNCI API SENGAJA TIDAK ADA DI SKEMA INI (audit F-1b/c/d, ADR-0021): `getEnv()` tidak boleh menjadi jalan menuju kunci. Hanya `provider/openrouter.ts` membacanya

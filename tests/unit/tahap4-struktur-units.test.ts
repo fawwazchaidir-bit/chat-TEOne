@@ -54,7 +54,7 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
   it("flag `ai_agents` (Tahap 4) terdaftar dan TIDAK menyala bawaan; tidak ada flag Tahap 4 lain yang diam-diam menyala", () => {
     const f = FEATURE_FLAGS.find((x) => x.key === "ai_agents");
     expect(f).toMatchObject({ key: "ai_agents", stage: 4 });
-    expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents"]); // simulator/knowledge/kartu memakai flag yang sama (ADR-0010)
+    expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents", "ai_answers"]); // `ai_agents` = simulator/knowledge/kartu (ADR-0010); `ai_answers` = pipeline jawaban AI yang mengirim ke pelanggan (butir 10, ADR-0022); keduanya mati bawaan
   });
   it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); modul Tahap 5+ belum ada di src", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };

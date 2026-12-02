@@ -1,0 +1,2 @@
+ALTER TABLE "automation_jobs" DROP CONSTRAINT "automation_jobs_kind";--> statement-breakpoint
+ALTER TABLE "automation_jobs" ADD CONSTRAINT "automation_jobs_kind" CHECK ("automation_jobs"."kind" IN ('ai_sim','ai_reply'));
