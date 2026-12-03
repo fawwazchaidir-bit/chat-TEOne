@@ -27,9 +27,10 @@
     "admin:recover": "node --import tsx scripts/admin-recover.ts",
     "contacts:repair": "node --import tsx scripts/contacts-repair.ts",
     "guard:operational": "node scripts/guard-operational.mjs",
+    "guard:set-uji": "node --import tsx scripts/guard-set-uji.ts",
     "scan:secrets": "node scripts/secret-scan.mjs",
     "check:docker-context": "node scripts/check-docker-context.mjs",
-    "check:all": "npm run lint && npm run typecheck && npm run guard:operational && npm run scan:secrets && npm test",
+    "check:all": "npm run lint && npm run typecheck && npm run guard:operational && npm run guard:set-uji && npm run scan:secrets && npm test",
     "worker": "node --import tsx scripts/worker.ts",
     "meta:check": "node --import tsx scripts/meta-check.ts"
   },
