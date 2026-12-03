@@ -227,6 +227,16 @@ describe("@tahap-4 runner set uji (B14-3): masukan tidak sah dan isolasi efek", 
     await expect(run({ agentId: "00000000-0000-4000-8000-000000000000" })).rejects.toThrow(/Agent/);
   });
 
+  it("production: harness menolak dijalankan (APP_ENV=production) sebelum memanggil apa pun", async () => {
+    const x = await world();
+    const p = prov(() => jawab("x"));
+    process.env.APP_ENV = "production"; resetEnvCacheForTests();
+    try {
+      await expect(runTestset(cfgOf(x, sheetOf([C("A", "FIKTIF", "(chat baru)", "Halo", 3)]), { provider: p.provider }), { store: memoryStore(), headroom: roomy })).rejects.toThrow(/production/i);
+    } finally { process.env.APP_ENV = prev.APP_ENV; resetEnvCacheForTests(); }
+    expect(p.seen).toHaveLength(0);
+  });
+
   it("satu-satunya efek tulis = ai_runs: percakapan, pesan, job, eskalasi, outbox, kill switch, jadwal tidak berubah", async () => {
     const x = await world();
     const tables = ["conversations", "messages", "automation_jobs", "ai_escalations", "program_batches", "kill_switches", "audit_log"];
