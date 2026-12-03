@@ -12,6 +12,10 @@ import { createSimJob, runAutomationJob } from "./jobs";
 
 export { evaluateReplyLimit, REPLY_WINDOW_MS, type ReplyLimitState } from "./reply-limit";
 export { createSimJob, runAutomationJob, runDueAutomationJobs, SIM_TEXT } from "./jobs";
+export { notifyTeamOfEscalation, type NotifyOutcome } from "./escalation-notify";
+export { escalateFromJob, sendIntro, sweepSilentConversations } from "./escalation";
+export type { EscalateInput, EscalateResult, IntroOutcome } from "./escalation";
+export { NOT_GIVEN, buildSummary, formatSummaryLine, type EscalationSummary } from "./escalation-summary";
 export { CHECKS as AI_REPLY_CHECKS, createAiReplyJob, type AiReplyDeps } from "./ai-reply";
 export { parseModelOutput, validateAnswerText, MAX_ANSWER_CHARS, type ModelDecision } from "./ai-output";
 

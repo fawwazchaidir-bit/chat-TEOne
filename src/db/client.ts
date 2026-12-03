@@ -49,6 +49,9 @@ export const PG_ERR = {
   AI_RUN_LOCKED: "TE030",
   // Tahap 4 butir 8 (migrasi 0012): catatan batas biaya (`ai_budget_trips`) tidak dihapus, identitasnya tidak berubah, ack/selesai diisi sekali.
   AI_BUDGET_TRIP_LOCKED: "TE031",
+  AI_ESCALATION_LOCKED: "TE032",
+  // Tahap 4 D-42 (migrasi 0016): catatan notifikasi eskalasi tidak dihapus, identitasnya tetap, status hanya maju.
+  AI_ESCALATION_NOTIFICATION_LOCKED: "TE033",
 } as const;
 
 export function pgErrorCode(e: unknown): string | undefined {

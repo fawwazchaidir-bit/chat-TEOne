@@ -9,3 +9,4 @@ export * from "./inbound-store";
 export * from "./connection";
 export * from "./history-sync";
 export * from "./webhook-log";
+export * from "./notify";

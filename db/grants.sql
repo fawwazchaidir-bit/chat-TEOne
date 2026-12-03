@@ -20,5 +20,12 @@ BEGIN
   IF to_regclass('public.ai_budget_trips') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_budget_trips FROM teone_app; END IF;
 END
 $$;
+-- Tahap 4 butir 12 / D-42: catatan eskalasi dan notifikasi eskalasi tidak boleh dihapus aplikasi (trigger di migrasi 0015/0016 menegakkannya juga untuk pemilik).
+DO $$
+BEGIN
+  IF to_regclass('public.ai_escalations') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_escalations FROM teone_app; END IF;
+  IF to_regclass('public.ai_escalation_notifications') IS NOT NULL THEN REVOKE DELETE, TRUNCATE ON ai_escalation_notifications FROM teone_app; END IF;
+END
+$$;
 -- Aplikasi tidak boleh menyentuh riwayat migrasi.
 REVOKE ALL ON SCHEMA drizzle FROM teone_app;

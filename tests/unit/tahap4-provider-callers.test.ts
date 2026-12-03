@@ -23,7 +23,7 @@ const root = join(import.meta.dirname, "../..");
  */
 const OFFICIAL_CALLERS = [
   "scripts/ai-probe.ts", // alat operator `npm run ai:probe`: kalimat tetap, tanpa data pelanggan; tetap lewat runCompletion
-  "src/modules/automation/ai-reply.ts", // pipeline jawaban AI (butir 10; ADR-0022): satu-satunya pemanggil aplikasi, selalu lewat runCompletion
+  "src/modules/automation/ai-decide.ts", // mesin keputusan jawaban AI (butir 10/13; ADR-0022/0026): SATU-SATUNYA pemanggil aplikasi, selalu lewat runCompletion; dipakai pipeline nyata DAN simulator
   "src/modules/ai-agents/index.ts", // barrel: hanya re-export
   "src/modules/ai-agents/privacy.ts", // hanya `import type` dari ./provider/types (tanpa memanggil apa pun)
 ];
@@ -57,7 +57,7 @@ const providerSpecifiers = (src: string) => {
 
 describe("@tahap-4 pemanggil provider AI: daftar resmi beku", () => {
   it("daftar pemanggil resmi persis seperti yang disetujui (menambah = PR + audit butir 8 dan 9)", () => {
-    expect([...OFFICIAL_CALLERS].sort()).toEqual(["scripts/ai-probe.ts", "src/modules/ai-agents/index.ts", "src/modules/ai-agents/privacy.ts", "src/modules/automation/ai-reply.ts"]);
+    expect([...OFFICIAL_CALLERS].sort()).toEqual(["scripts/ai-probe.ts", "src/modules/ai-agents/index.ts", "src/modules/ai-agents/privacy.ts", "src/modules/automation/ai-decide.ts"]);
   });
 
   it("tidak ada berkas lain di src/, scripts/, atau akar repository yang memanggil provider (simulator, alur jawab, alat set uji, API, worker)", () => {
@@ -250,32 +250,42 @@ describe("@tahap-4 pembatas pemanggil (audit ulang F-1b/c/d): kunci hanya di pro
   });
 });
 
-describe("@tahap-4 pipeline jawaban AI (butir 10): satu-satunya pemanggil aplikasi dan urutannya", () => {
+describe("@tahap-4 pipeline jawaban AI (butir 10/13): satu-satunya pemanggil aplikasi (ai-decide.ts) dan urutannya", () => {
   const code = stripComments(read("src/modules/automation/ai-reply.ts"));
-  it("memanggil model hanya lewat `runCompletion` (tanpa `.complete(`, tanpa createOpenRouterProvider/getProvider langsung) dengan purpose 'jawab'", () => {
-    expect(code).not.toMatch(/\.complete\(|createOpenRouterProvider|createMockProvider|getProvider\(/);
-    expect(code.match(/runCompletion\(/g)).toHaveLength(1);
+  const decide = stripComments(read("src/modules/automation/ai-decide.ts"));
+  it("model dipanggil hanya lewat `runCompletion` di ai-decide.ts: SATU pemanggilan dalam pembantu `run`, dipakai persis DUA kali (jawaban + SATU perbaikan gaya); ai-reply.ts dan simulator tidak memanggil model/penjaga sendiri", () => {
+    expect(decide).not.toMatch(/\.complete\(|createOpenRouterProvider|createMockProvider|getProvider\(/);
+    expect(decide.match(/runCompletion\(/g)).toHaveLength(1);
+    expect(decide.match(/await run\(\[/g)).toHaveLength(2);
+    expect(decide.match(/purpose:\s*i\.purpose/g)).toHaveLength(1);
+    expect(decide.match(/KOREKSI SISTEM/g)).toHaveLength(1);
+    expect(code).not.toMatch(/\brunCompletion\b|\.complete\(|createOpenRouterProvider|createMockProvider|getProvider\(|\bguardAnswer\(|\bguardFinal\(/);
     expect(code).toMatch(/purpose:\s*"jawab"/);
   });
-  it("urutan: flag `ai_answers` → pemeriksaan #1–#8 (+D-29) sebelum model → model → validasi #9 → pemeriksaan DIULANG di titik komit → kirim (kill switch lagi tepat sebelum kirim)", () => {
+  it("urutan di pipeline: flag `ai_answers` → pemeriksaan #1–#8 (+D-29) sebelum model → keputusan (ai-decide) → pemeriksaan DIULANG di titik komit → kirim (kill switch lagi tepat sebelum kirim); di ai-decide: validasi sebelum pemeriksaan akhir", () => {
     const at = (s: string) => code.indexOf(s);
     const iFlag = at('isFeatureEnabled("ai_answers")');
     const iPre = at("checkPreconditions(getDb(), job, p, false");
     const iTrip = at("getOpenTrip()");
-    const iModel = at("runCompletion(");
-    const iValidate = at("validateAnswerText(");
+    const iModel = at("decideReply(");
     const iCommit = at("checkPreconditions(tx, job, p, true");
     const iSend = at("executeSend(");
     const iPreSend = at("preSend:");
-    for (const [n, i] of Object.entries({ iFlag, iPre, iTrip, iModel, iValidate, iCommit, iSend, iPreSend })) expect(i, n).toBeGreaterThan(-1);
+    for (const [n, i] of Object.entries({ iFlag, iPre, iTrip, iModel, iCommit, iSend, iPreSend })) expect(i, n).toBeGreaterThan(-1);
     expect(iFlag).toBeLessThan(iPre);
     expect(iPre).toBeLessThan(iTrip);
     expect(iTrip).toBeLessThan(iModel);
-    expect(iModel).toBeLessThan(iValidate);
-    expect(iValidate).toBeLessThan(iCommit);
+    expect(iModel).toBeLessThan(iCommit);
     expect(iCommit).toBeLessThan(iSend);
     expect(iSend).toBeLessThan(iPreSend);
     expect(code).toMatch(/checkAutomation\(\{ channelId: job\.channelId, feature: job\.feature, chatId: conversationId \}\)/);
+    const d = (s: string) => decide.indexOf(s);
+    const iRun = d("await run([");
+    const iValidate = d("guardAnswer(teks");
+    const iFinal = d("guardFinal(");
+    for (const [n, i] of Object.entries({ iRun, iValidate, iFinal })) expect(i, n).toBeGreaterThan(-1);
+    expect(iRun).toBeLessThan(iValidate);
+    expect(iValidate).toBeLessThan(iFinal);
   });
   it("hanya pipeline yang membuat job `ai_reply` dan hanya `runAutomationJob` yang memprosesnya; `ai-context.ts` tidak memanggil model", () => {
     const ctx = stripComments(read("src/modules/automation/ai-context.ts"));

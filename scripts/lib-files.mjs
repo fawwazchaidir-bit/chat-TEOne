@@ -17,7 +17,8 @@ function walk(dir, root, out) {
   }
 }
 
-export function listFiles(root) {
+/** @param opts.includeBinary true ⇒ tidak membuang berkas biner (pdf/zip/gz/png/…): dipakai pemeriksaan NAMA berkas (guard D-33). */
+export function listFiles(root, opts = {}) {
   let files;
   try {
     const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -26,7 +27,7 @@ export function listFiles(root) {
     files = [];
     walk(root, root, files);
   }
-  return [...new Set(files)].filter((f) => !SKIP_FILES.has(path.basename(f)) && !BINARY.test(f));
+  return [...new Set(files)].filter((f) => !SKIP_FILES.has(path.basename(f)) && (opts.includeBinary === true || !BINARY.test(f)));
 }
 
 export function readText(root, rel) {

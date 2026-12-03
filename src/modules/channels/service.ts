@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { channels, killSwitches, teamChannels, teams } from "@/db/schema";
+import { channels, killSwitches, orgSettings, teamChannels, teams } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { getEnv } from "@/lib/env";
-import { badRequest, forbidden, notFound } from "@/lib/errors";
+import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
 import type { Ctx } from "@/modules/shared/context";
 import { mapDbError } from "@/modules/shared/db-errors";
@@ -59,6 +59,10 @@ export async function updateChannel(ctx: Ctx, id: string, patch: Partial<Channel
   if (patch.isOperational !== undefined && patch.isOperational !== before.isOperational && !ctx.user.isSuperAdmin)
     throw forbidden("Hanya Super Admin yang dapat mengubah penanda operasional.");
   if (before.archivedAt) throw badRequest("Channel yang diarsipkan tidak dapat diubah. Pulihkan dulu.", undefined, "CHANNEL_ARCHIVED");
+  if (patch.isOperational === true && !before.isOperational) {
+    const [o] = await getDb().select({ sender: orgSettings.escalationNotifyChannelId }).from(orgSettings).where(eq(orgSettings.id, 1));
+    if (o?.sender === id) throw conflict("CHANNEL_IS_NOTIFY_SENDER", "Channel ini adalah pengirim notifikasi eskalasi; channel operasional tidak boleh menjadi pengirim (Tahap 9). Ganti channel pengirim di Pengaturan organisasi dulu.");
+  }
   // Catatan: `status` TIDAK dapat diubah lewat API pada Tahap 1 (tidak ada koneksi nyata → tidak pernah "terhubung").
   try {
     return await getDb().transaction(async (tx) => {

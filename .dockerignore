@@ -18,6 +18,7 @@ tests
 # artefak lokal (besar / bukan bagian aplikasi)
 .tools
 .verify
+.hasil-uji
 .data
 *.log
 # berkas lokal operator (tidak boleh masuk image)

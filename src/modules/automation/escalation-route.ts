@@ -1,0 +1,25 @@
+/**
+ * Fungsi MURNI pemetaan eskalasi (dipakai pipeline nyata dan simulator; ADR-0024/0026): alasan teknis penahanan → alasan eskalasi, dan alasan → tim tujuan/pesan pengantar menurut
+ * konfigurasi agent. Tanpa akses basis data, tanpa efek.
+ */
+import { ESCALATION_REASONS, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
+
+/** Alasan teknis penahanan → alasan eskalasi aplikasi (menentukan tim tujuan dan teks pengantar; D-30). */
+export function escalationReasonFor(reason: string): EscalationReason {
+  if (reason.startsWith("eskalasi_model:")) {
+    const r = reason.slice("eskalasi_model:".length);
+    return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
+  }
+  if (reason === "batas_balasan_ai") return "batas_balasan_ai";
+  if (reason === "validasi:identitas_diri") return "tanya_identitas"; // D-10: model menyebut/menyangkal identitas → eskalasi tanya_identitas
+  if (reason === "validasi:janji_komersial") return "komersial"; // cicilan/jaminan lulus → ditangani manusia
+  if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";
+  return "default";
+}
+
+/** Tim tujuan untuk alasan (kolom `timId` per alasan; kosong ⇒ tim `default`) dan pesan pengantar buatan pemilik bila ada. */
+export function targetTeamId(cfg: Pick<AgentConfigV1, "eskalasi">, reason: EscalationReason): { teamId: string | null; custom: string | null } {
+  const own = cfg.eskalasi.find((e) => e.alasan === reason);
+  const def = cfg.eskalasi.find((e) => e.alasan === "default");
+  return { teamId: own?.timId ?? def?.timId ?? null, custom: own?.pesan ?? null };
+}

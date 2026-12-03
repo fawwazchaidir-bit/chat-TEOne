@@ -24,3 +24,6 @@ backups/
 .data/
 .verify/
 .tools/
+
+# Hasil harness set uji AI (butir 14): lembar terisi + jsonl; hanya lokal operator, tidak ikut Git
+.hasil-uji/
