@@ -83,7 +83,7 @@ const SHEET_RE = /\b(?:kartu jadwal|jadwal aktif|agent spec|spreadsheet|sheet|sy
  *  - JANJI KOMERSIAL (Agent Spec): cicilan/angsuran/termin/bunga, jaminan lulus, tekanan jual (kehabisan, buruan). ASUMSI: kata luas ("tempo", "garansi") sengaja diblokir
  *    (lebih aman); jawaban sah yang terkena akan dieskalasi — diukur di set uji butir 14.
  */
-const SELF_NOUN = String.raw`(?:asisten|chat\s?bot|bot|robot|ai|a\.i\.|kecerdasan\s+buatan|artificial\s+intelligence|program(?:\s+komputer)?|mesin|sistem\s+otomatis|otomatis)`;
+const SELF_NOUN = String.raw`(?:asisten|chat\s?bot|bot|robot|ai|a\.i\.|kecerdasan\s+buatan|artificial\s+intelligence|program\s+komputer|sistem\s+otomatis)`;
 const IDENTITY_RE = new RegExp([
   String.raw`\basisten\s+(?:virtual|ai|digital)\b`,
   String.raw`\b(?:model\s+bahasa|language\s+model|llm)\b`,
@@ -91,7 +91,7 @@ const IDENTITY_RE = new RegExp([
   String.raw`\b(?:dilayani|dibalas|dijawab)\s+(?:oleh\s+)?(?:ai|bot|chat\s?bot|robot|mesin|sistem\s+otomatis)\b`,
   String.raw`\b(?:saya|aku)\s+(?:adalah\s+|seorang\s+)*(?:manusia|orang\s+asli)\b`,
   String.raw`\b(?:manusia|orang|staf|petugas|admin|karyawan)\s+(?:asli|sungguhan|betulan|nyata)\b`,
-  String.raw`\bbukan\s+(?:bot|robot|chat\s?bot|ai|mesin|manusia|program)\b`,
+  String.raw`\bbukan\s+(?:bot|robot|chat\s?bot|ai|mesin|manusia|program\s+komputer)\b`,
 ].join("|"), "i");
 const ESCALATION_CLAIM_RE = new RegExp([
   String.raw`\/escalate\b`,
@@ -99,7 +99,9 @@ const ESCALATION_CLAIM_RE = new RegExp([
   String.raw`\b(?:kami|saya|akan|segera)\s+(?:segera\s+)?(?:teruskan|meneruskan|alihkan|mengalihkan|hubungkan|menghubungkan|serahkan|menyerahkan)\b`,
   String.raw`\b(?:tim|rekan|admin|staf|petugas)\s+(?:kami\s+)?(?:akan\s+|segera\s+)*(?:menghubungi|menindaklanjuti|membantu|membalas|menghubungkan|follow\s?up)\b`,
   String.raw`\b(?:akan|segera)\s+(?:segera\s+)?(?:dihubungi|ditindaklanjuti|dibantu\s+oleh|dibalas\s+oleh)\b`,
-  String.raw`\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat|simpan|disimpan|diteruskan|dilaporkan)\b`,
+  String.raw`\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:simpan|disimpan|diteruskan|dilaporkan)\b`,
+  // R-1 (audit PR #39/Gate 4): "sudah saya catat ya Bapak" sebagai penerimaan jawaban pelanggan BUKAN klaim eskalasi; hanya "catat" yang menyebut data/permintaan yang dicatat.
+  String.raw`\b(?:data|permintaan|keluhan|nomor|kontak|pendaftaran)\b[^.!?\n]{0,40}\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat)\b|\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat)\s+(?:data|permintaan|keluhan|nomor|kontak|pendaftaran)\b`,
 ].join("|"), "i");
 const COMMERCIAL_PROMISE_RE = new RegExp([
   String.raw`\b(?:\w*cicil\w*|\w*angsur\w*|termin|tempo|bunga)\b`,

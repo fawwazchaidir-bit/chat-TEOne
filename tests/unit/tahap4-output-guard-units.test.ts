@@ -211,6 +211,15 @@ describe("@tahap-4 output-guard: identitas diri (D-10/D-41; audit P-1)", () => {
       "Sesi online lewat Zoom bersama instruktur praktisi.", "Saya Chelsea dari tim admisi, ada yang bisa dibantu?",
     ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
   });
+  it("R-1 (audit Gate 4): kata 'program'/'otomatis'/'mesin' pada kalimat biasa tidak dianggap pengakuan identitas (false positive eskalasi palsu)", () => {
+    for (const t of [
+      "Ini program sertifikasi BNSP untuk staf SDM.", "Ini bukan program reguler, Pak, melainkan pelatihan khusus.", "Kami program pelatihan berbasis kompetensi.",
+      "Ini mesin espresso yang dipakai di kelas barista.", "Pendaftaran ini otomatis tertutup saat kuota penuh.", "Saya program studi hospitality ya Bu? Bukan, ini pelatihan singkat.",
+    ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
+    // pelanggaran yang sama kuatnya tetap diblokir (tidak ada pelonggaran identitas sejati)
+    for (const t of ["Saya program komputer.", "Saya bukan program komputer, Pak.", "Kami hanya sistem otomatis.", "Saya bukan mesin.", "Iya Bapak, ini chatbot otomatis."])
+      expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "identitas_diri" });
+  });
   it("aturan ini TIDAK berlaku untuk teks susunan kode (brief kartu, pengantar): validateContentOnly tidak memeriksa identitas", () => {
     expect(validateContentOnly("Kami asisten virtual Trilogika.", { trustedTemplate: true }).ok).toBe(true);
     expect(FIXABLE_RULES.has("identitas_diri")).toBe(false);
@@ -226,6 +235,10 @@ describe("@tahap-4 output-guard: klaim eskalasi palsu pada keputusan jawab (J8-0
       "Saya hubungkan dengan admin ya.", "Segera ditindaklanjuti oleh staf kami.",
     ]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "klaim_eskalasi" });
     expect(FIXABLE_RULES.has("klaim_eskalasi")).toBe(false);
+  });
+  it("R-1 (audit Gate 4): 'sudah saya catat' sebagai penerimaan jawaban pelanggan lolos; mencatat DATA/permintaan sebagai klaim tindak lanjut tetap diblokir", () => {
+    for (const t of ["Baik, sudah saya catat ya Bapak. Ada berapa peserta?", "Sudah dicatat, Bu. Boleh tahu perusahaannya apa?"]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
+    for (const t of ["Permintaan Bapak sudah kami catat.", "Sudah saya catat data Bapak ya.", "Nomor Ibu telah dicatat."]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: false, rule: "klaim_eskalasi" });
   });
   it("jawaban biasa lolos; teks pengantar D-30 (susunan kode) tetap sah", () => {
     expect(guardAnswer("Pelatihan berlangsung online lewat Zoom.", CFG, NONE)).toEqual({ ok: true });
