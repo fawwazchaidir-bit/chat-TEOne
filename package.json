@@ -22,6 +22,7 @@
     "db:seed:sample": "node --import tsx scripts/seed-sample.ts",
     "db:import:j0-08": "node --import tsx scripts/import-j0-08.ts",
     "ai:probe": "node --import tsx scripts/ai-probe.ts",
+    "ai:testset": "node --import tsx scripts/ai-testset.ts",
     "admin:bootstrap": "node --import tsx scripts/bootstrap-super-admin.ts",
     "admin:recover": "node --import tsx scripts/admin-recover.ts",
     "contacts:repair": "node --import tsx scripts/contacts-repair.ts",

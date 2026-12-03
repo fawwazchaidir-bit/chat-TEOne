@@ -10,7 +10,7 @@ import { aiAgents, aiAgentVersions, aiAgentVersionSources, messages, programCard
 import { getEnv } from "@/lib/env";
 import { REASON_LABEL, ESCALATION_REASONS, parseConfig, type AgentConfigV1, type ChatMessage, type SourceVersionRef } from "@/modules/ai-agents";
 import { searchForAgent } from "@/modules/knowledge";
-import { extractBriefTemplate, listOfferableBatches, proyeksiUntukModel, withoutBriefTemplate, type BatchUntukModel } from "@/modules/program-cards";
+import { extractBriefTemplate, listOfferableBatches, proyeksiUntukModel, selectOfferable, withoutBriefTemplate, type BatchRow, type BatchUntukModel } from "@/modules/program-cards";
 
 const allowSample = () => getEnv().APP_ENV !== "production";
 
@@ -53,12 +53,15 @@ export async function loadAgentRuntime(agentId: string, opts: { target?: "terbit
   return { agentId, agentName: a.name, agentStatus: a.status, versionId: v.id, versionNo: v.versionNo, versionStatus: v.status, config: parsed.config, configKind: parsed.kind, cards, knowledgeIds };
 }
 
-/** Jadwal terbuka (efektif) per KODE untuk kartu yang diizinkan; proyeksi TANPA tautan (kode yang menyisipkan tautan). */
-export async function loadOfferable(rt: AgentRuntime, now: Date): Promise<Array<OfferForModel>> {
+/**
+ * Jadwal terbuka (efektif) per KODE untuk kartu yang diizinkan; proyeksi TANPA tautan (kode yang menyisipkan tautan).
+ * `offerRows` (HANYA harness set uji butir 14, paket jadwal FIKTIF): baris di memori menggantikan pembacaan DB; aturan "boleh ditawarkan" tetap `bolehDitawarkan` (selectOfferable). Tidak menulis apa pun.
+ */
+export async function loadOfferable(rt: AgentRuntime, now: Date, offerRows?: readonly BatchRow[]): Promise<Array<OfferForModel>> {
   const out: Array<OfferForModel> = [];
   const seen = new Set<string>();
   for (const c of rt.cards) for (const kode of c.kode) {
-    for (const b of await listOfferableBatches(kode, now, { allowSample: allowSample() })) {
+    for (const b of offerRows ? selectOfferable(offerRows, kode, now, { allowSample: allowSample() }) : await listOfferableBatches(kode, now, { allowSample: allowSample() })) {
       const key = `${b.kode.toLowerCase()}|${b.batchCode}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -154,10 +157,10 @@ export async function buildContext(rt: AgentRuntime, conversationId: string, now
  * Merakit konteks dari GILIRAN yang diberikan (tanpa membaca percakapan): dipakai pipeline nyata (giliran dari DB) dan simulator (giliran ketikan pengguna). Hanya MEMBACA
  * (pencarian knowledge, jadwal terbuka); tidak menulis apa pun.
  */
-export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date): Promise<BuiltContext> {
+export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date, opts: { offerRows?: readonly BatchRow[] } = {}): Promise<BuiltContext> {
   const lastUser = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
   const hits = lastUser ? await searchForAgent(rt.agentId, knowledgeQuery(lastUser), { allowSample: allowSample(), limit: 3 }) : [];
-  const offer = await loadOfferable(rt, now);
+  const offer = await loadOfferable(rt, now, opts.offerRows);
   const sourceVersions: SourceVersionRef[] = [
     ...rt.cards.map((k) => ({ tipe: "kartu" as const, id: k.cardId, versionNo: k.versionNo })),
     ...hits.map((h) => ({ tipe: "knowledge" as const, id: h.sourceId, versionNo: h.versionNo })),

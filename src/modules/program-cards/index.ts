@@ -6,7 +6,7 @@ export { stripHidden, MANUAL_STATUSES, MANUAL_STATUS_LABEL, formatCutoffWib, isP
 export type { CutoffResult, ManualStatus, StatusResult, UrlResult } from "./cells";
 export { bolehDitawarkan, isTerbuka, ketersediaanJadwal, statusEfektif } from "./status-efektif";
 export type { BatchStatusInput, KetersediaanJadwal, OfferInput, StatusEfektif, TipeProgram } from "./status-efektif";
-export { JADWAL_COLUMNS, JADWAL_HEADER, listBatchesByKode, listOfferableBatches, proyeksiUntukModel } from "./batches";
+export { JADWAL_COLUMNS, JADWAL_HEADER, listBatchesByKode, listOfferableBatches, proyeksiUntukModel, selectOfferable } from "./batches";
 export type { BatchRow, BatchUntukModel } from "./batches";
 export { extractBriefTemplate, withoutBriefTemplate } from "./card-sections";
 export { renderBrief } from "./brief";

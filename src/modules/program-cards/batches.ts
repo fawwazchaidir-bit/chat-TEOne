@@ -5,7 +5,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { programBatches } from "@/db/schema";
-import { formatCutoffWib } from "./cells";
+import { formatCutoffWib, kodeSama } from "./cells";
 import { bolehDitawarkan } from "./status-efektif";
 
 export type BatchRow = typeof programBatches.$inferSelect;
@@ -76,4 +76,14 @@ export function proyeksiUntukModel(r: BatchRow): BatchUntukModel {
     tanggalDiklat: r.trainingDates, durasi: r.durationText, tanggalUji: r.examDate, lokasiUji: r.examLocation, metode: r.method,
     investasi: r.priceText, dp: r.dpText, linkPendaftaran: r.registrationUrl,
   };
+}
+
+/**
+ * Versi MURNI dari `listOfferableBatches` atas baris yang SUDAH ada di memori (bukan dari DB): KODE persis + `bolehDitawarkan` (satu definisi, di kode). Dipakai harness set uji
+ * (butir 14) untuk paket jadwal FIKTIF dari lembar uji, tanpa menulis apa pun ke `program_batches`. Urut: cut-off terdekat, lalu kode batch.
+ */
+export function selectOfferable(rows: readonly BatchRow[], kode: string, now: Date, opts: { allowSample: boolean }): BatchRow[] {
+  return rows
+    .filter((r) => kodeSama(r.kode, kode) && bolehDitawarkan(r, now, opts))
+    .sort((a, b) => (a.cutoffAt?.getTime() ?? 0) - (b.cutoffAt?.getTime() ?? 0) || (a.batchCode < b.batchCode ? -1 : a.batchCode > b.batchCode ? 1 : 0));
 }

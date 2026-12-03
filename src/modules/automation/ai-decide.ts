@@ -8,7 +8,7 @@
  */
 import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
-import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
+import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
 import type { AgentRuntime, BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
@@ -25,6 +25,11 @@ export type DecideInput = {
    * dan simulator selalu memakai model agent. ID tidak sah ⇒ galat (BUKAN diam-diam jatuh ke model bawaan — hasil uji akan salah label). ID model berasal dari operator, bukan dari kode.
    */
   model?: string;
+  /**
+   * Jadwal di memori (paket jadwal FIKTIF dari lembar uji) sebagai pengganti pembacaan `program_batches`: HANYA purpose "set_uji" (harness butir 14). Harus SAMA dengan yang dipakai membangun konteks
+   * (`buildContextFromTurns(..., { offerRows })`) agar penjaga keluaran memeriksa terhadap jadwal yang benar-benar dilihat model. Tidak menulis apa pun.
+   */
+  offerRows?: readonly BatchRow[];
   /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
   createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
@@ -47,6 +52,7 @@ function pickModel(i: DecideInput): string {
 
 export async function decideReply(i: DecideInput): Promise<Decided> {
   const { rt, ctx, now } = i;
+  if (i.offerRows !== undefined && i.purpose !== "set_uji") throw new Error(`Jadwal penimpa hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
   const model = pickModel(i);
   const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
     purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
@@ -67,7 +73,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
 
   // ── penjaga keluaran: nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
   const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
-  const offer = card ? await listOfferableBatches(decision.program!, now, { allowSample: getEnv().APP_ENV !== "production" }) : [];
+  const sampleOk = getEnv().APP_ENV !== "production";
+  const offer = !card ? [] : i.offerRows ? selectOfferable(i.offerRows, decision.program!, now, { allowSample: sampleOk }) : await listOfferableBatches(decision.program!, now, { allowSample: sampleOk });
   const narrowed = offer
     .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
     .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());

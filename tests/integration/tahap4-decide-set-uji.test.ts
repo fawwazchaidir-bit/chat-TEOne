@@ -129,3 +129,18 @@ describe("@tahap-4 decideReply set_uji (butir 14 / B14-1): purpose sendiri + pen
     expect(p.seen).toHaveLength(0);
   });
 });
+
+describe("@tahap-4 decideReply set_uji (B14-3): jadwal di memori (offerRows) hanya untuk set_uji", () => {
+  it("offerRows pada purpose jawab/simulasi ⇒ galat, 0 panggilan (jalur nyata dan simulator selalu membaca jadwal DB)", async () => {
+    const s = await setup();
+    const p = prov(() => jawab("x"));
+    for (const purpose of ["jawab", "simulasi"] as const) await expect(decide(s, p.provider, { purpose, offerRows: [] })).rejects.toThrow(/hanya sah untuk purpose "set_uji"/);
+    expect(p.seen).toHaveLength(0);
+  });
+  it("offerRows kosong pada set_uji: jadwal DB DIABAIKAN (tidak ada baris terbuka ⇒ tautan tidak dapat disisipkan ⇒ ditahan), tanpa menyentuh DB jadwal", async () => {
+    const s = await setup();
+    const p = prov(() => ok(JSON.stringify({ keputusan: "jawab", teks: "Silakan daftar lewat tautan berikut.", program: "KPK-CONTOH", kode_batch: "B-1", sertakan_tautan: true })));
+    const d = await decide(s, p.provider, { offerRows: [] });
+    expect(d.kind).toBe("tahan");
+  });
+});
