@@ -133,3 +133,21 @@ Diputuskan oleh   : pemilik proyek          Tanggal: 3 Desember 2026
 - Kontrak inti #4, #6, #7 (implementasi ADR-0008) **dibekukan**. Perubahan berikutnya wajib lewat ADR dan regresi penuh (AGENTS §6).
 - Syarat Gate 4 butir A10 ("Gate 3 belum diputuskan") terpenuhi. Tahap 4 tetap menunggu audit Gate 4 sendiri.
 - Status Gate 3 belum "diterima penuh" sampai butir 1 terbukti nyata.
+
+### Pemeriksaan auditor atas G3-B01 — 3 Desember 2026
+Dasar: PR [#45](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/45), commit `9b5d809` (branch `claude/wizardly-brahmagupta-8huu48`, sudah memuat `main` terbaru). Hanya berkas `docs/reports/bukti/gate-3-uji-nyata-2026-11-28.md` yang berubah: judul status, §0, §4, §4a, §5, dan catatan koreksi.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| §0 identitas uji terisi | ✅ Revisi image `1d63982` sama dengan commit yang diaudit 28 Nov. Konfirmasi Admisi/Hotline dan Halo AI tidak disentuh dinyatakan pemilik, dan didukung `penerima_uji_aktif=2` (hanya …4062 dan …722419) |
+| §4 kueri SESUDAH vs §2b SEBELUM | ✅ Setiap selisih (percakapan +1, pesan masuk +2, keluar TE One +2, echo +1, unread +2, akses alih +1, `ai_event` +4) cocok dengan langkah S1–S8 di §3. `automation_jobs` tetap 0. Karantina "di luar daftar uji" tidak bertambah, artinya tidak ada pesan ke nomor di luar daftar uji |
+| Konsistensi waktu | ✅ Jam UTC di §0, §4, S1, S5, dan S8 cocok dengan WIB (+7). Lama kill switch menyala ±92 menit cocok (09:31 → 11:03 UTC) |
+| §5 kondisi akhir | ✅ `smb_message_echoes` dimatikan lagi, kill switch dilepas manual (audit engaged 2 / released 2), `ai_simulation` mati, tidak ada kondisi berhenti terpicu |
+| Kejujuran koreksi | ✅ Catatan koreksi menjelaskan kenapa bagian ini baru terisi 3 Des. Hal itu didukung pesan commit `5609db7` (28 Nov), yang sudah menyebut "kueri SESUDAH, rekonsiliasi, kondisi akhir". Angka §4 tidak dapat diperiksa langsung oleh auditor (tanpa akses DB staging), tetapi konsisten penuh dengan §2b dan §3 |
+| Larangan | ✅ Nomor tersamar (maks. 6 digit), ID pengguna dipotong, tanpa token, isi chat, atau data pelanggan |
+
+Catatan rendah, tidak menghalangi:
+- Kolom jam S6 tertulis "17.30–18.03"; menurut jam UTC di baris yang sama seharusnya **16.30–18.03 WIB**. Baris ini tidak diubah di #45, jadi kekeliruannya sudah ada sejak 28 Nov.
+- Status G3-T01 di §5a masih "Terbuka", karena berkas ini memotret keadaan 28 Nov. Statusnya sekarang tertutup (29 Nov, `audit-pr13-dan-g3-t01-2026-11-29.md`).
+
+**G3-B01: tertutup** setelah #45 di-merge ke `main`. Setelah itu syarat butir 2 formulir terpenuhi dan tag `tahap-3-diterima-terbatas` dapat dibuat pada commit `main` hasil merge #45, bersama backup titik-kembali database staging.
