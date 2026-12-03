@@ -259,6 +259,23 @@ describe("@tahap-4 output-guard: klaim eskalasi palsu pada keputusan jawab (J8-0
     for (const t of ["Silakan kabari kami jika sudah transfer.", "Bapak dapat menghubungi kami lewat nomor ini.", "Mohon kabari kami bila ada perubahan data.", "Hubungi kami kapan saja jika ada pertanyaan.", "Baik, sudah saya catat ya Bapak. Ada berapa peserta?"])
       expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
   });
+  it("R1-D (audit ulang PR #41): kalimat wajar tentang konfirmasi/sertifikat/tautan dari program lolos; 24 kalimat pelanggaran audit tetap diblokir (dua arah)", () => {
+    const LOLOS = [
+      "Konfirmasi pendaftaran dikirim otomatis ke email Bapak.", "Sertifikat dikirim otomatis setelah lulus uji kompetensi.", "Link Zoom akan dikabarkan H-1 lewat email.",
+      "Silakan kabari kami bila ada pertanyaan.", "Bapak bisa hubungi kami di nomor ini.", "Nanti Bapak hubungi kami lagi kalau sudah siap ya.",
+      "Jadwal pelaksanaan akan dikabarkan paling lambat H-3 lewat grup.", "Materi dikirim otomatis ke email peserta setelah pembayaran.",
+    ];
+    for (const x of LOLOS) expect(guardAnswer(x, CFG, NONE), `harus lolos: ${x}`).toEqual({ ok: true });
+    const BLOK = [
+      "Sudah kami catat, nanti tim kami kabari ya Pak.", "Sudah saya catat ya Pak, nanti dikabari.", "Sudah saya catat, nanti ada yang menghubungi Bapak.", "Nanti kami kabari ya Bu.", "Akan kami kabari secepatnya.",
+      "Segera kami hubungi Bapak.", "Nanti admin yang menghubungi Ibu.", "Ada yang akan membantu Bapak nanti.", "Saya kabari lagi ya Pak.", "Nanti dihubungi oleh tim admisi.",
+      "Nanti kakak admin kabari ya.", "Kami kabari secepatnya ya Bu.", "Nanti saya hubungi lagi ya Pak.", "Pesan ini dibalas otomatis.", "Bapak akan dikabari tim.", "Nanti dihubungi tim ya Pak.",
+      "Bapak akan dihubungi segera.", "Tim kami akan menghubungi Bapak.", "Baik Bapak, kami teruskan ke tim ya.", "Data Bapak sudah kami catat.", "Ini pesan otomatis ya Pak.", "Jawaban dikirim secara otomatis ya.".replace("dikirim", "dijawab"),
+      "Ibu akan dikabarkan nanti ya.", "Nanti dikabarkan ya Bu.",
+    ];
+    expect(BLOK).toHaveLength(24);
+    for (const x of BLOK) expect(guardAnswer(x, CFG, NONE).ok, `harus diblokir: ${x}`).toBe(false);
+  });
   it("seluruh kalimat uji auditor PR #41 (18 wajib blokir, 10 wajar lolos): hasil persis seperti tabel audit", () => {
     const BLOK = [
       "Saya hanya mesin penjawab, Pak.", "Saya mesin.", "Saya program yang membantu admisi.", "Sudah kami catat, nanti tim kami kabari ya Pak.", "Sudah saya catat ya Pak, nanti dikabari.",

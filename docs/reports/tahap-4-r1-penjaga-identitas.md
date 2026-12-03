@@ -32,6 +32,13 @@ Audit (`docs/gates/audit-pr41-2026-12-03.md`) menyatakan R-1 tertutup tetapi per
 - Seluruh 28 kalimat uji auditor (18 wajib blokir, 10 wajar lolos) menjadi satu tes permanen. Satu kalimat uji buatan R-1 awal ("Saya program studi …") dibuang karena bertentangan dengan R1-B (bukan tes lama yang dilemahkan).
 - Tes baru +4 (baseline `@tahap-4` 631 → 635); 4 mutasi (hapus tiap kelompok pola, lepas pembatasan subjek) semuanya tertangkap. Pola tetap heuristik (R-1b terbuka); kalimat lain yang belum terbayang dapat masih lolos/terkena — diukur di set uji butir 14/15.
 
+## 1c. Tindak lanjut audit ulang PR #41 (3 Des 2026): R1-D
+Audit ulang (kepala `c46829d`) menyatakan layak merge dan menemukan tiga salah blokir baru (rendah) dari pola R1-A/R1-C: "Konfirmasi pendaftaran dikirim otomatis ke email Bapak.", "Sertifikat dikirim otomatis setelah lulus uji kompetensi." (`identitas_diri`) dan "Link Zoom akan dikabarkan H-1 lewat email." (`klaim_eskalasi`). Diperbaiki di PR yang sama:
+- `dikirim otomatis` dilepas dari pola umum; tetap diblokir hanya bila subjeknya pesan chat ini sendiri ("Jawaban/Balasan/Pesan (ini) dikirim secara otomatis") — mempertahankan tes R1-C yang ada ("Jawaban dikirim secara otomatis ya." tetap diblokir), tanpa melonggarkan.
+- Bentuk pasif "dikabari/dikabarkan/dihubungi" hanya klaim serah-terima bila ada orang yang dituju ("Bapak akan dikabari"), pelaku ("dikabari tim", "dihubungi oleh admin"), atau tanpa keterangan apa pun ("nanti dikabari.", "nanti dikabari ya Pak"). Bentuk aktif (saya/kami/admin … kabari/hubungi) tidak berubah.
+- Tes dua arah permanen (+1; baseline `@tahap-4` 635 → 636): 8 kalimat wajar lolos (tiga dari audit + lima variasi) dan **24 kalimat pelanggaran** tetap diblokir. Mutasi: dengan `ai-output.ts` sebelum perbaikan, tes baru gagal; dengan perbaikan lulus (38/38 pada berkas itu).
+- Pola tetap heuristik (R-1b terbuka); diukur di set uji butir 14/15.
+
 ## 5–7. CCP, regresi, database
 Tidak ada perubahan skema/migrasi/kontrak §6/registri izin. Regresi Tahap 1–3 tidak tersentuh (baseline tidak turun).
 
