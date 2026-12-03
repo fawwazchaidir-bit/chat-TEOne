@@ -3,7 +3,7 @@
  * Tidak ada perilaku agent/AI di sini: hanya penjaga bahwa bentuk dan batas Tahap 4 tidak bergeser diam-diam.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PG_ERR } from "@/db/client";
@@ -107,5 +107,21 @@ describe("@tahap-4 struktur: dokumen dasar tersimpan (prompt asli + ADR)", () =>
       expect(t).toMatch(/ASUMSI/);
     }
     expect(read("docs/adr/" + readdirSync(path.join(root, "docs/adr")).find((x) => x.startsWith("0011-")))).toMatch(/D-09[^\n]*Terbuka/);
+  });
+});
+
+describe("@tahap-4 pembatas impor barrel `automation` (butir 12)", () => {
+  it("tidak ada berkas di src/app atau src/components yang mengimpor `@/modules/automation`: barrel itu mendaftarkan subscriber pesan pelanggan saat dimuat; dari bundel layout, subscriber terdaftar pada salinan registri yang salah dan jawaban AI/simulasi berhenti diam-diam", () => {
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = path.join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(name) && /from\s+["']@\/modules\/automation(\/[^"']*)?["']|import\(\s*["']@\/modules\/automation/.test(readFileSync(p, "utf8"))) hits.push(p);
+      }
+    };
+    for (const d of ["src/app", "src/components"]) walk(path.join(root, d));
+    // Pengecualian yang sah: jalur server yang MEMANG harus memuat subscriber (webhook/worker) memakai impor dinamis di modul conversations-messages, bukan berkas app.
+    expect(hits.map((h) => path.relative(root, h))).toEqual([]);
   });
 });

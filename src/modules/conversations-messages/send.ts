@@ -15,7 +15,7 @@ import { requireFeature } from "@/modules/feature-flags";
 import { getChannel } from "@/modules/channels/service";
 import { upsertContact } from "@/modules/contacts/service";
 import {
-  acquireSendSlot, buildDocument, buildImage, buildText, CATEGORY_LABEL, categorizeMetaError, getConnectionRow, getMetaConfig,
+  acquireSendSlot, buildDocument, buildImage, buildStaffTemplate, buildText, CATEGORY_LABEL, categorizeMetaError, getConnectionRow, getMetaConfig,
   postMessage, uploadMedia, type CallResult,
 } from "@/modules/whatsapp-adapter";
 import type { Ctx } from "@/modules/shared/context";
@@ -187,4 +187,21 @@ export async function executeSend(i: ExecuteSendInput): Promise<SendResult> {
   }
   const f = classifyFailure(r);
   return settle(f.uncertain ? "belum_pasti" : "gagal", { category: f.category, code: f.code });
+}
+
+export type StaffTemplateResult = { status: "diterima_api" | "gagal" | "belum_pasti"; wamid?: string; category?: string };
+
+/**
+ * Pesan TEMPLATE ke nomor staf (notifikasi eskalasi; D-42, ADR-0025). Panggilan Meta hanya di berkas ini (aturan arsitektur). Batas kecepatan per nomor pengirim berlaku; satu
+ * panggilan TANPA percobaan ulang buta (kontrak inti #5): hasil tidak pasti ⇒ `belum_pasti`. Pemeriksaan kebijakan (penerima uji, kill switch, periksa ulang) = tanggung jawab pemanggil.
+ */
+export async function sendTemplateToStaff(i: { phoneNumberId: string; rateLimitPerSec: number; to: string; name: string; language: string; bodyParams: string[]; opaque?: string }): Promise<StaffTemplateResult> {
+  if (!(await acquireSendSlot(i.phoneNumberId, i.rateLimitPerSec))) return { status: "gagal", category: "rate_limit" }; // belum dikirim → pasti
+  const r = await postMessage(i.phoneNumberId, buildStaffTemplate({ to: i.to, name: i.name, language: i.language, bodyParams: i.bodyParams, opaque: i.opaque }));
+  if (r.ok) {
+    const wamid = r.data?.messages?.[0]?.id;
+    return wamid ? { status: "diterima_api", wamid } : { status: "belum_pasti", category: "respons_tidak_dikenal" };
+  }
+  const f = classifyFailure(r);
+  return { status: f.uncertain ? "belum_pasti" : "gagal", category: f.category };
 }

@@ -254,8 +254,10 @@ describe("@tahap-4 pipeline jawaban AI (butir 10): satu-satunya pemanggil aplika
   const code = stripComments(read("src/modules/automation/ai-reply.ts"));
   it("memanggil model hanya lewat `runCompletion` (tanpa `.complete(`, tanpa createOpenRouterProvider/getProvider langsung) dengan purpose 'jawab'", () => {
     expect(code).not.toMatch(/\.complete\(|createOpenRouterProvider|createMockProvider|getProvider\(/);
-    expect(code.match(/runCompletion\(/g)).toHaveLength(1);
-    expect(code).toMatch(/purpose:\s*"jawab"/);
+    // Butir 11: persis DUA pemanggilan — jawaban dan SATU perbaikan gaya (tidak ada putaran perbaikan berulang); keduanya purpose "jawab" lewat penjaga biaya.
+    expect(code.match(/runCompletion\(/g)).toHaveLength(2);
+    expect(code.match(/purpose:\s*"jawab"/g)).toHaveLength(2);
+    expect(code.match(/KOREKSI SISTEM/g)).toHaveLength(1);
   });
   it("urutan: flag `ai_answers` → pemeriksaan #1–#8 (+D-29) sebelum model → model → validasi #9 → pemeriksaan DIULANG di titik komit → kirim (kill switch lagi tepat sebelum kirim)", () => {
     const at = (s: string) => code.indexOf(s);
@@ -263,16 +265,18 @@ describe("@tahap-4 pipeline jawaban AI (butir 10): satu-satunya pemanggil aplika
     const iPre = at("checkPreconditions(getDb(), job, p, false");
     const iTrip = at("getOpenTrip()");
     const iModel = at("runCompletion(");
-    const iValidate = at("validateAnswerText(");
+    const iValidate = at("guardAnswer(");
+    const iFinal = at("guardFinal(");
     const iCommit = at("checkPreconditions(tx, job, p, true");
     const iSend = at("executeSend(");
     const iPreSend = at("preSend:");
-    for (const [n, i] of Object.entries({ iFlag, iPre, iTrip, iModel, iValidate, iCommit, iSend, iPreSend })) expect(i, n).toBeGreaterThan(-1);
+    for (const [n, i] of Object.entries({ iFlag, iPre, iTrip, iModel, iValidate, iFinal, iCommit, iSend, iPreSend })) expect(i, n).toBeGreaterThan(-1);
     expect(iFlag).toBeLessThan(iPre);
     expect(iPre).toBeLessThan(iTrip);
     expect(iTrip).toBeLessThan(iModel);
     expect(iModel).toBeLessThan(iValidate);
-    expect(iValidate).toBeLessThan(iCommit);
+    expect(iValidate).toBeLessThan(iFinal);
+    expect(iFinal).toBeLessThan(iCommit);
     expect(iCommit).toBeLessThan(iSend);
     expect(iSend).toBeLessThan(iPreSend);
     expect(code).toMatch(/checkAutomation\(\{ channelId: job\.channelId, feature: job\.feature, chatId: conversationId \}\)/);

@@ -20,6 +20,7 @@ import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, re
 import { evaluateReplyLimit } from "./reply-limit";
 import { ACTOR, cancelJob, setJob } from "./job-util";
 import { runAiReplyJob, type AiReplyDeps } from "./ai-reply";
+import { sweepSilentConversations } from "./escalation";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 
 export const SIM_TEXT = "[SIMULASI] Terima kasih, pesan Anda sudah kami terima. Ini balasan uji otomatis, bukan balasan AI sungguhan.";
@@ -118,6 +119,8 @@ export async function runDueAutomationJobs(limit = 20): Promise<{ ran: number; r
     .where(and(eq(automationJobs.status, "dikirim"), lt(automationJobs.updatedAt, sql`now() - interval '30 seconds'`), inArray(messages.status, ["diterima_api", "terkirim", "diterima", "dibaca", "gagal", "belum_pasti"])));
   for (const s of sent) await setJob(s.id, { status: s.ms === "gagal" ? "gagal" : s.ms === "belum_pasti" ? "belum_pasti" : "selesai", statusReason: s.cat });
   const due = await db.select({ id: automationJobs.id }).from(automationJobs).where(and(eq(automationJobs.status, "menunggu"), lte(automationJobs.runAfter, sql`now()`))).orderBy(automationJobs.createdAt).limit(limit);
+  // D-31: pelanggan diam 24 jam → catat TIDAK_ADA_RESPON (P3) tanpa pesan. Kegagalan penyapu tidak boleh menghentikan job lain.
+  await sweepSilentConversations().catch(() => undefined);
   let ran = 0;
   for (const d of due) { const r = await runAutomationJob(d.id); if (r.status !== "tidak_diklaim") ran++; }
   return { ran, recovered: rec.length };

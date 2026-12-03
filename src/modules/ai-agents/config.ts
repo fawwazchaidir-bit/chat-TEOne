@@ -15,6 +15,43 @@ export const REASON_LABEL: Record<EscalationReason, string> = {
   komersial: "Diskon, nego, paket, cicilan, refund, invoice, harga di luar jadwal", waitlist: "Tidak ada jadwal terbuka (waitlist)", lead_b2b: "Kelompok / lembaga / in-house (D-20)", haccp_akhir: "Akhir alur HACCP dapur",
 };
 
+/**
+ * Pesan pengantar eskalasi per alasan (D-15, D-30; ASUMSI sampai pemilik mengubahnya): tanpa janji waktu. `{tim}` = nama tim tujuan.
+ * Diubah per agent lewat `eskalasi[].pesan` (tanpa kode). Dikirim aplikasi HANYA setelah eskalasi tercatat berhasil.
+ */
+export const INTRO_DEFAULT: Record<EscalationReason, string> = {
+  default: "Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim {tim}. Mohon kesediaannya menunggu.",
+  tanya_identitas: "Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim {tim}. Mohon kesediaannya menunggu.",
+  batas_balasan_ai: "Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim {tim}. Mohon kesediaannya menunggu.",
+  minta_manusia: "Baik Bapak/Ibu, saya hubungkan dengan rekan kami di tim {tim} 🙏 Mohon kesediaannya menunggu.",
+  keluhan: "Mohon maaf atas ketidaknyamanannya, Bapak/Ibu 🙏 Kami teruskan ke tim {tim} agar segera ditangani.",
+  di_luar_knowledge: "Mohon izin, saya konfirmasikan ke rekan kami di tim {tim} ya, Bapak/Ibu 🙏 Mohon kesediaannya menunggu.",
+  bantuan_pendaftaran: "Baik Bapak/Ibu, saya teruskan ke tim {tim} ya 🙏 Mohon kesediaannya menunggu.",
+  komersial: "Mohon izin, hal ini akan dijelaskan langsung oleh rekan kami di tim {tim} 🙏 Mohon kesediaannya menunggu.",
+  waitlist: "Mohon izin, jadwal berikutnya belum tersedia, Bapak/Ibu 🙏 Minat Bapak/Ibu kami catat dan teruskan ke tim.",
+  lead_b2b: "Baik Bapak/Ibu, kami teruskan ke tim {tim} ya 🙏 Mohon kesediaannya menunggu.",
+  haccp_akhir: "Terima kasih, Bapak/Ibu 🙏 Data kami teruskan ke tim untuk menyusun rencana pendampingan.",
+};
+
+/** Pemeriksaan pesan pengantar buatan pemilik (BEST-EFFORT, juga ditegakkan lagi saat kirim): tanpa URL, nominal, nomor telepon/email, atau janji waktu. */
+export function introProblem(text: string): string | null {
+  const t = text.trim();
+  if (!t) return "Pesan pengantar kosong.";
+  if (t.length > 300) return "Pesan pengantar melebihi 300 karakter.";
+  if (/https?:\/\/|www\.|\b[a-z0-9-]{1,40}\.(?:com|id|co|net|org|link|me|io|ly|app)\b/i.test(t)) return "Pesan pengantar tidak boleh memuat tautan.";
+  if (/\b(?:rp|idr|usd)\.?\s{0,2}\d|\d[\d.,]{0,15}\s{0,2}(?:juta|ribu|rb|jt)\b/i.test(t)) return "Pesan pengantar tidak boleh memuat nominal.";
+  if (/@|\+?\d[\d\s().-]{7,}\d/.test(t)) return "Pesan pengantar tidak boleh memuat email atau nomor telepon.";
+  if (/jam kerja|maksimal\s{0,2}\d{1,3}\s{0,2}(?:jam|menit|hari)|dalam\s{0,2}\d{1,3}\s{0,2}(?:jam|menit)|segera dihubungi/i.test(t)) return "Pesan pengantar tidak boleh menjanjikan waktu (D-15).";
+  if (/\{(?!tim\})[^}]*\}/.test(t)) return "Hanya penanda {tim} yang dikenali pada pesan pengantar.";
+  return null;
+}
+
+/** Teks pengantar final: pesan agent untuk alasan itu bila sah, jika tidak bawaan D-30. `{tim}` diganti nama tim. */
+export function renderIntro(reason: EscalationReason, teamName: string, custom?: string | null): string {
+  const pick = custom && !introProblem(custom) ? custom.trim() : INTRO_DEFAULT[reason];
+  return pick.replace(/\{tim\}/g, teamName.trim().slice(0, 80));
+}
+
 export const LEGACY_SCHEMA = "agent-spec-teks-v0";
 export const CONFIG_SCHEMA = "agent-v1";
 
@@ -37,7 +74,7 @@ export const agentConfigV1 = z.object({
   /** ID model penyedia untuk agent ini (D-09: tanpa penguncian penyedia; UAT membandingkan model). Kosong = bawaan lingkungan (`AI_DEFAULT_MODEL`). */
   model: z.string().trim().max(120).refine((v) => v === "" || MODEL_ID_RE.test(v), "ID model tidak sah.").default(""),
   instruksi: z.string().max(20_000).default(""),
-  eskalasi: z.array(z.object({ alasan: z.enum(ESCALATION_REASONS), timId: z.uuid().nullable() }).strict()).max(ESCALATION_REASONS.length).default([])
+  eskalasi: z.array(z.object({ alasan: z.enum(ESCALATION_REASONS), timId: z.uuid().nullable(), pesan: z.string().trim().min(1).max(300).optional() }).strict()).max(ESCALATION_REASONS.length).default([])
     .refine((a) => new Set(a.map((x) => x.alasan)).size === a.length, "Alasan eskalasi tidak boleh ganda."),
   rujukan: z.object({ berkas: z.string().max(200), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict().optional(),
 }).strict();
@@ -83,7 +120,7 @@ const DENIAL: RegExp[] = [
   /\b(?:deny|denying)\b[^.\n]{0,40}\b(?:ai|bot|robot)\b/gi,
 ];
 
-/** Pemeriksaan BEST-EFFORT atas teks instruksi (bukan jaminan): penegakan sebenarnya ada pada penjaga keluaran dan eskalasi `tanya_identitas` (Minggu 3). */
+/** Pemeriksaan BEST-EFFORT atas teks instruksi (bukan jaminan): penegakan sebenarnya ada pada penjaga keluaran (`identitas_diri` pada `validateAnswerText`: model tidak boleh menyebut dirinya AI/bot atau mengaku/menyangkal manusia ⇒ eskalasi `tanya_identitas`) — ADR-0023 §8, audit PR #35 P-1. */
 export function identityDenialProblems(text: string): string[] {
   const hits: { start: number; end: number; text: string }[] = [];
   for (const re of DENIAL) {
@@ -117,6 +154,7 @@ export function publishChecks(p: ParsedConfig, activeTeamIds: ReadonlySet<string
     if (!c.instruksi.trim()) problems.push("Instruksi wajib diisi.");
     const def = c.eskalasi.find((e) => e.alasan === "default");
     if (!def?.timId) problems.push("Eskalasi bawaan (alasan \"default\") wajib punya tim tujuan.");
+    for (const e of c.eskalasi) if (e.pesan) { const ip = introProblem(e.pesan); if (ip) problems.push(`Pesan pengantar "${REASON_LABEL[e.alasan]}": ${ip}`); }
     for (const e of c.eskalasi) if (e.timId && !activeTeamIds.has(e.timId)) problems.push(`Tim tujuan untuk "${REASON_LABEL[e.alasan]}" tidak ada atau tidak aktif.`);
     if (c.emoji.mode === "terbatas" && c.emoji.diizinkan.length === 0) warnings.push("Emoji berstatus 'terbatas' tetapi daftar emoji kosong: tidak ada emoji yang boleh dipakai.");
     problems.push(...identityDenialProblems([c.peran, c.identitas, c.nada, c.sapaan, c.instruksi].join("\n")));

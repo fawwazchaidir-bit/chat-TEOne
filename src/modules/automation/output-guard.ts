@@ -1,0 +1,85 @@
+/**
+ * Penjaga keluaran (Tahap 4 butir 11; ADR-0023; C01/C02/C16/C17, J8-06). Fungsi murni: dijalankan di server SEBELUM pesan dicatat dan dikirim.
+ *
+ * Prinsip "persis sama": setiap nominal `Rp…` dan setiap URL pada teks harus identik dengan nilai di baris jadwal TERBUKA milik KODE program
+ * yang sedang dibahas (bukan sembarang baris Buka: HACCP ≠ PHACCP, CHEF per kota × skema, TOT per jenjang). Program tanpa baris, atau kartu
+ * ber-aturan TANPA HARGA, ⇒ tidak ada nilai yang diizinkan ⇒ harga/tautan APA PUN diblokir. Angka tanpa "Rp" ("2,5 juta", "1.999.000"),
+ * promo/diskon/kuota terbatas, teks internal, janji waktu, nomor telepon/email/alamat, dan batas gaya ditegakkan oleh `validateAnswerText`
+ * terhadap teks yang nilai sahnya sudah diganti penanda netral.
+ *
+ * BATAS JUJUR (J8-07): kode menjamin nilai berasal dari baris Buka KODE yang DINYATAKAN model; kode tidak dapat membuktikan bahwa model
+ * membahas program yang sama dengan pelanggan, atau bahwa syarat GERBANG SYARAT sudah dipenuhi — itu diukur di set uji (butir 14).
+ */
+import type { AgentConfigV1 } from "@/modules/ai-agents";
+import { validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
+
+export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null };
+export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean };
+
+const MONEY_RE = /\bRp\.?\s{0,2}\d[\d.,]{0,18}\d|\bRp\.?\s{0,2}\d/gi;
+const URL_FIND_RE = /https?:\/\/[^\s<>"')\]]{1,2000}/gi;
+
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+const trimUrlTail = (u: string) => u.replace(/[.,;:!?]+$/, "");
+
+/** Himpunan nominal sah (hanya digit) dari kolom Investasi dan DP baris terbuka. */
+export function allowedAmounts(rows: GuardRow[]): Set<string> {
+  const out = new Set<string>();
+  for (const r of rows) for (const cell of [r.priceText, r.dpText]) for (const m of (cell ?? "").matchAll(MONEY_RE)) { const d = digitsOf(m[0]); if (d) out.add(d); }
+  return out;
+}
+
+export type MaskResult = { ok: true; text: string; amounts: number; urls: number } | { ok: false; rule: string };
+
+/** Mengganti nilai sah dengan penanda netral (HARGA/LINK). Nilai tidak sah ⇒ `nominal_tidak_sesuai` / `url_tidak_sesuai`. */
+export function maskAllowed(text: string, scope: GuardScope): MaskResult {
+  const amounts = scope.valuesAllowed ? allowedAmounts(scope.rows) : new Set<string>();
+  const links = new Set(scope.valuesAllowed ? scope.rows.map((r) => r.registrationUrl).filter((u): u is string => !!u) : []);
+  let amountsSeen = 0, urlsSeen = 0, bad: string | null = null;
+  let t = text.replace(URL_FIND_RE, (m) => {
+    const u = trimUrlTail(m);
+    if (!links.has(u)) { bad = "url_tidak_sesuai"; return m; }
+    urlsSeen++;
+    return "LINK" + m.slice(u.length);
+  });
+  if (bad) return { ok: false, rule: bad };
+  t = t.replace(MONEY_RE, (m) => {
+    if (!amounts.has(digitsOf(m))) { bad = "nominal_tidak_sesuai"; return m; }
+    amountsSeen++;
+    return "HARGA";
+  });
+  if (bad) return { ok: false, rule: bad };
+  return { ok: true, text: t, amounts: amountsSeen, urls: urlsSeen };
+}
+
+/** Teks dari model: nilai sah dimasker, lalu seluruh aturan isi + gaya. */
+export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope): ValidationResult {
+  const m = maskAllowed(text, scope);
+  if (!m.ok) return m;
+  return validateAnswerText(m.text, cfg);
+}
+
+/** Teks yang disusun KODE dari template kartu pemilik (brief): dikecualikan dari batas gaya dan dari kata biasa "internal"; penanda internal khusus, nilai "persis sama", janji waktu, promo, dan data pribadi tetap diblokir. */
+export function guardComposed(text: string, scope: GuardScope): ValidationResult {
+  const m = maskAllowed(text, scope);
+  if (!m.ok) return m;
+  return validateContentOnly(m.text, { trustedTemplate: true });
+}
+
+/** Pemeriksaan akhir atas SELURUH teks yang akan dikirim (setelah brief/tautan disusun): hanya nilai sah yang boleh ada. */
+export function guardFinal(text: string, scope: GuardScope): ValidationResult {
+  const m = maskAllowed(text, scope);
+  return m.ok ? { ok: true } : m;
+}
+
+/**
+ * Mempersempit baris terbuka ke cakupan yang TIDAK ambigu. Bila baris yang tersisa memiliki lebih dari satu kombinasi harga/DP atau lebih dari satu tautan
+ * (mis. CHEF: dua skema pada batch yang sama), tidak ada nilai yang diizinkan: model harus menyebut batch/skema yang spesifik (kalau tidak ⇒ eskalasi).
+ */
+export function buildScope(rows: Array<GuardRow & { skema?: string | null }>, valuesAllowed: boolean): GuardScope & { ambiguous: boolean } {
+  if (!valuesAllowed || rows.length === 0) return { rows: [], valuesAllowed: false, ambiguous: false };
+  const prices = new Set(rows.map((r) => `${digitsOf(r.priceText ?? "")}|${digitsOf(r.dpText ?? "")}`));
+  const urls = new Set(rows.map((r) => r.registrationUrl ?? ""));
+  if (prices.size > 1 || urls.size > 1) return { rows: [], valuesAllowed: false, ambiguous: true };
+  return { rows, valuesAllowed: true, ambiguous: false };
+}
