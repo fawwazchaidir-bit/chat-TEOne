@@ -2,7 +2,7 @@
  * Mesin KEPUTUSAN jawaban AI (Tahap 4 butir 10–11 + butir 13; ADR-0022/0023/0026). Satu-satunya tempat aplikasi memanggil model untuk menjawab: konteks → `runCompletion`
  * (penyamaran data + penjaga biaya) → pembacaan keputusan terstruktur → penjaga keluaran (nilai persis per KODE, gaya, perbaikan sekali) → brief/tautan oleh kode → pemeriksaan akhir.
  *
- * Dipakai oleh DUA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab") dan simulator (`ai-simulator/service.ts`, purpose "simulasi"). Fungsi ini TIDAK mengirim apa pun,
+ * Dipakai oleh TIGA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab"), simulator (`ai-simulator/service.ts`, purpose "simulasi"), dan harness set uji (butir 14, purpose "set_uji", boleh menimpa model). Fungsi ini TIDAK mengirim apa pun,
  * tidak menulis pesan/percakapan/job/eskalasi/label/pipeline, dan tidak memeriksa status percakapan: itu tanggung jawab pemanggil. Satu-satunya tulisan = catatan pemakaian `ai_runs`
  * (lewat `runCompletion`; wajib agar biaya terhitung). Hasilnya dikembalikan sebagai data; pemanggil yang memutuskan efeknya.
  */
@@ -19,7 +19,12 @@ export type DecideInput = {
   ctx: BuiltContext;
   provider?: AiProvider;
   now: Date;
-  purpose: "jawab" | "simulasi";
+  purpose: "jawab" | "simulasi" | "set_uji";
+  /**
+   * Menimpa model agent untuk SATU keputusan (jawaban dan perbaikan gayanya memakai model yang sama). HANYA sah untuk purpose "set_uji" (harness set uji butir 14, model pembanding): pipeline nyata
+   * dan simulator selalu memakai model agent. ID tidak sah ⇒ galat (BUKAN diam-diam jatuh ke model bawaan — hasil uji akan salah label). ID model berasal dari operator, bukan dari kode.
+   */
+  model?: string;
   /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
   createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
@@ -31,11 +36,21 @@ export type Decided =
   | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo }
   | { kind: "batas_biaya"; runId: string | null };
 
+/** Model untuk keputusan ini: konfigurasi agent (bawaan) atau penimpaan eksplisit khusus `set_uji` (tervalidasi; tidak pernah jatuh diam-diam ke model lain). */
+function pickModel(i: DecideInput): string {
+  if (i.model === undefined) return resolveModel(i.rt.config.model);
+  if (i.purpose !== "set_uji") throw new Error(`Penimpaan model hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
+  const m = i.model.trim();
+  if (!m || resolveModel(m) !== m) throw new Error("ID model penimpa tidak sah (kosong, terlalu panjang, atau karakter tidak diizinkan)");
+  return m;
+}
+
 export async function decideReply(i: DecideInput): Promise<Decided> {
   const { rt, ctx, now } = i;
+  const model = pickModel(i);
   const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
     purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
-    request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages },
+    request: { model, maxTokens: 400, temperature: 0.2, messages },
   });
   // ── Panggilan model: penyamaran data + penjaga biaya terjadi di `runCompletion`; tidak ada percobaan ulang ──
   const out = await run([{ role: "system", content: ctx.system }, ...ctx.turns]);
