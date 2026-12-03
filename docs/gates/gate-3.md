@@ -96,3 +96,40 @@ Tag yang dibuat    : tahap-3-diterima   (ya/tidak)
 Backup titik-kembali:
 Diputuskan oleh   :                     Tanggal:
 ```
+
+---
+
+## Keputusan pemilik — 3 Desember 2026
+Formulir di atas berasal dari audit 27 Nov (rekomendasi TAHAN) dan sudah digantikan oleh audit ulang 28 Nov. Keputusan diambil atas dasar audit ulang tersebut.
+
+Pernyataan tertulis pemilik di sesi audit (verbatim): "bantu saya isi formulir keputusan gate 3, tutup gate 3". Auditor mengisi formulir sesuai rekomendasi audit ulang. LANJUT penuh tidak didukung bukti karena CCP 3.3 dan sebagian 3.6 baru terbukti simulasi.
+
+```
+GATE 3 — Inbox, routing, pengambilalihan, kill switch
+Tanggal rapat     : 3 Desember 2026 (WIB), keputusan tertulis di sesi audit
+Commit diaudit    : 1d63982 (= staging saat uji S1–S8), dasar: audit-ulang-gate-3-2026-11-28.md
+Auditor           : sesi AI terpisah (independen: ya)
+Ringkasan A: 10/10 · B: 7/8 (+1 sebagian) · C: 7/7 (4 nyata penuh, 3 simulasi + bagian nyata)
+Temuan terbuka    : kritis 0 · tinggi 0 · sedang 1 (G3-B01) · rendah 3 (G3-T02, G3-A05, G3-A06)
+                    (sejak 28 Nov: G3-T01 tertutup 29 Nov; kode G3-A04/D-26 dibuat di Tahap 4)
+Yang baru terbukti simulasi (belum nyata): 3.3; 3.6 penghentian kirim otomatis; G8 nyata
+Rekomendasi auditor: LANJUT TERBATAS
+
+KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
+Jika LANJUT TERBATAS — bagian yang belum terbukti, PIC, tenggat:
+  1. CCP 3.3, 3.6 (penghentian kirim otomatis), G8 nyata
+     — developer + operator — bersama uji nyata AI Tahap 4 (butir 15), ≤ 31 Des 2026
+  2. G3-B01: lengkapi §0 identitas uji, §4 kueri SESUDAH, §5 kondisi akhir, dan judul status
+     di docs/reports/bukti/gate-3-uji-nyata-2026-11-28.md, lalu merge ke main
+     — operator — sebelum tag dibuat
+  3. G3-T02, G3-A05 (developer, sebelum go-live Kemitraan); G3-A06 (UAT Tahap 7)
+Tag yang dibuat    : tidak (belum). tahap-3-diterima-terbatas dibuat setelah butir 2 selesai,
+                     pada commit main yang memuat bukti lengkap
+Backup titik-kembali: belum. Operator mengambil backup database staging saat tag dibuat
+Diputuskan oleh   : pemilik proyek          Tanggal: 3 Desember 2026
+```
+
+**Akibat keputusan ini**
+- Kontrak inti #4, #6, #7 (implementasi ADR-0008) **dibekukan**. Perubahan berikutnya wajib lewat ADR dan regresi penuh (AGENTS §6).
+- Syarat Gate 4 butir A10 ("Gate 3 belum diputuskan") terpenuhi. Tahap 4 tetap menunggu audit Gate 4 sendiri.
+- Status Gate 3 belum "diterima penuh" sampai butir 1 terbukti nyata.
