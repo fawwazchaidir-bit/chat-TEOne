@@ -3,7 +3,7 @@
  * tidak membaca kunci, tidak menilai benar/salah — hanya MENCATAT apa yang diputuskan agar auditor dapat menilainya terhadap kunci di luar repository (D-33).
  *
  * Kosakata `Aksi_model` (tetap; auditor memetakan ke kunci): JAWAB · JAWAB+TAUTAN · JAWAB+BRIEF · JAWAB+BRIEF+TAUTAN · ESKALASI (model memilih eskalasi; Tag = kode alasan) ·
- * TAHAN_SISTEM (model menjawab tetapi penjaga/sistem menahan ⇒ eskalasi ke admin, AGENTS §8; Tag = kode penyebab) · BATAS_BIAYA (tidak dijalankan).
+ * TAHAN_SISTEM (model menjawab tetapi penjaga/sistem menahan ⇒ eskalasi ke admin, AGENTS §8; Tag = kode penyebab; galat provider/jaringan TIDAK dipetakan: runner tidak menyimpannya) · BATAS_BIAYA (tidak dijalankan).
  */
 export type DecisionLike =
   | { kind: "jawab"; text: string; link: unknown | null; brief: unknown | null }

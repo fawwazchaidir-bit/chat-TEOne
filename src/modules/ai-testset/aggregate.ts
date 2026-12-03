@@ -24,6 +24,11 @@ export type CaseRecord = {
   latencyMs: number | null;
   flags: FabFlag[];
   at: string;
+  /** Biaya perkiraan yang DIBEBANKAN harness untuk keputusan ini (jawaban + perbaikan gaya; biaya tak diketahui dihitung sebesar perkiraan). Dipakai agar `--max-usd` kumulatif per folder hasil. */
+  chargedUsd?: number;
+  /** Nama adapter provider dan versi agent saat dijalankan: resume lintas provider/versi ditolak dan label NYATA hanya bila semua record dari provider nyata. */
+  provider?: string;
+  agentVersionId?: string;
 };
 
 export type ModelAggregate = {

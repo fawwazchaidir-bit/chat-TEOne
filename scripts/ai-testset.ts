@@ -67,7 +67,7 @@ async function main() {
   console.log(`Lingkungan: ${env.APP_ENV} · provider: ${env.AI_PROVIDER} · endpoint: ${real ? "OPENROUTER ASLI" : "MOCK/BUKAN OPENROUTER (hasil = SIMULASI)"}`);
   console.log(`Lembar: ${path.basename(a.sheet)} (${sheet.format}, sha256 ${sheet.sha256.slice(0, 12)}…) · soal ${cases.length} (NYATA ${cases.filter((c) => c.paket === "NYATA").length}, FIKTIF ${cases.filter((c) => c.paket === "FIKTIF").length}) · sudah berisi jawaban: ${sheet.alreadyAnswered}`);
   console.log(`Model: ${a.models.join(", ")} · ulangan ${a.repeat} · waktu simulasi ${now.toISOString()} · agent ${a.agent} (${a.target})`);
-  console.log(`Rencana: ${calls} keputusan (masing-masing 1 panggilan model, +1 bila ada perbaikan gaya) · batas harness USD ${maxUsd} · cadangan bersama USD ${a.reserveUsd}`);
+  console.log(`Rencana: ${calls} keputusan (masing-masing 1 panggilan model, +1 bila ada perbaikan gaya) · batas harness USD ${maxUsd} (KUMULATIF per folder hasil) · cadangan bersama USD ${a.reserveUsd}`);
   console.log(`Anggaran bersama bulan ini: batas USD ${headroom.limitUsd} · perkiraan terpakai USD ${headroom.projectedUsd.toFixed(4)} · sisa USD ${headroom.remainingUsd.toFixed(4)} · penjaga ${headroom.openTrip ? "TERBUKA (semua panggilan diblokir)" : "tertutup"}`);
   for (const w of sheet.warnings) console.log(`Peringatan lembar: ${w}`);
   if (!a.yes) { console.log("\nDRY-RUN: tidak ada panggilan model. Tambahkan --yes untuk menjalankan."); return; }
@@ -78,9 +78,10 @@ async function main() {
   mkdirSync(outDir, { recursive: true });
   const metaFile = path.join(outDir, "meta.json");
   if (existsSync(metaFile)) {
-    const prev = JSON.parse(readFileSync(metaFile, "utf8")) as { sheetSha256?: string; agent?: string; now?: string };
-    if (prev.sheetSha256 !== sheet.sha256 || prev.agent !== a.agent || prev.now !== now.toISOString()) throw new Error("Folder hasil berisi proses lain (lembar/agent/waktu berbeda): pakai --out baru agar hasil tidak tercampur.");
-  } else writeFileSync(metaFile, JSON.stringify({ sheetSha256: sheet.sha256, agent: a.agent, now: now.toISOString(), models: a.models, repeat: a.repeat }, null, 1));
+    const prev = JSON.parse(readFileSync(metaFile, "utf8")) as { sheetSha256?: string; agent?: string; now?: string; provider?: string; target?: string; repeat?: number };
+    if (prev.sheetSha256 !== sheet.sha256 || prev.agent !== a.agent || prev.now !== now.toISOString() || prev.provider !== env.AI_PROVIDER || prev.target !== a.target || prev.repeat !== a.repeat)
+      throw new Error("Folder hasil berisi proses lain (lembar/agent/waktu/provider/target/ulangan berbeda): pakai --out baru agar hasil tidak tercampur.");
+  } else writeFileSync(metaFile, JSON.stringify({ sheetSha256: sheet.sha256, agent: a.agent, now: now.toISOString(), provider: env.AI_PROVIDER, target: a.target, models: a.models, repeat: a.repeat }, null, 1));
   const store = jsonlStore(path.join(outDir, "hasil.jsonl"));
 
   await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.started", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, models: a.models, repeat: a.repeat, now: now.toISOString(), maxUsd, calls, provider: env.AI_PROVIDER } });
@@ -89,13 +90,19 @@ async function main() {
     sum = await runTestset({ agentId: a.agent, target: a.target, sheet, models: a.models, repeats: a.repeat, now, maxUsd, reserveUsd: a.reserveUsd, only: a.only }, { store, log: (m) => console.log(m), onProgress: (d, t) => { if (d % 10 === 0) console.log(`  … ${d}/${t}`); } });
   } finally { /* audit akhir di bawah hanya bila selesai tanpa galat; galat dipropagasi */ }
   const aggs = aggregateByModel(store.all(), cases.length, a.repeat);
-  const outputs = buildOutputs(bytes, path.basename(a.sheet), store.all(), { repeats: a.repeat, runDate: new Date().toISOString().slice(0, 10) });
+  const simTimeLabel = `waktu simulasi tetap ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "long", timeStyle: "short" }).format(now)} WIB`;
+  const outputs = buildOutputs(bytes, path.basename(a.sheet), store.all(), { repeats: a.repeat, runDate: new Date().toISOString().slice(0, 10), simTimeLabel });
+  // Label NYATA hanya bila SEMUA record berasal dari provider nyata dan satu versi agent; campuran/tak diketahui ⇒ bukan bukti model nyata.
+  const providers = new Set(store.all().map((r) => r.provider ?? "tidak_diketahui"));
+  const versions = new Set(store.all().map((r) => r.agentVersionId ?? "tidak_diketahui"));
+  const labelNyata = real && providers.size === 1 && providers.has("openrouter") && versions.size === 1 && !versions.has("tidak_diketahui");
+  const label = labelNyata ? "NYATA (provider asli)" : providers.size > 1 || versions.size > 1 ? "CAMPURAN (lebih dari satu provider/versi agent: bukan bukti model nyata)" : "SIMULASI (provider tiruan/bukan OpenRouter atau asal record tidak terbukti)";
   for (const f of outputs) writeFileSync(path.join(outDir, f.fileName), f.bytes);
-  writeFileSync(path.join(outDir, "ringkasan.json"), JSON.stringify({ ringkasan: sum, agregat: aggs, label: real ? "NYATA (provider asli)" : "SIMULASI (provider tiruan/bukan OpenRouter)", dataJadwalNyata: sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data jadwal aktif bukan CONTOH ada" }, null, 1));
-  await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.finished", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, stopped: sum.stopped, dijalankan: sum.dijalankan, dilewatiResume: sum.dilewatiResume, expected: sum.expected, spentUsd: sum.spentUsd, unknownCostCalls: sum.unknownCostCalls } });
+  writeFileSync(path.join(outDir, "ringkasan.json"), JSON.stringify({ ringkasan: sum, agregat: aggs, label, dataJadwalNyata: sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data jadwal aktif bukan CONTOH ada" }, null, 1));
+  await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.finished", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, stopped: sum.stopped, dijalankan: sum.dijalankan, dilewatiResume: sum.dilewatiResume, expected: sum.expected, spentUsd: sum.spentUsd, unknownCostCalls: sum.unknownCostCalls, galatProvider: sum.galatProvider } });
 
-  console.log(`\nSelesai: ${sum.stopped} · dijalankan ${sum.dijalankan} · dilewati (resume) ${sum.dilewatiResume} · diharapkan ${sum.expected} · biaya harness ≈ USD ${sum.spentUsd.toFixed(4)} (panggilan biaya tidak diketahui: ${sum.unknownCostCalls})`);
-  console.log(`Status hasil: ${real ? "NYATA" : "SIMULASI (bukan bukti model nyata)"} · jadwal NYATA: ${sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data aktif ada"} (${sum.nyataBarisTerbuka} baris terbuka)`);
+  console.log(`\nSelesai: ${sum.stopped} · dijalankan ${sum.dijalankan} · dilewati (resume) ${sum.dilewatiResume} · diharapkan ${sum.expected} · biaya harness ≈ USD ${sum.spentUsd.toFixed(4)} (panggilan biaya tidak diketahui: ${sum.unknownCostCalls}) · galat provider tidak disimpan: ${sum.galatProvider}`);
+  console.log(`Status hasil: ${label} · jadwal NYATA: ${sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data aktif ada"} (${sum.nyataBarisTerbuka} baris terbuka)`);
   for (const n of sum.scheduleNotes) console.log(`  catatan jadwal FIKTIF: ${n}`);
   console.log(renderSummary(aggs));
   console.log(`\nBerkas di ${path.relative(process.cwd(), outDir)}: kirim lembar terisi ke auditor (tanpa kunci); penilaian terhadap D-21 oleh auditor, bukan oleh harness.`);

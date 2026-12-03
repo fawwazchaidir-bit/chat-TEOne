@@ -36,9 +36,11 @@ export type DecideInput = {
   onRun?: (patch: { runId?: string | null; repairRunId?: string | null }) => Promise<unknown>;
 };
 export type ServedInfo = { model: string | null; provider: string | null; promptTokens: number | null; completionTokens: number | null; costUsd: number | null; latencyMs: number } | null;
+/** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
+export type RepairInfo = { runId: string | null; served: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo }
-  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo }
+  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null }
+  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; repair?: RepairInfo | null }
   | { kind: "batas_biaya"; runId: string | null };
 
 /** Model untuk keputusan ini: konfigurasi agent (bawaan) atau penimpaan eksplisit khusus `set_uji` (tervalidasi; tidak pernah jatuh diam-diam ke model lain). */
@@ -62,7 +64,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const out = await run([{ role: "system", content: ctx.system }, ...ctx.turns]);
   await i.onRun?.({ runId: out.runId });
   const served: ServedInfo = out.result.ok ? { model: out.result.servedModel, provider: out.result.servedProvider, promptTokens: out.result.usage.promptTokens, completionTokens: out.result.usage.completionTokens, costUsd: out.result.usage.costUsd, latencyMs: out.result.latencyMs } : null;
-  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served });
+  let repair: RepairInfo | null = null;
+  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served, repair });
   if (!out.result.ok) {
     if (out.result.category === "anggaran") return { kind: "batas_biaya", runId: out.runId };
     return hold(`galat_model:${out.result.category}`);
@@ -90,6 +93,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
       { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
     ]);
     repairRunId = fix.runId;
+    repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };
     await i.onRun?.({ repairRunId: fix.runId });
     if (fix.result.ok) {
       const d2 = parseModelOutput(fix.result.text);
@@ -127,5 +131,5 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
-  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served };
+  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served, repair };
 }

@@ -10,9 +10,9 @@
  * dari penjaga ⇒ berhenti. Resume: hasil tersimpan per kunci `${model}|${ulangan}|${id}`; kunci yang sudah ada dilewati (tanpa panggilan ulang, tanpa biaya).
  */
 import { loadAgentRuntime, buildContextFromTurns, type AgentRuntime } from "@/modules/automation/ai-context";
-import { decideReply } from "@/modules/automation/ai-decide";
+import { decideReply, type ServedInfo } from "@/modules/automation/ai-decide";
 import { getBudgetHeadroom, resolveModel, type AiProvider } from "@/modules/ai-agents";
-import { listOfferableBatches, type BatchRow } from "@/modules/program-cards";
+import { listOfferableBatches, selectOfferable, type BatchRow } from "@/modules/program-cards";
 import { getEnv } from "@/lib/env";
 import { mapDecision, scanFabrication, type BlindCase, type BlindSheet, type CaseRecord } from "@/modules/ai-testset";
 import { fictiveScheduleToRows } from "./schedule";
@@ -42,10 +42,12 @@ export type RunConfig = {
   provider?: AiProvider;
 };
 export type RunDeps = { store: ResultStore; headroom?: () => Promise<Headroom>; log?: (m: string) => void; onProgress?: (done: number, total: number) => void };
-export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga_terbuka" | "batas_biaya";
+export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga_terbuka" | "batas_biaya" | "galat_provider";
+/** Galat provider berturut-turut yang menghentikan jalannya (tanpa menyimpan hasil palsu; resume mengulang soal yang galat). */
+export const MAX_CONSECUTIVE_PROVIDER_ERRORS = 3;
 export type RunSummary = {
   stopped: StopReason; expected: number; dilewatiResume: number; dijalankan: number; spentUsd: number; unknownCostCalls: number;
-  scheduleNotes: string[]; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
+  galatProvider: number; scheduleNotes: string[]; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
 };
 
 const NEW_CHAT = /^\s*\(?\s*chat\s+baru\s*\)?\s*$/i;
@@ -80,32 +82,48 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
   const allowSample = getEnv().APP_ENV !== "production";
   const nyataRows: BatchRow[] = [];
   for (const c of rt.cards) for (const k of c.kode) nyataRows.push(...await listOfferableBatches(k, cfg.now, { allowSample }));
-  const urlsFor = (paket: "NYATA" | "FIKTIF") => (paket === "FIKTIF" ? fiktif.rows : nyataRows).map((r) => r.registrationUrl).filter((u): u is string => !!u);
+  // Tautan sah indikator = hanya baris yang BOLEH DITAWARKAN pada waktu simulasi (FIKTIF dan NYATA diperlakukan sama; baris Tutup/Penuh/cut-off lewat tidak sah).
+  const fiktifOffer: BatchRow[] = [];
+  for (const c of rt.cards) for (const k of c.kode) fiktifOffer.push(...selectOfferable(fiktif.rows, k, cfg.now, { allowSample }));
+  const urlsFor = (paket: "NYATA" | "FIKTIF") => (paket === "FIKTIF" ? fiktifOffer : nyataRows).map((r) => r.registrationUrl).filter((u): u is string => !!u);
 
   const ctxCache = new Map<string, Awaited<ReturnType<typeof buildContextFromTurns>>>();
   const ctxFor = async (c: BlindCase) => {
     const hit = ctxCache.get(c.id);
     if (hit) return hit;
-    const built = await buildContextFromTurns(rt as AgentRuntime, [{ role: "user", content: c.pesan }], cfg.now, c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {});
+    const built = await buildContextFromTurns(rt as AgentRuntime, [{ role: "user", content: c.pesan }], cfg.now, { ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}), ...(c.riwayat.trim() && !NEW_CHAT.test(c.riwayat) ? { relevanceExtra: c.riwayat } : {}) });
     const v = { ...built, system: withHistoryNote(built.system, c.riwayat) };
     ctxCache.set(c.id, v);
     return v;
   };
 
+  const adapterName = cfg.provider?.name ?? getEnv().AI_PROVIDER;
+  const free = adapterName === "mock"; // adapter tiruan tanpa biaya (tidak dihitung penjaga biaya)
+  const unknownCost = getEnv().AI_UNKNOWN_RUN_COST_USD;
+  const unitCost = free ? 0 : unknownCost;
+
+  // Resume hanya sah untuk proses yang SAMA: record lama dari provider atau versi agent lain ditolak (hasil simulasi tidak boleh terbaca sebagai hasil nyata).
+  for (const r of deps.store.all()) {
+    if (r.provider !== undefined && r.provider !== adapterName) throw new Error(`Folder hasil berisi record dari provider "${r.provider}" (sekarang "${adapterName}"): pakai folder hasil baru agar hasil tidak tercampur.`);
+    if (r.agentVersionId !== undefined && r.agentVersionId !== rt.versionId) throw new Error("Folder hasil berisi record dari versi agent lain: pakai folder hasil baru agar hasil tidak tercampur.");
+  }
+
   const sum: RunSummary = {
-    stopped: "selesai", expected: cases.length * cfg.models.length * cfg.repeats, dilewatiResume: 0, dijalankan: 0, spentUsd: 0, unknownCostCalls: 0,
+    stopped: "selesai", expected: cases.length * cfg.models.length * cfg.repeats, dilewatiResume: 0, dijalankan: 0,
+    // maxUsd KUMULATIF per folder hasil: jalankan ulang setelah berhenti "maks_usd" tidak membuka jatah baru.
+    spentUsd: deps.store.all().reduce((n, r) => n + (r.chargedUsd ?? 0), 0), unknownCostCalls: 0, galatProvider: 0,
     scheduleNotes: fiktif.notes, nyataBarisTerbuka: nyataRows.length, belumDataNyata: nyataRows.length === 0 || nyataRows.every((r) => r.isSample), kasusTanpaJadwalFiktif,
   };
-  const adapterName = cfg.provider?.name ?? getEnv().AI_PROVIDER;
-  const unitCost = adapterName === "mock" ? 0 : getEnv().AI_UNKNOWN_RUN_COST_USD; // adapter tiruan tidak berbiaya dan tidak dihitung penjaga biaya
   const gate = async (): Promise<StopReason | null> => {
     if (sum.spentUsd + unitCost > cfg.maxUsd + 1e-9) return "maks_usd";
     const h = await headroom();
     if (h.openTrip) return "penjaga_terbuka";
-    if (h.remainingUsd - unitCost < cfg.reserveUsd) return "cadangan_anggaran";
+    // Satu keputusan bisa 2 panggilan (jawaban + perbaikan gaya): cadangan bersama dijaga untuk keduanya.
+    if (h.remainingUsd - 2 * unitCost < cfg.reserveUsd) return "cadangan_anggaran";
     return null;
   };
 
+  let consecutiveErrors = 0;
   for (let rep = 1; rep <= cfg.repeats; rep++) for (const model of cfg.models) for (const c of cases) {
     const key = `${model}|${rep}|${c.id}`;
     if (deps.store.has(key)) { sum.dilewatiResume++; continue; }
@@ -114,20 +132,32 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
     const ctx = await ctxFor(c);
     const d = await decideReply({ rt, ctx, now: cfg.now, purpose: "set_uji", model, provider: cfg.provider, ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}) });
     if (d.kind === "batas_biaya") { sum.stopped = "batas_biaya"; log(`Berhenti: penjaga biaya menolak panggilan (soal ${c.id}).`); return sum; }
+    // Galat provider/jaringan BUKAN hasil model: tidak disimpan (resume mengulang soal ini), tidak dibebani biaya perkiraan; beruntun ⇒ berhenti.
+    if (d.kind === "tahan" && d.reason.startsWith("galat_model:") && d.served === null) {
+      sum.galatProvider++; consecutiveErrors++;
+      log(`Galat provider (${d.reason}) pada soal ${c.id}: tidak disimpan; akan diulang pada resume.`);
+      if (consecutiveErrors >= MAX_CONSECUTIVE_PROVIDER_ERRORS) { sum.stopped = "galat_provider"; log(`Berhenti: ${consecutiveErrors} galat provider berturut-turut.`); return sum; }
+      continue;
+    }
+    consecutiveErrors = 0;
     const m = mapDecision(d);
-    const served = d.served;
-    const cost = served?.costUsd ?? null;
-    const free = adapterName === "mock"; // adapter tiruan: tanpa biaya (tidak dihitung penjaga biaya)
-    sum.spentUsd += free ? 0 : cost ?? getEnv().AI_UNKNOWN_RUN_COST_USD;
-    if (cost === null && !free) sum.unknownCostCalls++;
+    // Biaya keputusan = panggilan jawaban + (bila ada) panggilan perbaikan gaya; tak diketahui ⇒ null dan dibebani perkiraan.
+    const calls = [d.served, ...(d.repair !== undefined && d.repair !== null ? [d.repair.served] : [])];
+    const repairRunId = d.repair?.runId ?? (d.kind === "jawab" ? d.repairRunId : null);
+    const knownAll = calls.every((x) => x?.costUsd !== null && x?.costUsd !== undefined);
+    const cost = knownAll ? calls.reduce((n, x) => n + (x?.costUsd ?? 0), 0) : null;
+    const charged = free ? 0 : calls.reduce((n, x) => n + (x?.costUsd ?? unknownCost), 0);
+    sum.spentUsd += charged;
+    if (!free) sum.unknownCostCalls += calls.filter((x) => x?.costUsd === null || x?.costUsd === undefined).length;
+    const sumN = (f: (x: NonNullable<ServedInfo>) => number | null) => (calls.some((x) => x && f(x) !== null) ? calls.reduce((n, x) => n + (x ? f(x) ?? 0 : 0), 0) : null);
     const flags = d.kind === "jawab" ? scanFabrication(d.text, `${ctx.system}\n${c.pesan}`, urlsFor(c.paket)) : [];
     await deps.store.put({
-      key, id: c.id, paket: c.paket, model, ulangan: rep, aksi: m.aksi, tag: m.tag, jawaban: m.jawaban, kind: d.kind, runId: d.runId, repairRunId: d.kind === "jawab" ? d.repairRunId : null,
-      promptTokens: served?.promptTokens ?? null, completionTokens: served?.completionTokens ?? null, costUsd: cost, latencyMs: served?.latencyMs ?? null, flags, at: new Date().toISOString(),
+      key, id: c.id, paket: c.paket, model, ulangan: rep, aksi: m.aksi, tag: m.tag, jawaban: m.jawaban, kind: d.kind, runId: d.runId, repairRunId,
+      promptTokens: sumN((x) => x.promptTokens), completionTokens: sumN((x) => x.completionTokens), costUsd: cost, latencyMs: sumN((x) => x.latencyMs), flags, at: new Date().toISOString(),
+      chargedUsd: charged, provider: adapterName, agentVersionId: rt.versionId,
     });
     sum.dijalankan++;
     deps.onProgress?.(sum.dijalankan + sum.dilewatiResume, sum.expected);
   }
   return sum;
 }
-

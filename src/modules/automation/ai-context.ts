@@ -157,7 +157,7 @@ export async function buildContext(rt: AgentRuntime, conversationId: string, now
  * Merakit konteks dari GILIRAN yang diberikan (tanpa membaca percakapan): dipakai pipeline nyata (giliran dari DB) dan simulator (giliran ketikan pengguna). Hanya MEMBACA
  * (pencarian knowledge, jadwal terbuka); tidak menulis apa pun.
  */
-export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date, opts: { offerRows?: readonly BatchRow[] } = {}): Promise<BuiltContext> {
+export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date, opts: { offerRows?: readonly BatchRow[]; relevanceExtra?: string } = {}): Promise<BuiltContext> {
   const lastUser = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
   const hits = lastUser ? await searchForAgent(rt.agentId, knowledgeQuery(lastUser), { allowSample: allowSample(), limit: 3 }) : [];
   const offer = await loadOfferable(rt, now, opts.offerRows);
@@ -165,7 +165,7 @@ export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage
     ...rt.cards.map((k) => ({ tipe: "kartu" as const, id: k.cardId, versionNo: k.versionNo })),
     ...hits.map((h) => ({ tipe: "knowledge" as const, id: h.sourceId, versionNo: h.versionNo })),
   ];
-  const recent = turns.slice(-6).map((t) => t.content).join(" ");
+  const recent = [...turns.slice(-6).map((t) => t.content), ...(opts.relevanceExtra ? [opts.relevanceExtra] : [])].join(" "); // relevanceExtra: hanya harness set uji (catatan konteks Riwayat ikut pemilihan kartu)
   const relevant = new Set(pickRelevantCards(rt.cards, recent).map((c) => c.cardId));
   return { system: buildSystemPrompt(rt, offer, hits.map((h) => ({ title: h.title, excerpt: h.excerpt })), relevant), turns, sourceVersions, offer };
 }

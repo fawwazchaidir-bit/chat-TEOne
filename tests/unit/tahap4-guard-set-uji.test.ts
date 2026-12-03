@@ -96,3 +96,29 @@ describe("@tahap-4 guard set uji D-33 (B14-4)", () => {
     expect(readFileSync(path.join(root, ".gitignore"), "utf8")).toMatch(/^\.hasil-uji\/$/m);
   });
 });
+
+describe("@tahap-4 guard set uji: selaras dengan pembaca lembar (review butir 14)", () => {
+  it("K2: judul kunci di baris ke-2…12 (setelah baris Model:), judul kunci panjang/berkurung, dan csv UTF-16 ditolak; baris DATA yang menyebut kata kunci tetap bukan pelanggaran", () => {
+    const longKey = "Aksi_diharapkan (diisi auditor saja; jangan dibuka oleh pelaksana uji dan harness)";
+    const bad: Record<string, string | Uint8Array> = {
+      "a.csv": `Model:,x\nPengaturan:,y\nID,Paket_jadwal,Pesan_pelanggan,Jawaban_model,Aksi_diharapkan\nA,NYATA,x,,\n`,
+      "b.csv": `ID,Paket_jadwal,Pesan_pelanggan,Jawaban_model,${longKey}\nA,NYATA,x,,\n`,
+      "c.csv": Buffer.from(`ID,Pesan,Kunci\n1,x,JAWAB\n`, "utf16le"),
+    };
+    for (const [f, c] of Object.entries(bad)) { const r = guard(repo({ [`docs/${f}`]: c })); expect(r.status, f).toBe(1); expect(r.stderr, f).toMatch(/K2/); }
+    expect(guard(repo({ "docs/ok.csv": "Model:,x\nID,Paket_jadwal,Pesan_pelanggan,Jawaban_model\nA,NYATA,x,\nB,NYATA,Aksi_diharapkan,\n" })).status).toBe(0);
+  });
+  it("K3: sel judul kunci pada baris ke-4…12 sebuah sheet xlsx ditolak", () => {
+    const rows = [["Model:", "x"], ["Pengaturan:", "y"], ["Tanggal_uji:", "z"], ["ID", "Pesan", "Wajib_ada"], ["1", "x", "y"]];
+    const r = guard(repo({ "docs/s.xlsx": xlsx("Lembar", rows) }));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/K3/);
+  });
+  it("K1: berkas kunci berekstensi biner (set-uji-ai-*.pdf, set-uji-ai-*.zip, penilaian-*.gz, kunci-*.zip) tetap tertangkap lewat NAMA", () => {
+    for (const f of ["set-uji-ai-x.pdf", "set-uji-ai-x.zip", "penilaian-x.gz", "kunci-uji.zip", "docs/kunci.png"]) {
+      const r = guard(repo({ [f]: "bukan teks" }));
+      expect(r.status, f).toBe(1);
+      expect(r.stderr, f).toMatch(/K1/);
+    }
+  });
+});

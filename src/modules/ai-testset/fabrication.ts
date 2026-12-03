@@ -50,7 +50,7 @@ export function amountsIn(text: string): number[] {
 export function datesIn(text: string): string[] {
   const out = new Set<string>();
   const add = (d: number, mon: string, y?: string) => { out.add(`${d}|${mon}`); if (y) out.add(`${d}|${mon}|${y}`); };
-  for (const m of text.matchAll(new RegExp(`(?<![\\d])(\\d{1,2})(?:\\s*(?:-|–|—|s/d|sd|dan|&)\\s*(\\d{1,2}))?\\s+(${MONTH_ALT})[a-z]*\\.?(?:\\s+(\\d{4}))?`, "gi"))) {
+  for (const m of text.matchAll(new RegExp(`(?<![\\d])(\\d{1,2})(?:\\s*(?:-|–|—|s/d|s\\.d\\.?|sd|sampai|hingga|dan|&)\\s*(\\d{1,2}))?\\s+(${MONTH_ALT})(?![a-z])\\.?(?:\\s+(\\d{4}))?`, "gi"))) {
     const mon = MONTHS[m[3]!.toLowerCase()];
     if (!mon) continue;
     add(Number(m[1]), mon, m[4]);

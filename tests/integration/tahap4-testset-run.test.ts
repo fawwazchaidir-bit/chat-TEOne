@@ -180,15 +180,15 @@ describe("@tahap-4 runner set uji (B14-3): pengaman anggaran", () => {
     expect(sum).toMatchObject({ stopped: "selesai", dijalankan: 3, spentUsd: 0 });
   });
 
-  it("cadangan anggaran bersama: berhenti SEBELUM panggilan bila sisa (dikurangi perkiraan satu panggilan) < cadangan — anggaran bersama tidak boleh habis oleh harness", async () => {
+  it("cadangan anggaran bersama: berhenti SEBELUM panggilan bila sisa (dikurangi perkiraan DUA panggilan: jawaban + perbaikan gaya) < cadangan — anggaran bersama tidak boleh habis oleh harness", async () => {
     const x = await world();
     const noCost = (t: string): CompletionResult => ({ ...jawab(t), usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: null } } as CompletionResult);
-    const a = prov(() => noCost("Baik."), "openrouter"); // perkiraan 0,05/panggilan: 6,04 − 0,05 < 6 ⇒ berhenti
-    const s1 = await runTestset(cfgOf(x, sheet2(), { provider: a.provider, reserveUsd: 6 }), { store: memoryStore(), headroom: async () => ({ remainingUsd: 6.04, openTrip: false }) });
+    const a = prov(() => noCost("Baik."), "openrouter"); // perkiraan 0,05/panggilan, 2 panggilan = 0,10: 6,08 − 0,10 < 6 ⇒ berhenti
+    const s1 = await runTestset(cfgOf(x, sheet2(), { provider: a.provider, reserveUsd: 6 }), { store: memoryStore(), headroom: async () => ({ remainingUsd: 6.08, openTrip: false }) });
     expect(s1.stopped).toBe("cadangan_anggaran");
     expect(a.seen).toHaveLength(0);
-    const b = prov(() => noCost("Baik."), "openrouter"); // 6,06 − 0,05 ≥ 6 ⇒ jalan (sisa dibaca ulang tiap panggilan; stub tetap)
-    const s2 = await runTestset(cfgOf(x, sheet2(), { provider: b.provider, reserveUsd: 6 }), { store: memoryStore(), headroom: async () => ({ remainingUsd: 6.06, openTrip: false }) });
+    const b = prov(() => noCost("Baik."), "openrouter"); // 6,12 − 0,10 ≥ 6 ⇒ jalan (sisa dibaca ulang tiap panggilan; stub tetap)
+    const s2 = await runTestset(cfgOf(x, sheet2(), { provider: b.provider, reserveUsd: 6 }), { store: memoryStore(), headroom: async () => ({ remainingUsd: 6.12, openTrip: false }) });
     expect(s2.stopped).toBe("selesai");
     expect(b.seen).toHaveLength(3);
   });

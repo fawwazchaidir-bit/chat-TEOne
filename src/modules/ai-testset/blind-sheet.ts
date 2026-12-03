@@ -28,6 +28,8 @@ const norm = (s: string) => s.normalize("NFKC").toLowerCase().trim().replace(/[\
 /** Judul kolom/sheet yang menandakan kunci jawaban atau penilaian (D-33). Dicocokkan pada bentuk ternormalisasi. */
 const FORBIDDEN_TITLE = /(^|_)(diharapkan|kunci|wajib_ada|dilarang|rubrik|skor|penilaian)(_|$)|^nilai$|^jawaban_(benar|ideal)$/;
 export const isKeyTitle = (s: string) => FORBIDDEN_TITLE.test(norm(s));
+/** Judul kolom kunci termasuk yang diberi keterangan dalam kurung ("Aksi_diharapkan (diisi auditor …)"): bagian sebelum "(" ikut diperiksa. */
+export const isKeyHeaderCell = (s: string) => isKeyTitle(s) || isKeyTitle(s.split("(")[0] ?? "");
 /** Nama berkas kunci/penilaian (set-uji-ai-*, penilaian-*, memuat 'kunci') ditolak SEBELUM dibuka. */
 export function assertNotKeyFileName(fileName: string): void {
   const base = (fileName.split(/[\\/]/).pop() ?? "").toLowerCase();
@@ -76,8 +78,9 @@ function locate(grid: Grid): Located {
   return { headerRow, cols, metaPos, extraHeaders };
 }
 
-function assertNoKeyHeaders(where: string, header: string[]) {
-  const hits = header.map((h) => h.trim()).filter((h) => h.length > 0 && h.length <= 48 && isKeyTitle(h));
+/** `headerRow: true` = baris judul tabel yang sudah dikenali (tanpa batas panjang: judul kunci panjang tetap ditolak); false = baris pertama sheet lain (bisa teks bebas ⇒ hanya sel ≤ 48 karakter). */
+function assertNoKeyHeaders(where: string, header: string[], headerRow = false) {
+  const hits = header.map((h) => h.trim()).filter((h) => h.length > 0 && (headerRow || h.length <= 48) && isKeyHeaderCell(h));
   if (hits.length) throw new TestsetError("kolom_kunci_ditolak", `${where} memuat kolom kunci/penilaian (${hits.join(", ")}); lembar yang memuat kunci tidak boleh dijalankan (D-33)`);
 }
 
@@ -103,7 +106,7 @@ function analyze(bytes: Uint8Array, fileName: string): Analysis {
     if (!lembar) throw new TestsetError("struktur_tidak_valid", `sheet "Lembar_Jawaban" tidak ada (ada: ${wb.sheets.map((s) => s.name).join(", ")})`);
     const grid = grids.get(lembar.name)!;
     const located = locate(grid);
-    assertNoKeyHeaders('sheet "Lembar_Jawaban"', grid[located.headerRow] ?? []);
+    assertNoKeyHeaders('sheet "Lembar_Jawaban"', grid[located.headerRow] ?? [], true);
     const js = wb.sheets.find((s) => norm(s.name) === "jadwal_fiktif");
     let jadwal: Jadwal | null = null;
     if (js) {
@@ -123,7 +126,7 @@ function analyze(bytes: Uint8Array, fileName: string): Analysis {
   if (/\.xlsx$/i.test(fileName)) throw new TestsetError("format_tidak_didukung", "ekstensi .xlsx tetapi isi bukan xlsx (bukan zip)");
   const csv = parseCsv(bytes);
   const located = locate(csv.grid);
-  assertNoKeyHeaders("CSV", csv.grid[located.headerRow] ?? []);
+  assertNoKeyHeaders("CSV", csv.grid[located.headerRow] ?? [], true);
   warnings.push("CSV tidak memuat jadwal FIKTIF; soal Paket_jadwal FIKTIF memerlukan jadwal dari sumber lain");
   return { format: "csv", sha256, grid: csv.grid, located, jadwal: null, warnings, csv };
 }

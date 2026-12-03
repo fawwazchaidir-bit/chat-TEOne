@@ -92,3 +92,28 @@ describe("@tahap-4 skrip ai-testset (B14-3): proses nyata, provider tiruan", () 
     expect(run(["--agent", x.agent.id]).stderr).toMatch(/Wajib/);
   });
 });
+
+describe("@tahap-4 skrip ai-testset: provider NYATA wajib --max-usd; folder hasil satu proses (review butir 14)", () => {
+  it("AI_PROVIDER=openrouter dengan kunci palsu dan tanpa --max-usd ⇒ status 1 dan pesan '--max-usd wajib' (tidak ada panggilan)", async () => {
+    const x = await world();
+    const r = spawnSync("node", ["--import", "tsx", "scripts/ai-testset.ts", "--agent", x.agent.id, "--sheet", SHEET, "--model", "a/b:free", "--only", "U-001", "--out", OUT, "--yes"], {
+      cwd: root, env: { ...env, AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "kunci-palsu-uji" } as NodeJS.ProcessEnv, encoding: "utf8", timeout: 120_000,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/--max-usd wajib/);
+    expect(existsSync(OUT)).toBe(false);
+    expect((await q("select count(*)::int as n from ai_runs"))[0].n).toBe(0);
+  });
+  it("waktu simulasi lain (--now) ⇒ label pada lembar terisi mengikuti --now, bukan 26 Nov 2026; meta.json mencatat provider dan target", async () => {
+    const x = await world();
+    const r = run(["--agent", x.agent.id, "--sheet", SHEET, "--model", "a/b:free", "--only", "U-001", "--now", "2027-02-01T10:00:00+07:00", "--out", OUT, "--yes"]);
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const out = readdirSync(OUT).find((f) => f.endsWith(".u1.xlsx"))!;
+    const re = parseBlindSheet(new Uint8Array(readFileSync(path.join(OUT, out))), out);
+    expect(re.meta.pengaturan).toMatch(/1 Februari 2027/);
+    expect(re.meta.pengaturan).not.toMatch(/26 Nov 2026/);
+    expect(JSON.parse(readFileSync(path.join(OUT, "meta.json"), "utf8"))).toMatchObject({ provider: "mock", target: "terbit" });
+    const ring = JSON.parse(readFileSync(path.join(OUT, "ringkasan.json"), "utf8"));
+    expect(ring.label).toMatch(/^SIMULASI/);
+  });
+});

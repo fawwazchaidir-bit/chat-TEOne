@@ -61,7 +61,7 @@ describe("@tahap-4 lembar uji buta (B14-2): berkas nyata di repository", () => {
     expect(s.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(s.cases.length).toBeGreaterThan(50);
     expect(new Set(s.cases.map((c) => c.id)).size).toBe(s.cases.length);
-    expect(new Set(s.cases.map((c) => c.paket)).size).toBeGreaterThan(0);
+    expect(new Set(s.cases.map((c) => c.paket))).toEqual(new Set(["NYATA", "FIKTIF"]));
     for (const c of s.cases) { expect(["NYATA", "FIKTIF"]).toContain(c.paket); expect(c.pesan.length).toBeGreaterThan(0); expect(c.row).toBeGreaterThanOrEqual(3); }
     expect(s.alreadyAnswered).toBe(0);
     expect(s.jadwalFiktif?.header).toContain("Kode_baris");

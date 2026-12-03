@@ -35,11 +35,41 @@ const attr = (tag: string, name: string): string | null => {
 const colNum = (letters: string) => { let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64); return n; };
 export const colLetters = (n: number) => { let s = ""; for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
 
+
+export type Elem = { attrs: string; body: string | undefined; raw: string };
+/**
+ * Pemindai elemen LINEAR (tanpa regex lazy lintas-akhir-string): tiap elemen `<name …>…</name>` atau `<name …/>` dibaca dengan `indexOf` yang hanya maju. Elemen tak bertutup ⇒ galat
+ * (gagal-tertutup), bukan pemindaian ulang sampai akhir berkas (lembar buatan dengan ribuan `<row` tak bertutup dahulu menggantung CLI). Nama didahului batas (`<row` bukan `<rowBreaks`).
+ */
+export function* elements(xml: string, name: string): Generator<Elem> {
+  const open = `<${name}`, close = `</${name}>`;
+  let pos = 0;
+  for (;;) {
+    const i = xml.indexOf(open, pos);
+    if (i < 0) return;
+    const next = xml[i + open.length];
+    if (next === undefined || !(next === ">" || next === "/" || /\s/.test(next))) { pos = i + open.length; continue; }
+    const gt = xml.indexOf(">", i + open.length);
+    if (gt < 0) throw new TestsetError("struktur_tidak_valid", `elemen <${name}> tidak bertutup`);
+    if (xml[gt - 1] === "/") { yield { attrs: xml.slice(i + open.length, gt - 1), body: undefined, raw: xml.slice(i, gt + 1) }; pos = gt + 1; continue; }
+    const end = xml.indexOf(close, gt + 1);
+    if (end < 0) throw new TestsetError("struktur_tidak_valid", `elemen <${name}> tidak bertutup`);
+    yield { attrs: xml.slice(i + open.length, gt), body: xml.slice(gt + 1, end), raw: xml.slice(i, end + close.length) };
+    pos = end + close.length;
+  }
+}
+/** Buang semua elemen `name` (dengan isinya) secara linear. */
+function stripElements(xml: string, name: string): string {
+  let out = "", last = 0;
+  for (const e of elements(xml, name)) { const at = xml.indexOf(e.raw, last); out += xml.slice(last, at); last = at + e.raw.length; }
+  return out + xml.slice(last);
+}
+
 /** Gabungan semua <t> (tanpa fonetik <rPh>) pada satu <si>/<is>. */
 function textOfRich(body: string): string {
-  const clean = body.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").replace(/<phoneticPr\b[^>]*\/>/g, "");
+  const clean = stripElements(body, "rPh").replace(/<phoneticPr\b[^>]*\/>/g, "");
   let out = "";
-  for (const m of clean.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) out += decodeXml(m[1]!);
+  for (const e of elements(clean, "t")) if (e.body !== undefined) out += decodeXml(e.body);
   return out;
 }
 
@@ -68,8 +98,8 @@ export function readSharedStrings(files: Map<string, Uint8Array>): string[] {
   if (!d) return [];
   const xml = new TextDecoder().decode(d);
   const out: string[] = [];
-  for (const m of xml.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
-    out.push(m[1] === undefined ? "" : textOfRich(m[1]));
+  for (const e of elements(xml, "si")) {
+    out.push(e.body === undefined ? "" : textOfRich(e.body));
     if (out.length > XLSX_LIMITS.maxSharedStrings) throw new TestsetError("terlalu_besar", "terlalu banyak string bersama");
   }
   return out;
@@ -92,17 +122,17 @@ export function sheetToGrid(xml: string, shared: string[]): Grid {
   if (!/<sheetData\b/.test(xml)) throw new TestsetError("struktur_tidak_valid", "sheet tanpa sheetData");
   const rows: Grid = [];
   let seqRow = 0;
-  for (const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    seqRow = Number(attr(rm[1]!, "r") ?? seqRow + 1);
+  for (const rm of elements(xml, "row")) {
+    seqRow = Number(attr(rm.attrs, "r") ?? seqRow + 1);
     if (!Number.isInteger(seqRow) || seqRow < 1 || seqRow > XLSX_LIMITS.maxRows) throw new TestsetError("terlalu_besar", `nomor baris ${seqRow} di luar batas ${XLSX_LIMITS.maxRows}`);
-    if (rm[2] === undefined) continue;
+    if (rm.body === undefined) continue;
     let seqCol = 0;
-    for (const cm of rm[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const ref = /^([A-Z]{1,3})(\d{1,7})$/.exec(attr(cm[1]!, "r") ?? "");
+    for (const cm of elements(rm.body, "c")) {
+      const ref = /^([A-Z]{1,3})(\d{1,7})$/.exec(attr(cm.attrs, "r") ?? "");
       const col = ref ? colNum(ref[1]!) : seqCol + 1;
       seqCol = col;
       if (col < 1 || col > XLSX_LIMITS.maxCols) throw new TestsetError("terlalu_besar", `kolom ${col} di luar batas ${XLSX_LIMITS.maxCols}`);
-      const text = cellText(cm[1]!, cm[2], shared);
+      const text = cellText(cm.attrs, cm.body, shared);
       if (text.length > XLSX_LIMITS.maxCellChars) throw new TestsetError("terlalu_besar", `sel melebihi ${XLSX_LIMITS.maxCellChars} karakter`);
       while (rows.length < seqRow) rows.push([]);
       const r = rows[seqRow - 1]!;
@@ -135,20 +165,19 @@ export function patchSheetXml(xml: string, writes: CellWrite[]): string {
   type RowTok = { num: number; raw: string };
   const rows: RowTok[] = [];
   let seq = 0;
-  for (const m of body.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    seq = Number(attr(m[1]!, "r") ?? seq + 1);
-    rows.push({ num: seq, raw: m[0] });
+  for (const m of elements(body, "row")) {
+    seq = Number(attr(m.attrs, "r") ?? seq + 1);
+    rows.push({ num: seq, raw: m.raw });
   }
   const patchRow = (tok: RowTok, ws: CellWrite[]): string => {
-    const m = /^<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)$/.exec(tok.raw)!;
-    let rowAttrs = m[1]!;
-    if (rowAttrs.endsWith("/")) rowAttrs = rowAttrs.slice(0, -1);
+    const m = elements(tok.raw, "row").next().value as Elem;
+    const rowAttrs = m.attrs;
     const cells: Array<{ col: number; raw: string; style: string | null }> = [];
     let seqCol = 0;
-    for (const cm of (m[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const ref = /^([A-Z]{1,3})(\d{1,7})$/.exec(attr(cm[1]!, "r") ?? "");
+    for (const cm of elements(m.body ?? "", "c")) {
+      const ref = /^([A-Z]{1,3})(\d{1,7})$/.exec(attr(cm.attrs, "r") ?? "");
       const col = ref ? colNum(ref[1]!) : seqCol + 1; seqCol = col;
-      cells.push({ col, raw: cm[0], style: attr(cm[1]!, "s") });
+      cells.push({ col, raw: cm.raw, style: attr(cm.attrs, "s") });
     }
     for (const w of ws) {
       const ref = `${colLetters(w.col)}${tok.num}`;
