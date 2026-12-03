@@ -36,7 +36,9 @@ jobs:
           # Bila kosong guard memberi PERINGATAN (::warning) dan hanya menjalankan G1–G3; set GUARD_REQUIRE_HASHES=1 untuk menggagalkannya.
           OPERATIONAL_NUMBER_HASHES: ${{ secrets.OPERATIONAL_NUMBER_HASHES }}
           OPERATIONAL_META_ID_HASHES: ${{ secrets.OPERATIONAL_META_ID_HASHES }}
-      - name: Guard set uji AI (D-33: kunci jawaban tidak boleh ada di repository)
+      - name: "Sintaks workflow (YAML tidak valid ⇒ GitHub tidak menjalankan job apa pun)"
+        run: npm run guard:workflows
+      - name: "Guard set uji AI (D-33: kunci jawaban tidak boleh ada di repository)"
         run: npm run guard:set-uji
       - name: Secret scan (lokal)
         run: npm run scan:secrets

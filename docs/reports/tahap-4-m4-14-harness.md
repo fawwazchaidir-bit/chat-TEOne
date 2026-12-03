@@ -87,3 +87,12 @@ Guard nomor operasional (G1–G5) lulus dalam `verify-all`; data tes memakai dom
 - **Butir 15 (uji nyata staging):** G4, G5, G8, CCP 3.3 — memerlukan template Meta `eskalasi_tim` disetujui, channel pengirim non-operasional (Kemitraan kandidat, D-03), dan nomor staf. Jalankan uji kecil dulu (`--only … --max-usd 0.5`) sesuai runbook.
 - **Butir 16:** `docs/reports/tahap-4.md` + audit Gate 4.
 - Tindakan pemilik tetap relevan: beri izin `ai.simulator` hanya ke 1–2 orang.
+
+## 13. Tindak lanjut audit PR #42 (`docs/gates/audit-pr42-2026-12-03.md`, kepala `93193b8`)
+| ID | Tindakan | Status |
+|---|---|---|
+| **H-1** (tinggi) | Benar: `ci.yml` baris 39 (nama langkah ber-titik-dua tanpa kutip) tidak valid YAML ⇒ GitHub menolak seluruh workflow, **0 job** pada `7b4ba62` dan `93193b8`. Nama langkah diberi tanda kutip. Ditambah `npm run guard:workflows` (`scripts/check-workflows.mjs`, memakai `js-yaml` yang sudah ada lewat eskalasi lint; gagal-tertutup bila parser tak termuat) di `ci.yml`, `verify-all` (digabung pada langkah guard) dan `check:all`. Tes `tahap4-workflow-syntax` (+3) menjalankan skrip pada kesalahan asli (ditolak) dan pada repo ini (valid). **Kesalahan ini milik developer; hasil `verify-all` sebelumnya tidak menangkapnya karena `verify-all` tidak membaca YAML.** | Diperbaiki; **CI hijau di GitHub belum dikonfirmasi saat bagian ini ditulis** |
+| **H-2** (sedang) | Urutan dengan #41: set uji D-21 hanya pada kode yang memuat #41 + R1-D. Setelah #41 di-merge oleh pemilik: merge `main` ke branch ini, hitung ulang baseline, CI hijau. | Menunggu merge #41 (hak pemilik) |
+| **H-3** (rendah) | Buka satu lembar terisi di Excel/LibreOffice asli sebelum diserahkan ke penilai. | Tindakan operator/auditor (tidak dapat dari sandbox) |
+
+`@tahap-4` Vitest 730 → **733** (+3).
