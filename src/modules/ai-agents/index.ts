@@ -7,7 +7,7 @@ export type { AgentListItem } from "./service";
 export { CONFIG_SCHEMA, ESCALATION_REASONS, INTRO_DEFAULT, LEGACY_SCHEMA, REASON_LABEL, agentConfigV1, configSha, defaultConfig, identityDenialProblems, introProblem, parseConfig, publishChecks, renderIntro } from "./config";
 export type { AgentConfigV1, EscalationReason, ParsedConfig, PublishCheck } from "./config";
 export { DEFAULT_MAX_TURNS, minimizeRequest, redactText, type MinimizeReport, type RedactionCounts } from "./privacy";
-export { acknowledgeTrip, getBudgetStatus, getOpenTrip, listTrips, resolveTrip, tripBudget, TRIP_LABEL, type BudgetStatus, type TripReason, type TripRow } from "./budget-trip";
+export { acknowledgeTrip, getBudgetHeadroom, getBudgetStatus, getOpenTrip, listTrips, resolveTrip, tripBudget, TRIP_LABEL, type BudgetHeadroom, type BudgetStatus, type TripReason, type TripRow } from "./budget-trip";
 export { ERROR_LABEL, PROVIDER_ERRORS, createMockProvider, createOpenRouterProvider, getProvider, getProviderInfo, resolveModel, runCompletion, summarizeRuns } from "./provider";
 export type { ProviderInfo } from "./provider";
 export type { AiProvider, ChatMessage, CompletionRequest, CompletionResult, ProviderErrorCategory, RunInput, RunOutcome, RunSummary, SourceVersionRef, Usage } from "./provider";

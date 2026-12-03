@@ -65,7 +65,7 @@ step() {
 [ "${1:-}" = "--ci" ] && step "npm-ci" "npm ci" npm
 step "lint" "npm run lint" npm
 step "typecheck" "npm run typecheck" npm
-step "guard-nomor-operasional" "npm run guard:operational" npm
+step "guard-nomor-operasional" "npm run guard:operational && npm run guard:set-uji && npm run guard:workflows" npm  # + guard D-33 (kunci set uji AI) + sintaks YAML workflow CI
 step "secret-scan-lokal" "npm run scan:secrets" npm
 step "gitleaks-seluruh-riwayat" "gitleaks detect --source . --redact --no-banner --exit-code 2 --verbose" gitleaks
 step "npm-audit-produksi" "npm audit --omit=dev --audit-level=high" npm

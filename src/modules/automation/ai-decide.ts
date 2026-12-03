@@ -2,13 +2,13 @@
  * Mesin KEPUTUSAN jawaban AI (Tahap 4 butir 10–11 + butir 13; ADR-0022/0023/0026). Satu-satunya tempat aplikasi memanggil model untuk menjawab: konteks → `runCompletion`
  * (penyamaran data + penjaga biaya) → pembacaan keputusan terstruktur → penjaga keluaran (nilai persis per KODE, gaya, perbaikan sekali) → brief/tautan oleh kode → pemeriksaan akhir.
  *
- * Dipakai oleh DUA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab") dan simulator (`ai-simulator/service.ts`, purpose "simulasi"). Fungsi ini TIDAK mengirim apa pun,
+ * Dipakai oleh TIGA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab"), simulator (`ai-simulator/service.ts`, purpose "simulasi"), dan harness set uji (butir 14, purpose "set_uji", boleh menimpa model). Fungsi ini TIDAK mengirim apa pun,
  * tidak menulis pesan/percakapan/job/eskalasi/label/pipeline, dan tidak memeriksa status percakapan: itu tanggung jawab pemanggil. Satu-satunya tulisan = catatan pemakaian `ai_runs`
  * (lewat `runCompletion`; wajib agar biaya terhitung). Hasilnya dikembalikan sebagai data; pemanggil yang memutuskan efeknya.
  */
 import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
-import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
+import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
 import type { AgentRuntime, BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
@@ -19,29 +19,53 @@ export type DecideInput = {
   ctx: BuiltContext;
   provider?: AiProvider;
   now: Date;
-  purpose: "jawab" | "simulasi";
+  purpose: "jawab" | "simulasi" | "set_uji";
+  /**
+   * Menimpa model agent untuk SATU keputusan (jawaban dan perbaikan gayanya memakai model yang sama). HANYA sah untuk purpose "set_uji" (harness set uji butir 14, model pembanding): pipeline nyata
+   * dan simulator selalu memakai model agent. ID tidak sah ⇒ galat (BUKAN diam-diam jatuh ke model bawaan — hasil uji akan salah label). ID model berasal dari operator, bukan dari kode.
+   */
+  model?: string;
+  /**
+   * Jadwal di memori (paket jadwal FIKTIF dari lembar uji) sebagai pengganti pembacaan `program_batches`: HANYA purpose "set_uji" (harness butir 14). Harus SAMA dengan yang dipakai membangun konteks
+   * (`buildContextFromTurns(..., { offerRows })`) agar penjaga keluaran memeriksa terhadap jadwal yang benar-benar dilihat model. Tidak menulis apa pun.
+   */
+  offerRows?: readonly BatchRow[];
   /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
   createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
   onRun?: (patch: { runId?: string | null; repairRunId?: string | null }) => Promise<unknown>;
 };
 export type ServedInfo = { model: string | null; provider: string | null; promptTokens: number | null; completionTokens: number | null; costUsd: number | null; latencyMs: number } | null;
+/** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
+export type RepairInfo = { runId: string | null; served: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo }
-  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo }
+  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null }
+  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; repair?: RepairInfo | null }
   | { kind: "batas_biaya"; runId: string | null };
+
+/** Model untuk keputusan ini: konfigurasi agent (bawaan) atau penimpaan eksplisit khusus `set_uji` (tervalidasi; tidak pernah jatuh diam-diam ke model lain). */
+function pickModel(i: DecideInput): string {
+  if (i.model === undefined) return resolveModel(i.rt.config.model);
+  if (i.purpose !== "set_uji") throw new Error(`Penimpaan model hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
+  const m = i.model.trim();
+  if (!m || resolveModel(m) !== m) throw new Error("ID model penimpa tidak sah (kosong, terlalu panjang, atau karakter tidak diizinkan)");
+  return m;
+}
 
 export async function decideReply(i: DecideInput): Promise<Decided> {
   const { rt, ctx, now } = i;
+  if (i.offerRows !== undefined && i.purpose !== "set_uji") throw new Error(`Jadwal penimpa hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
+  const model = pickModel(i);
   const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
     purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
-    request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages },
+    request: { model, maxTokens: 400, temperature: 0.2, messages },
   });
   // ── Panggilan model: penyamaran data + penjaga biaya terjadi di `runCompletion`; tidak ada percobaan ulang ──
   const out = await run([{ role: "system", content: ctx.system }, ...ctx.turns]);
   await i.onRun?.({ runId: out.runId });
   const served: ServedInfo = out.result.ok ? { model: out.result.servedModel, provider: out.result.servedProvider, promptTokens: out.result.usage.promptTokens, completionTokens: out.result.usage.completionTokens, costUsd: out.result.usage.costUsd, latencyMs: out.result.latencyMs } : null;
-  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served });
+  let repair: RepairInfo | null = null;
+  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served, repair });
   if (!out.result.ok) {
     if (out.result.category === "anggaran") return { kind: "batas_biaya", runId: out.runId };
     return hold(`galat_model:${out.result.category}`);
@@ -52,7 +76,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
 
   // ── penjaga keluaran: nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
   const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
-  const offer = card ? await listOfferableBatches(decision.program!, now, { allowSample: getEnv().APP_ENV !== "production" }) : [];
+  const sampleOk = getEnv().APP_ENV !== "production";
+  const offer = !card ? [] : i.offerRows ? selectOfferable(i.offerRows, decision.program!, now, { allowSample: sampleOk }) : await listOfferableBatches(decision.program!, now, { allowSample: sampleOk });
   const narrowed = offer
     .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
     .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
@@ -68,6 +93,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
       { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
     ]);
     repairRunId = fix.runId;
+    repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };
     await i.onRun?.({ repairRunId: fix.runId });
     if (fix.result.ok) {
       const d2 = parseModelOutput(fix.result.text);
@@ -105,5 +131,5 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
-  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served };
+  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served, repair };
 }

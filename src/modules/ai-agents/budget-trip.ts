@@ -77,6 +77,19 @@ export async function getBudgetStatus(ctx: Ctx): Promise<BudgetStatus> {
   return { limitUsd, estimateUsd, spentUsd: s.knownUsd, unknownRuns: s.unknownRuns, projectedUsd: s.knownUsd + s.unknownRuns * estimateUsd, periodStart: s.periodStart.toISOString(), periodEnd: s.periodEnd.toISOString(), timezone: s.timezone, blocked: open !== null };
 }
 
+export type BudgetHeadroom = { limitUsd: number; estimateUsd: number; projectedUsd: number; remainingUsd: number; openTrip: boolean };
+/**
+ * Sisa anggaran bulan ini untuk lingkungan ini (batas − perkiraan konservatif terpakai) + apakah penjaga sedang terbuka. TANPA pemeriksaan izin: hanya untuk runner harness set uji
+ * (butir 14, skrip operator di server) agar berhenti SEBELUM anggaran bersama habis — kehabisan anggaran menyalakan kill switch `ai_reply` dan mengeskalasi percakapan AI aktif.
+ * Jangan dipanggil dari rute HTTP.
+ */
+export async function getBudgetHeadroom(): Promise<BudgetHeadroom> {
+  const { limitUsd, estimateUsd } = budgetConfig();
+  const s = await readSpend(getDb(), getEnv().APP_ENV);
+  const projectedUsd = s.knownUsd + s.unknownRuns * estimateUsd;
+  return { limitUsd, estimateUsd, projectedUsd, remainingUsd: limitUsd - projectedUsd, openTrip: (await getOpenTrip()) !== null };
+}
+
 /** "Sudah dilihat": menyembunyikan banner. TIDAK melepas apa pun. Idempoten. */
 export async function acknowledgeTrip(ctx: Ctx, id: string): Promise<TripRow> {
   if (!ctx.user.isSuperAdmin) throw forbidden("Hanya Super Admin.");
