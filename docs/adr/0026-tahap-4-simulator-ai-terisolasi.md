@@ -2,6 +2,7 @@
 
 - **Status:** Diusulkan · menunggu audit independen · **tanpa migrasi** · tidak mengubah kontrak inti (AGENTS.md §6)
 - **Menerapkan:** prompt Tahap 4 §14 ("0 efek ke WhatsApp, status chat, label, pipeline, follow-up"), D-40 (pemanggil provider baru hanya setelah butir 8+9 merged dan diaudit — terpenuhi), D-18/§9 (tanpa isi chat di audit), AGENTS.md §3.5 (tanpa data pelanggan asli)
+- **Diubah sebagian oleh:** [ADR-0027](0027-tahap-4-pembatas-simulator-dan-izin-global.md) — izin `ai.simulator` kini **global** (butir 6), pembatas pemakaian simulator, dan koreksi atas "Jujur & terbatas" butir 3 (penjaga biaya bersama juga menyalakan kill switch `ai_reply`)
 - **Bertumpuk di:** ADR-0022/0023 (pipeline jawab dan penjaga keluaran), ADR-0024 (eskalasi), ADR-0025 (notifikasi)
 
 ## Konteks

@@ -12,7 +12,7 @@ import { aiAgents, aiAgentVersions, knowledgeSources, orgSettings, teamNotifyCon
 import { getDb } from "@/db/client";
 import { badRequest, forbidden, notFound } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
-import { getOpenTrip, renderIntro, type AiProvider, type ChatMessage, type EscalationReason } from "@/modules/ai-agents";
+import { assertSimulatorQuota, getOpenTrip, readSimulatorQuota, renderIntro, type SimulatorQuota, type AiProvider, type ChatMessage, type EscalationReason } from "@/modules/ai-agents";
 import { requireFeature } from "@/modules/feature-flags";
 import type { Ctx } from "@/modules/shared/context";
 import { buildContextFromTurns, loadAgentRuntime, type AgentRuntime } from "@/modules/automation/ai-context";
@@ -39,7 +39,10 @@ export type SimResult = {
   agent: { id: string; name: string; status: string };
   version: { id: string; no: number; status: string };
   outcome: SimOutcome; sources: SimSource[]; served: ServedInfo; runId: string | null; turns: number;
+  /** Sisa jatah setelah simulasi ini (ADR-0027). */
+  quota: SimulatorQuota;
 };
+type SimCore = Omit<SimResult, "quota">;
 export type SimDeps = { provider?: AiProvider; now?: () => Date };
 
 /** Daftar agent + versi yang dapat disimulasikan (draft dan/atau terbit). */
@@ -55,6 +58,12 @@ export async function listSimulatable(ctx: Ctx): Promise<Array<{ id: string; nam
     out.set(row.id, e);
   }
   return [...out.values()];
+}
+
+/** Jatah simulator pengguna ini saat ini (untuk tampilan). */
+export async function getSimulatorQuota(ctx: Ctx): Promise<SimulatorQuota> {
+  await gate(ctx);
+  return readSimulatorQuota(ctx.user.id);
 }
 
 async function gate(ctx: Ctx) {
@@ -99,6 +108,13 @@ export async function runSimulation(ctx: Ctx, input: SimInput, deps: SimDeps = {
   await gate(ctx);
   const turns = cleanTurns(input.turns);
   const now = deps.now ? deps.now() : new Date();
+  // Pembatas (ADR-0027; audit A-2): jatah harian per pengguna + plafon bulanan simulator, SEBELUM model apa pun dipanggil. Ditolak ⇒ 429, tanpa baris ai_runs.
+  await assertSimulatorQuota(ctx.user.id, now);
+  const core = await simulate(ctx, input, turns, now, deps);
+  return { ...core, quota: await readSimulatorQuota(ctx.user.id) };
+}
+
+async function simulate(ctx: Ctx, input: SimInput, turns: ChatMessage[], now: Date, deps: SimDeps): Promise<SimCore> {
   const rt = await loadAgentRuntime(input.agentId, { target: input.target, anyAgentStatus: true });
   if (!rt) {
     throw notFound(input.target === "draft" ? "Agent atau versi draft tidak ditemukan." : "Agent atau versi terbit tidak ditemukan.");
@@ -119,7 +135,7 @@ export async function runSimulation(ctx: Ctx, input: SimInput, deps: SimDeps = {
   }
   const built = await buildContextFromTurns(rt, turns, now);
   const sources = await sourcesOf(rt, built.sourceVersions);
-  const d = await decideReply({ rt, ctx: built, provider: deps.provider, now, purpose: "simulasi" });
+  const d = await decideReply({ rt, ctx: built, provider: deps.provider, now, purpose: "simulasi", createdBy: ctx.user.id });
   if (d.kind === "batas_biaya") {
     await audit("batas_biaya", { model: true, runId: d.runId });
     return { ...base, outcome: { kind: "batas_biaya", note: "Anggaran bulanan terlampaui; panggilan model ditolak." }, sources, served: null, runId: d.runId };

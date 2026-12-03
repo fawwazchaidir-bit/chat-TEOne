@@ -40,7 +40,7 @@ export const PERMISSIONS = [
   { key: "programcard.manage", label: "Kelola Kartu Program", channelScoped: true, available: true },
   { key: "programcard.publish", label: "Terbitkan Kartu Program", channelScoped: true, available: true },
   { key: "knowledge.publish", label: "Terbitkan knowledge", channelScoped: true, available: true },
-  { key: "ai.simulator", label: "Gunakan simulator AI", channelScoped: true, available: true },
+  { key: "ai.simulator", label: "Gunakan simulator AI", channelScoped: false, available: true },
   { key: "ai.testset", label: "Jalankan set uji AI", channelScoped: true, available: false },
   { key: "ai.audit", label: "Lihat audit AI", channelScoped: true, available: false },
   // Hanya Super Admin yang dapat memberikan izin ini (UI kill switch khusus Super Admin — Tahap 1 §12).

@@ -18,7 +18,7 @@ Kunci rancangan (ADR-0026): **satu mesin keputusan, dua pemanggil**. Keputusan j
 | Versi draft vs terbit; agent nonaktif tetap dapat disimulasikan | **Terbukti simulasi** |
 | Isolasi: 0 perubahan pada semua tabel selain `ai_runs`/`audit_log`; 0 panggilan Graph | **Terbukti simulasi** (sidik jari seluruh skema + analisis statis) |
 | Paritas dengan pipeline nyata (teks terkirim, alasan/tim/pengantar eskalasi identik untuk masukan setara) | **Terbukti simulasi** |
-| Izin `ai.simulator` (cakupan semua channel), flag `ai_agents`, validasi masukan, API `apiFull` | **Terbukti simulasi** (API) |
+| Izin `ai.simulator` (**global**, ADR-0027), flag `ai_agents`, validasi masukan, API `apiFull` | **Terbukti simulasi** (API) |
 | UI `/simulator` (pita SIMULASI, peringatan data asli, ulangi kasus, menu bila berizin) | **Dibuat, belum diuji E2E**; konten dijaga tes statis |
 | Jawaban/biaya/latensi dengan model nyata | **Belum dapat diuji** (butir 15) |
 | Set uji batch (harness) | **Belum dibuat** (butir 14) |
@@ -54,7 +54,7 @@ Development saja. **Staging dan production tidak diubah.** Tanpa variabel/depend
 | S13-B | Rendah | Simulator tidak mereproduksi pemeriksaan status percakapan (jendela layanan, AI Aktif, batas balasan, penerima uji): hasil = "apa yang dijawab bila lolos pemeriksaan pengiriman" | Dicatat (ADR-0026) |
 | S13-C | Rendah | Kill switch tidak berlaku pada simulator (bukan otomatisasi/pengiriman); hanya penjaga biaya yang membatasi | Dicatat — dapat dikonfirmasi auditor |
 | S13-D | Rendah | Halaman `/simulator` belum diuji E2E (browser); hanya API + tes statis | Belum diuji — kandidat butir 15/E2E |
-| S13-E | Rendah | Kuota/ pembatas laju khusus simulator **Belum dibuat** (hanya batas giliran/karakter dan penjaga biaya) | Dicatat |
+| S13-E | Rendah | Kuota/ pembatas laju khusus simulator (= audit A-2) | **Ditangani di bagian 13** (jatah harian per pengguna + plafon bulanan simulator; Terbukti simulasi) |
 
 ## 10. Asumsi
 D-09/D-29 (penjaga biaya), D-40 (pemanggil provider hanya lewat mesin keputusan bersama), D-42 (rencana notifikasi dihitung dari konfigurasi org). Tidak ada keputusan bisnis baru.
@@ -66,3 +66,21 @@ Guard nomor operasional (G1–G5) lulus dalam `verify-all`; tes baru memakai nom
 - Audit independen PR ini (dan rantai #34–#38). Merge berurutan oleh pemilik.
 - Butir 14 (harness set uji; via API di staging, kunci staging; lembar uji buta; kunci jawaban di luar repo D-33) dan butir 15 (uji nyata AI di staging: G4, G5, G8, CCP 3.3) — membutuhkan template Meta `eskalasi_tim` yang disetujui dan channel pengirim non-operasional (D-42).
 - Keputusan pemilik atas S13-A (kuota/pembatasan simulator) bila diperlukan.
+
+## 13. Tindak lanjut audit PR #39 (A-2 kuota simulator, A-3 izin global)
+Sumber: `docs/gates/audit-pr39-2026-12-03.md` (commit `2a186e3`, branch `claude/sweet-turing-mp58sp`). Desain dan batas jujur: **ADR-0027**. Semua bukti = **Terbukti simulasi** (PostgreSQL 16 nyata, provider tiruan); **tidak ada panggilan nyata ke provider AI/Meta, tidak ada migrasi, tidak ada perubahan staging/production**.
+
+| ID | Tindakan | Status |
+|---|---|---|
+| **A-2** | Dua pembatas sebelum model dipanggil: (1) jatah panggilan model per pengguna per hari (bawaan 40; `AI_SIMULATOR_DAILY_RUNS_PER_USER`), (2) plafon bulanan gabungan simulator = 25% anggaran bulanan (`AI_SIMULATOR_BUDGET_SHARE`). Terlampaui ⇒ 429 `SIMULATOR_QUOTA` + `Retry-After`, 0 baris `ai_runs`, 0 audit. Sisa jatah tampil di UI/GET/hasil. | **Terbukti simulasi** (7 tes integrasi + 8 tes unit/statis baru; UI **Dibuat, belum diuji E2E**) |
+| **A-3** | `ai.simulator` dijadikan global (`channelScoped: false`); pemberian per channel ditolak saat disimpan (400 `SCOPE_NOT_SUPPORTED`); baris lama per channel tetap tidak memberi akses; editor izin tidak lagi memperluas baris lama menjadi "semua channel" saat disimpan ulang. | **Terbukti simulasi** |
+
+**Pengujian.** `@tahap-4` Vitest **609 → 629** (+20: integrasi 20 → 27 pada `tahap4-simulator.test.ts`, +13 pada berkas baru `tahap4-simulator-quota-units.test.ts`); tag lain tidak berubah (186/258/101); Playwright 3. `verify-all`: **11 langkah · 0 gagal · 1 tidak dapat dijalankan** (gitleaks tidak terpasang di sandbox; BUKAN bukti lulus, dicakup CI). **Uji mutasi manual 14 mutan** (hapus pemeriksaan jatah, `>=`→`>`, hapus filter pengguna/purpose/lingkungan/hari, plafon selalu lolos, `readSpend` abaikan purpose, `createdBy` tidak diteruskan, izin kembali per channel, editor menampilkan baris lama, jatah tak terbatas, tanpa `Retry-After`) — **semua tertangkap** (M11 hanya tertangkap statis pada putaran pertama; ditambah baris lingkungan lain pada tes integrasi sehingga juga tertangkap dinamis).
+
+**Perubahan pada tes yang ada (bukan pelemahan).** (a) `tahap4-struktur-units`: `ai.simulator` kini ditegaskan global (`channelScoped === false`; yang lain tetap `true`). (b) `tahap4-simulator-units`: asersi izin menjadi global; jumlah pintu masuk yang memanggil `gate` 2 → 3 (`getSimulatorQuota` baru). (c) `tahap4-simulator` (integrasi): tes "anggaran terlampaui" kini menghabiskan anggaran lewat lalu lintas pelanggan (purpose `jawab`) agar tetap menguji penjaga biaya **bersama** (plafon simulator kini diperiksa lebih dulu), dan menegaskan efek penjaga (catatan batas + kill switch `ai_reply`).
+
+**Temuan saat pengerjaan.** (1) **Koreksi ADR-0026:** efek penjaga biaya bersama bukan hanya `ai_budget_trips` — `tripBudget` juga menyalakan kill switch `ai_reply` dan mengeskalasi percakapan AI Aktif. Sebelumnya tidak terlihat di tes karena anggaran uji (USD 0,0001) membuat pencatatan batas gagal diam-diam (dibulatkan 0,00); kini terlihat dan ditegaskan. (2) `GrantEditor` memaksa izin global menjadi "semua channel" saat menyimpan — bila ada baris lama per channel, menyimpan ulang peran akan **memperluas** akses; ditutup di sisi tampilan (tanpa migrasi data).
+
+**Batas jujur (rinci di ADR-0027).** Pemeriksaan jatah tidak atomik terhadap permintaan bersamaan dari orang yang sama (kelebihan sesaat ≤ jumlah permintaan bersamaan); penjaga biaya bersama tetap batas keras. Plafon menjamin simulator ≤ 25% anggaran, **bukan** bahwa anggaran bersama tak pernah habis bila lalu lintas pelanggan sendiri yang menghabiskannya. Nilai bawaan (40/hari, 25%) adalah **ASUMSI** sampai ada pemakaian nyata (butir 15). **Tetap disarankan operasional:** beri `ai.simulator` ke 1–2 orang saja pada awalnya.
+
+**Di luar lingkup / untuk pemilik.** (a) **A-1 (urutan merge ke `main`) adalah tindakan pemilik**: ubah base #39 ke `main`, atau buka PR `tahap-4-d42-notifikasi-eskalasi → main` lebih dulu; developer tidak merge. (b) Izin Tahap 4 lain (`agent.view`, `programcard.manage`, dst.) memiliki kelemahan "per channel tetapi operasi global" yang sama (ADR-0010) — tidak diubah, dicatat. (c) Variabel env baru bersifat opsional (bawaan aman); tidak perlu perubahan konfigurasi staging.

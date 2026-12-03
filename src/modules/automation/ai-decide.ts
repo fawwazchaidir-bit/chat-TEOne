@@ -20,6 +20,8 @@ export type DecideInput = {
   provider?: AiProvider;
   now: Date;
   purpose: "jawab" | "simulasi";
+  /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
+  createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
   onRun?: (patch: { runId?: string | null; repairRunId?: string | null }) => Promise<unknown>;
 };
@@ -32,7 +34,7 @@ export type Decided =
 export async function decideReply(i: DecideInput): Promise<Decided> {
   const { rt, ctx, now } = i;
   const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
-    purpose: i.purpose, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
+    purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
     request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages },
   });
   // ── Panggilan model: penyamaran data + penjaga biaya terjadi di `runCompletion`; tidak ada percobaan ulang ──

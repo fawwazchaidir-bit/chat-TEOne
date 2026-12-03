@@ -6,8 +6,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "@/db/client";
+import { AppError } from "@/lib/errors";
 import { resetEnvCacheForTests } from "@/lib/env";
-import { createMockProvider, renderIntro, tripBudget, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
+import { createMockProvider, renderIntro, runCompletion, tripBudget, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
 import { runAutomationJob } from "@/modules/automation";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { loadPermissionSet } from "@/modules/roles-permissions/loader";
@@ -17,13 +18,13 @@ import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { AGENT_CONFIG, URL_PENDAFTARAN, world, type World } from "../helpers/ai-world";
 import { convId, enableFlag, grants, inbound, makeTeam } from "../helpers/inbox";
-import { loginFull, makeRole, makeUser } from "../helpers/fixtures";
+import { loginFull, makeRole, makeSuperAdminSession, makeUser } from "../helpers/fixtures";
 
 const mock = new MockGraph();
 const prev = { ...process.env };
 beforeAll(async () => { await mock.start(); process.env.META_GRAPH_BASE_URL = mock.url; });
 afterAll(async () => { await mock.stop(); process.env = { ...prev }; resetEnvCacheForTests(); await closeDb(); });
-beforeEach(async () => { await resetDb(); mock.reset(); resetAccessCacheForTests(); process.env.AI_REPLY_DELAY_MS = "300000"; delete process.env.AI_MONTHLY_BUDGET_USD; resetEnvCacheForTests(); await enableFlag("ai_agents"); });
+beforeEach(async () => { await resetDb(); mock.reset(); resetAccessCacheForTests(); process.env.AI_REPLY_DELAY_MS = "300000"; delete process.env.AI_MONTHLY_BUDGET_USD; delete process.env.AI_SIMULATOR_DAILY_RUNS_PER_USER; delete process.env.AI_SIMULATOR_BUDGET_SHARE; resetEnvCacheForTests(); await enableFlag("ai_agents"); });
 afterEach(() => { resetEnvCacheForTests(); });
 
 const q = async (sql: string, p: unknown[] = []) => (await ownerQuery(sql, p)).rows;
@@ -121,18 +122,23 @@ describe("@tahap-4 simulator: isolasi generik (0 efek di luar ai_runs dan audit_
     expect(await q("select * from kill_switches").catch(() => [])).toEqual(ks);
   });
 
-  it("anggaran terlampaui: hasil batas_biaya; tabel lain tidak berubah selain pencatatan penjaga biaya bersama (ai_budget_trips) — jujur dan terbatas", async () => {
+  it("anggaran BERSAMA terlampaui (dihabiskan lalu lintas pelanggan): hasil batas_biaya; tabel lain tidak berubah selain efek penjaga biaya bersama (catatan ai_budget_trips + kill switch ai_reply) — jujur dan terbatas", async () => {
     const x = await world();
-    process.env.AI_MONTHLY_BUDGET_USD = "0.0001"; process.env.AI_UNKNOWN_RUN_COST_USD = "0.05"; resetEnvCacheForTests();
+    // ADR-0027: plafon simulator (25% anggaran) diperiksa LEBIH DULU. Agar yang diuji tetap penjaga biaya BERSAMA, anggaran dihabiskan oleh lalu lintas pelanggan (purpose 'jawab'), bukan simulator.
+    process.env.AI_MONTHLY_BUDGET_USD = "1"; process.env.AI_UNKNOWN_RUN_COST_USD = "0.05"; resetEnvCacheForTests();
+    await q("insert into ai_runs(purpose,environment,provider,requested_model,status,finished_at,cost_usd) values('jawab','test','openrouter','m','ok',now(),0.99)");
     const p = prov(() => jawab("tidak boleh sampai sini"));
     const counted: AiProvider = { ...p.provider, name: "openrouter" };
     const ctx = await ctxFor({ superAdmin: true });
-    const before = await fingerprint(["ai_runs", "audit_log", "ai_budget_trips"]);
+    const before = await fingerprint(["ai_runs", "audit_log", "ai_budget_trips", "kill_switches"]);
     const r = await sim(ctx, x, KPK_Q, { provider: counted });
     expect(r.outcome).toMatchObject({ kind: "batas_biaya" });
     expect(p.seen).toHaveLength(0); // penjaga biaya menolak SEBELUM provider dipanggil
-    expect(await fingerprint(["ai_runs", "audit_log", "ai_budget_trips"])).toEqual(before);
-    expect((await q("select purpose, status, error_category from ai_runs"))[0]).toMatchObject({ purpose: "simulasi", status: "gagal", error_category: "anggaran" });
+    // Efek penjaga biaya bersama (mekanisme yang sama untuk semua pemanggil, BUKAN efek simulator): catatan batas + kill switch fitur ai_reply. Percakapan tidak ada yang AI Aktif di dunia uji ini.
+    expect(await fingerprint(["ai_runs", "audit_log", "ai_budget_trips", "kill_switches"])).toEqual(before);
+    expect(await q("select reason from ai_budget_trips where resolved_at is null")).toEqual([{ reason: "batas_bulanan" }]);
+    expect((await q("select engaged from kill_switches where scope_type='feature' and scope_ref='ai_reply'"))[0]).toMatchObject({ engaged: true });
+    expect((await q("select purpose, status, error_category from ai_runs where purpose='simulasi'"))[0]).toMatchObject({ purpose: "simulasi", status: "gagal", error_category: "anggaran" });
   });
 
   it("catatan batas biaya terbuka: model TIDAK dipanggil sama sekali; hasil batas_biaya; tabel lain utuh", async () => {
@@ -332,7 +338,7 @@ describe("@tahap-4 simulator: izin, flag, validasi (API)", () => {
     expect((await none.post(url, body)).status).toBe(403);
     const scoped = await loginFull(await makeUser({ roleIds: [(await makeRole("Simulator satu channel", grants(["ai.simulator"], [x.w.chA.id]))).id] }));
     await scoped.refresh();
-    expect((await scoped.post(url, body)).status).toBe(403); // data agent/kartu/knowledge bersifat global ⇒ butuh cakupan semua channel
+    expect((await scoped.post(url, body)).status).toBe(403); // baris LAMA "per channel" (sebelum ADR-0027) tidak pernah memberi akses: gagal-tertutup, bukan "tampak aktif"
     const allowed = await loginFull(await makeUser({ roleIds: [(await makeRole("Simulator semua", [{ permission: "ai.simulator", scopeAll: true }])).id] }));
     await allowed.refresh();
     const ok1 = await allowed.post(url, body);
@@ -378,5 +384,151 @@ describe("@tahap-4 simulator: izin, flag, validasi (API)", () => {
     const p = prov(() => jawab("x"));
     await expect(runSimulation(ctx, { agentId: id, target: "draft", turns: [turn("a")] }, { provider: p.provider })).rejects.toMatchObject({ status: 400 });
     expect(p.seen).toHaveLength(0);
+  });
+});
+
+
+describe("@tahap-4 simulator: izin GLOBAL (ADR-0027; audit A-3)", () => {
+  it("izin `ai.simulator` hanya dapat diberikan untuk SEMUA channel: per channel ditolak saat disimpan (400 SCOPE_NOT_SUPPORTED), bukan diterima lalu selalu 403", async () => {
+    const x = await world();
+    const sa = (await makeSuperAdminSession()).client;
+    const role = (await sa.post("/api/v1/roles", { name: "Peran simulator global" })).body;
+    const perChannel = await sa.put(`/api/v1/roles/${role.id}/grants`, { grants: [{ permission: "ai.simulator", scopeAll: false, channelIds: [x.w.chA.id] }] });
+    expect(perChannel.status).toBe(400);
+    expect(perChannel.body.error.code).toBe("SCOPE_NOT_SUPPORTED");
+    const global = await sa.put(`/api/v1/roles/${role.id}/grants`, { grants: [{ permission: "ai.simulator", scopeAll: true, channelIds: [] }] });
+    expect(global.status).toBe(200);
+    // yang diterima server = yang benar-benar berfungsi
+    const u = await makeUser({ roleIds: [role.id] });
+    const c = await loginFull(u);
+    await c.refresh();
+    expect((await c.get("/api/v1/ai-simulator")).status).toBe(200);
+  });
+
+  it("penolakan spesifik pengguna pada izin global mengalahkan peran (juga bila baris lama bercakupan channel)", async () => {
+    const x = await world();
+    const u = await makeUser({ roleIds: [(await makeRole("Simulator global 2", [{ permission: "ai.simulator", scopeAll: true }])).id] });
+    await ownerQuery("insert into user_grants(user_id, permission, effect, scope_all, channel_ids) values($1,'ai.simulator','deny',true,'{}')", [u.id]);
+    const c = await loginFull(u);
+    await c.refresh();
+    expect((await c.get("/api/v1/ai-simulator")).status).toBe(403);
+    const u2 = await makeUser({ roleIds: [(await makeRole("Simulator global 3", [{ permission: "ai.simulator", scopeAll: true }])).id] });
+    await ownerQuery("insert into user_grants(user_id, permission, effect, scope_all, channel_ids) values($1,'ai.simulator','deny',false,$2)", [u2.id, `{${x.w.chA.id}}`]); // baris lama
+    const c2 = await loginFull(u2);
+    await c2.refresh();
+    expect((await c2.get("/api/v1/ai-simulator")).status).toBe(403); // izin global ⇒ penolakan per channel dibaca sebagai penolakan menyeluruh (lebih ketat, aman)
+  });
+});
+
+describe("@tahap-4 simulator: pembatas per pengguna dan plafon bulanan (ADR-0027; audit A-2)", () => {
+  const simRuns = async (userId?: string) => Number((await q(`select count(*)::int n from ai_runs where purpose='simulasi'${userId ? " and created_by=$1" : ""}`, userId ? [userId] : []))[0].n);
+  const simAudits = async () => Number((await q("select count(*)::int n from audit_log where action='ai_simulator.run'"))[0].n);
+  const tryRun = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as AppError);
+  const insertRun = (o: { purpose?: string; env?: string; provider?: string; cost?: number | null; status?: string; createdBy?: string | null; ago?: string }) => q(
+    `insert into ai_runs(purpose,environment,provider,requested_model,status,finished_at,cost_usd,created_by,created_at) values($1,$7,$2,'m',$3,now(),$4,$5, now() - $6::interval)`,
+    [o.purpose ?? "simulasi", o.provider ?? "mock", o.status ?? "ok", o.cost ?? null, o.createdBy ?? null, o.ago ?? "0 seconds", o.env ?? "test"]);
+  const limits = (daily: number, o: { budget?: number; share?: number; estimate?: number } = {}) => {
+    process.env.AI_SIMULATOR_DAILY_RUNS_PER_USER = String(daily);
+    if (o.budget !== undefined) process.env.AI_MONTHLY_BUDGET_USD = String(o.budget);
+    if (o.share !== undefined) process.env.AI_SIMULATOR_BUDGET_SHARE = String(o.share);
+    if (o.estimate !== undefined) process.env.AI_UNKNOWN_RUN_COST_USD = String(o.estimate);
+    resetEnvCacheForTests();
+  };
+
+  it("jatah harian per pengguna: setelah jatah habis ditolak 429 SEBELUM model dipanggil (0 panggilan provider, 0 baris ai_runs, 0 audit baru); pengguna lain tidak terpengaruh; sisa jatah dilaporkan; ai_runs mencatat siapa", async () => {
+    const x = await world();
+    limits(3);
+    const p = prov(() => jawab("Online lewat Zoom."));
+    const a = await ctxFor({ superAdmin: true });
+    const b = await ctxFor({ superAdmin: true });
+    for (const [i, remaining] of [2, 1, 0].entries()) {
+      const r = await sim(a, x, KPK_Q, { provider: p.provider });
+      expect(r.quota.daily).toMatchObject({ limit: 3, used: i + 1, remaining });
+      expect(r.quota.blocked).toBe(remaining === 0 ? "harian" : null);
+    }
+    const runsBefore = await simRuns(); const auditsBefore = await simAudits(); const calls = p.seen.length;
+    const err = await tryRun(sim(a, x, KPK_Q, { provider: p.provider }));
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ status: 429, code: "SIMULATOR_QUOTA", details: { kind: "harian" } });
+    expect((err!.details as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThanOrEqual(60);
+    expect(p.seen).toHaveLength(calls); // model tidak dipanggil
+    expect(await simRuns()).toBe(runsBefore); // tidak ada baris ai_runs baru
+    expect(await simAudits()).toBe(auditsBefore);
+    // pengguna lain punya jatah sendiri
+    const rb = await sim(b, x, KPK_Q, { provider: p.provider });
+    expect(rb.quota.daily).toMatchObject({ used: 1, remaining: 2 });
+    expect((await q("select distinct created_by from ai_runs where purpose='simulasi' order by 1")).map((r) => r.created_by).sort()).toEqual([a.user.id, b.user.id].sort());
+    expect(await simRuns(a.user.id)).toBe(3);
+  });
+
+  it("yang dihitung hanya panggilan simulasi pengguna itu pada hari berjalan: hari lain, pengguna lain, dan purpose lain (jawaban pelanggan) tidak mengurangi jatah", async () => {
+    const x = await world();
+    limits(2);
+    const a = await ctxFor({ superAdmin: true });
+    const other = randomUUID();
+    await insertRun({ createdBy: a.user.id, ago: "2 days" }); // kemarin-lusa
+    await insertRun({ purpose: "jawab", createdBy: a.user.id }); // bukan simulasi
+    await insertRun({ purpose: "set_uji", createdBy: a.user.id });
+    await insertRun({ env: "staging", createdBy: a.user.id }); // lingkungan lain
+    await insertRun({ createdBy: other }); await insertRun({ createdBy: other }); await insertRun({ createdBy: null });
+    const p = prov(() => jawab("ok"));
+    expect((await sim(a, x, KPK_Q, { provider: p.provider })).quota.daily).toMatchObject({ used: 1, remaining: 1 });
+    expect((await sim(a, x, KPK_Q, { provider: p.provider })).quota.daily).toMatchObject({ used: 2, remaining: 0 });
+    expect(await tryRun(sim(a, x, KPK_Q, { provider: p.provider }))).toMatchObject({ code: "SIMULATOR_QUOTA", details: { kind: "harian" } });
+  });
+
+  it("plafon bulanan simulator (bagian dari anggaran): terlampaui ⇒ 429 SEBELUM model dipanggil; batas dinaikkan ⇒ jalan lagi; biaya purpose lain tidak mengisi plafon; panggilan blokir tidak menambah ai_runs", async () => {
+    const x = await world();
+    limits(100, { budget: 1, share: 0.25, estimate: 0.05 });
+    const a = await ctxFor({ superAdmin: true });
+    await insertRun({ provider: "openrouter", cost: 0.24, createdBy: randomUUID() }); // pemakaian simulator oleh orang lain
+    await insertRun({ purpose: "jawab", provider: "openrouter", cost: 0.5 }); // lalu lintas pelanggan: bukan bagian plafon simulator
+    const p = prov(() => jawab("ok"));
+    const runs = await simRuns();
+    const err = await tryRun(sim(a, x, KPK_Q, { provider: p.provider }));
+    expect(err).toMatchObject({ status: 429, code: "SIMULATOR_QUOTA", details: { kind: "plafon_bulanan" } });
+    expect(p.seen).toHaveLength(0);
+    expect(await simRuns()).toBe(runs);
+    limits(100, { budget: 1, share: 0.5, estimate: 0.05 }); // 0,24 + 0,05 ≤ 0,5
+    const r = await sim(a, x, KPK_Q, { provider: p.provider });
+    expect(r.outcome.kind).toBe("jawab");
+    expect(r.quota.monthly).toMatchObject({ capUsd: 0.5, share: 0.5, exhausted: false });
+  });
+
+  it("simulator TIDAK dapat menghabiskan anggaran bersama: setelah plafon simulator tercapai, jawaban AI ke pelanggan (purpose 'jawab') tetap dilayani penjaga biaya bersama", async () => {
+    const x = await world();
+    limits(100, { budget: 1, share: 0.25, estimate: 0.05 });
+    const a = await ctxFor({ superAdmin: true });
+    await insertRun({ provider: "openrouter", cost: 0.2, createdBy: randomUUID() }); // 0,20 + cadangan 0,05 = 0,25 ≤ plafon: satu simulasi masih boleh
+    const p = prov(() => jawab("ok"));
+    const counted: AiProvider = { ...p.provider, name: "openrouter" };
+    const first = await sim(a, x, KPK_Q, { provider: counted });
+    expect(first.outcome.kind).toBe("jawab"); // biaya tercatat 0,001 ⇒ 0,201 + 0,05 > 0,25
+    expect(first.quota).toMatchObject({ blocked: "plafon_bulanan" });
+    expect(await tryRun(sim(a, x, KPK_Q, { provider: counted }))).toMatchObject({ code: "SIMULATOR_QUOTA", details: { kind: "plafon_bulanan" } });
+    // anggaran bersama masih lapang (≈ 0,2 dari 1): jawaban pelanggan tidak terhenti dan tidak ada catatan batas biaya
+    const reply = await runCompletion({ purpose: "jawab", provider: counted, request: { model: "anthropic/claude-haiku-5-5", maxTokens: 50, temperature: 0, messages: [{ role: "user", content: "Halo" }] } });
+    expect(reply.result.ok).toBe(true);
+    expect(await q("select 1 from ai_budget_trips")).toHaveLength(0);
+  });
+
+  it("API: GET memuat jatah; POST melewati jatah ⇒ 429 SIMULATOR_QUOTA + Retry-After; UI tahu sisa jatah dari hasil", async () => {
+    const x = await world();
+    limits(1);
+    const c = (await makeSuperAdminSession()).client;
+    const url = "/api/v1/ai-simulator";
+    const g = await c.get(url);
+    expect(g.status).toBe(200);
+    expect(g.body.quota).toMatchObject({ daily: { limit: 1, used: 0, remaining: 1 }, blocked: null });
+    const body = { agentId: x.agent.id, target: "terbit", turns: [{ role: "user", content: KPK_Q }] };
+    const first = await c.post(url, body);
+    expect(first.status).toBe(200);
+    expect(first.body.quota.daily).toMatchObject({ used: 1, remaining: 0 });
+    expect(first.body.quota.blocked).toBe("harian");
+    const second = await c.post(url, body);
+    expect(second.status).toBe(429);
+    expect(second.body.error).toMatchObject({ code: "SIMULATOR_QUOTA", details: { kind: "harian" } });
+    expect(Number(second.headers.get("retry-after"))).toBeGreaterThanOrEqual(60);
+    expect((await c.get(url)).body.quota).toMatchObject({ daily: { remaining: 0 }, blocked: "harian" });
   });
 });

@@ -2,7 +2,7 @@ import { SimulatorPanel } from "@/components/simulator-panel";
 import { Denied, NotAvailable, PageHeader } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
 import { isFeatureEnabled } from "@/modules/feature-flags";
-import { SIM_LABEL, SIM_MAX_CHARS, SIM_MAX_TURNS, listSimulatable } from "@/modules/ai-simulator";
+import { SIM_LABEL, SIM_MAX_CHARS, SIM_MAX_TURNS, getSimulatorQuota, listSimulatable } from "@/modules/ai-simulator";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +13,11 @@ export default async function SimulatorPage() {
   }
   if (!ctx.perms.can("ai.simulator")) return <Denied what="Simulator AI" />;
   const agents = await listSimulatable(ctx);
+  const quota = await getSimulatorQuota(ctx);
   return (
     <>
       <PageHeader title="Simulator AI" sub="Coba agent (draft atau terbit) dengan pesan pelanggan contoh. Hasilnya hanya tampil di sini." />
-      <SimulatorPanel agents={JSON.parse(JSON.stringify(agents))} label={SIM_LABEL} maxTurns={SIM_MAX_TURNS} maxChars={SIM_MAX_CHARS} />
+      <SimulatorPanel agents={JSON.parse(JSON.stringify(agents))} label={SIM_LABEL} maxTurns={SIM_MAX_TURNS} maxChars={SIM_MAX_CHARS} quota={JSON.parse(JSON.stringify(quota))} />
     </>
   );
 }

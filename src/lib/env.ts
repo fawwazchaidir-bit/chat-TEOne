@@ -48,6 +48,11 @@ const schema = z.object({
   AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(1000).default(20),
   // Perkiraan konservatif per panggilan yang biayanya BELUM diketahui / sedang berjalan (cadangan). ASUMSI 0,05 ≈ batas atas satu panggilan model kecil (maks. 8192 token keluaran).
   AI_UNKNOWN_RUN_COST_USD: z.coerce.number().positive().max(10).default(0.05),
+  // ── Tahap 4 butir 13 (ADR-0027; audit A-2): pembatas simulator AI, supaya pemakaian simulator tidak menghabiskan anggaran gabungan dan menghentikan jawaban AI ke pelanggan.
+  // Jatah panggilan model PER PENGGUNA per hari (zona waktu bisnis; satu simulasi = 1–2 panggilan). ASUMSI 40 ≈ 20–40 simulasi/hari/orang.
+  AI_SIMULATOR_DAILY_RUNS_PER_USER: z.coerce.number().int().min(1).max(500).default(40),
+  // Plafon bulanan GABUNGAN seluruh pengguna simulator, sebagai bagian dari AI_MONTHLY_BUDGET_USD (0–1). ASUMSI 0,25 ⇒ simulator tidak pernah memakai lebih dari seperempat anggaran bulanan.
+  AI_SIMULATOR_BUDGET_SHARE: z.coerce.number().gt(0).max(1).default(0.25),
   AI_DEFAULT_MODEL: z.string().max(120).regex(MODEL_ID_RE, "AI_DEFAULT_MODEL tidak sah").default("anthropic/claude-haiku-5-5"),
 });
 

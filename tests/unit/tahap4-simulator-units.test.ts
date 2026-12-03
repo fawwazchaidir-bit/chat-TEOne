@@ -124,12 +124,12 @@ describe("@tahap-4 simulator: kode yang SAMA dengan pipeline nyata", () => {
 });
 
 describe("@tahap-4 simulator: izin, flag, API, UI", () => {
-  it("`ai.simulator` tersedia, bercakupan channel (cakupan SEMUA untuk simulator), dapat didelegasikan; layanan memeriksa flag ai_agents dan izin sebelum apa pun", () => {
-    expect(PERMISSION_META["ai.simulator"]).toMatchObject({ available: true, channelScoped: true });
+  it("`ai.simulator` tersedia, GLOBAL (tidak per channel; ADR-0027), dapat didelegasikan; layanan memeriksa flag ai_agents dan izin sebelum apa pun", () => {
+    expect(PERMISSION_META["ai.simulator"]).toMatchObject({ available: true, channelScoped: false });
     expect((PERMISSION_META["ai.simulator"] as { superAdminOnlyGrant?: boolean }).superAdminOnlyGrant).toBeUndefined();
     const code = strip(read("src/modules/ai-simulator/service.ts"));
     expect(code).toMatch(/async function gate\(ctx: Ctx\)\s*\{\s*await requireFeature\("ai_agents"\);\s*[\s\S]*?ctx\.perms\.can\("ai\.simulator"\)[\s\S]*?throw forbidden\(\)/);
-    expect(code.match(/await gate\(ctx\)/g) ?? []).toHaveLength(2); // runSimulation + listSimulatable
+    expect(code.match(/await gate\(ctx\)/g) ?? []).toHaveLength(3); // setiap pintu masuk publik: runSimulation + listSimulatable + getSimulatorQuota (ADR-0027)
     expect(code.indexOf("await gate(ctx);", code.indexOf("export async function runSimulation"))).toBeLessThan(code.indexOf("loadAgentRuntime("));
   });
 
