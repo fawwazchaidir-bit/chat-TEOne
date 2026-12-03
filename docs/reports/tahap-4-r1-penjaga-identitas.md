@@ -24,6 +24,14 @@ Audit menemukan dua pola penjaga keluaran (`src/modules/automation/ai-output.ts`
 - Mutasi: dengan `ai-output.ts` dikembalikan ke versi sebelum perbaikan, kedua tes baru **gagal**; dengan perbaikan **lulus** (33/33 pada berkas itu; 624 tes unit + integrasi AI/simulator hijau).
 - Hasil `verify-all`: lihat deskripsi PR.
 
+## 1b. Tindak lanjut audit PR #41 (3 Des 2026): R1-A, R1-B, R1-C
+Audit (`docs/gates/audit-pr41-2026-12-03.md`) menyatakan R-1 tertutup tetapi perbaikannya terlalu lebar. Sudah diperbaiki di PR yang sama:
+- **R1-A (sedang):** `ESCALATION_CLAIM_RE` kini mengenal janji tindak lanjut dengan "kabari/dikabari/mengabari", "nanti/akan/segera … (di)hubungi", dan "ada yang (akan) menghubungi/mengabari/membantu". Imperatif ke pelanggan ("Silakan kabari kami", "Hubungi kami …") tetap lolos.
+- **R1-B (rendah):** `mesin`/`program` dikembalikan sebagai pengakuan identitas untuk subjek orang pertama tunggal (`saya`/`aku`); subjek `ini`/`kami` tetap hanya kata identitas tegas, sehingga "Ini program sertifikasi…" dan "Kami program pelatihan…" tetap lolos.
+- **R1-C (rendah, opsional, diambil):** "Ini pesan/balasan/jawaban otomatis", "dibalas/dijawab/dikirim (secara) otomatis" kini identitas; informasi tentang pesan otomatis dari program ("Peserta akan menerima pesan otomatis berisi tautan") lolos.
+- Seluruh 28 kalimat uji auditor (18 wajib blokir, 10 wajar lolos) menjadi satu tes permanen. Satu kalimat uji buatan R-1 awal ("Saya program studi …") dibuang karena bertentangan dengan R1-B (bukan tes lama yang dilemahkan).
+- Tes baru +4 (baseline `@tahap-4` 631 → 635); 4 mutasi (hapus tiap kelompok pola, lepas pembatasan subjek) semuanya tertangkap. Pola tetap heuristik (R-1b terbuka); kalimat lain yang belum terbayang dapat masih lolos/terkena — diukur di set uji butir 14/15.
+
 ## 5–7. CCP, regresi, database
 Tidak ada perubahan skema/migrasi/kontrak §6/registri izin. Regresi Tahap 1–3 tidak tersentuh (baseline tidak turun).
 

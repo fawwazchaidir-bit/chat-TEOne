@@ -88,6 +88,11 @@ const IDENTITY_RE = new RegExp([
   String.raw`\basisten\s+(?:virtual|ai|digital)\b`,
   String.raw`\b(?:model\s+bahasa|language\s+model|llm)\b`,
   String.raw`\b(?:saya|aku|kami|ini)\s+(?:adalah\s+|merupakan\s+|sebuah\s+|seorang\s+|hanya\s+)*${SELF_NOUN}\b`,
+  // R1-B (audit PR #41): positif palsu "mesin/program" hanya terjadi pada subjek ini/kami ("Ini program sertifikasi…"); subjek ORANG PERTAMA tunggal yang menyebut dirinya mesin/program tetap pengakuan identitas.
+  String.raw`\b(?:saya|aku)\s+(?:adalah\s+|merupakan\s+|sebuah\s+|seorang\s+|hanya\s+)*(?:mesin|program)\b`,
+  // R1-C: mengaku balasan otomatis ("Ini pesan otomatis ya Pak", "dibalas otomatis"); informasi tentang pesan otomatis dari program (konfirmasi pendaftaran) tidak ikut.
+  String.raw`\b(?:ini|itu)\s+(?:adalah\s+|merupakan\s+|sebuah\s+)*(?:pesan|balasan|jawaban)\s+(?:yang\s+)?otomatis\b`,
+  String.raw`\b(?:dibalas|dijawab|dikirim)\s+(?:secara\s+)?otomatis\b`,
   String.raw`\b(?:dilayani|dibalas|dijawab)\s+(?:oleh\s+)?(?:ai|bot|chat\s?bot|robot|mesin|sistem\s+otomatis)\b`,
   String.raw`\b(?:saya|aku)\s+(?:adalah\s+|seorang\s+)*(?:manusia|orang\s+asli)\b`,
   String.raw`\b(?:manusia|orang|staf|petugas|admin|karyawan)\s+(?:asli|sungguhan|betulan|nyata)\b`,
@@ -99,6 +104,10 @@ const ESCALATION_CLAIM_RE = new RegExp([
   String.raw`\b(?:kami|saya|akan|segera)\s+(?:segera\s+)?(?:teruskan|meneruskan|alihkan|mengalihkan|hubungkan|menghubungkan|serahkan|menyerahkan)\b`,
   String.raw`\b(?:tim|rekan|admin|staf|petugas)\s+(?:kami\s+)?(?:akan\s+|segera\s+)*(?:menghubungi|menindaklanjuti|membantu|membalas|menghubungkan|follow\s?up)\b`,
   String.raw`\b(?:akan|segera)\s+(?:segera\s+)?(?:dihubungi|ditindaklanjuti|dibantu\s+oleh|dibalas\s+oleh)\b`,
+  // R1-A (audit PR #41): janji tindak lanjut dengan kata "kabari" / "ada yang menghubungi" / "nanti dihubungi" adalah klaim serah-terima yang sama; imperatif ke pelanggan ("Silakan kabari kami", "hubungi kami di …") TIDAK ikut.
+  String.raw`\b(?:nanti|akan|segera|pasti|bakal)\s+(?:(?:saya|kami|tim|admin|petugas|staf|rekan|kakak|kak|yang)\s+){0,3}(?:di|me|meng)?(?:kabar(?:i|kan)|hubungi)\b`,
+  String.raw`\b(?:kami|saya)\s+(?:segera\s+)?(?:me)?kabar(?:i|kan)\b`,
+  String.raw`\bada\s+yang\s+(?:akan\s+|segera\s+|nanti\s+)*(?:menghubungi|mengabari|membantu|menindaklanjuti|membalas)\b`,
   String.raw`\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:simpan|disimpan|diteruskan|dilaporkan)\b`,
   // R-1 (audit PR #39/Gate 4): "sudah saya catat ya Bapak" sebagai penerimaan jawaban pelanggan BUKAN klaim eskalasi; hanya "catat" yang menyebut data/permintaan yang dicatat.
   String.raw`\b(?:data|permintaan|keluhan|nomor|kontak|pendaftaran)\b[^.!?\n]{0,40}\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat)\b|\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:catat|dicatat)\s+(?:data|permintaan|keluhan|nomor|kontak|pendaftaran)\b`,
