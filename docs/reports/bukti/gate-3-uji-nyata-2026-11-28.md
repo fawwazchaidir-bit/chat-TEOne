@@ -1,20 +1,20 @@
 # Bukti uji nyata Gate 3 (S1–S8) — staging, nomor …186319
 
-> **Status: SEDANG DIJALANKAN — belum lengkap.** Rujukan: `docs/tahap-3/rencana-uji-nyata-gate-3.md`.
+> **Status: SELESAI DIJALANKAN 28 Nov 2026 — menunggu penilaian auditor.** Ringkasan pelaksana: S1–S6 dan S8 **LULUS**, S7 **LULUS dengan catatan**; 0 kondisi berhenti terpicu; 2 temuan terbuka (G3-T01 sedang, G3-T02 rendah). Rujukan: `docs/tahap-3/rencana-uji-nyata-gate-3.md`.
 > Aturan bukti: hanya teks/angka. **Tanpa** isi chat, nama, nomor lengkap (maks. 4–6 digit terakhir), token, cookie, ID sesi, atau screenshot berisi data pelanggan. Pelaksana mengisi hasil; penilaian lulus/gagal Gate dilakukan **auditor di sesi terpisah** (AGENTS §2.6).
 
 ## 0. Identitas uji
 | Item | Nilai |
 |---|---|
-| Tanggal & jam mulai/selesai (WIB) | |
-| Pelaksana (peran, bukan nama lengkap) | |
-| Revisi image berjalan (`org.opencontainers.image.revision`) | |
-| `git rev-parse HEAD` di host | |
-| `GET /api/health` | |
+| Tanggal & jam mulai/selesai (WIB) | 28 Nov 2026, 09.03 (baseline awal) / 14.53 (baseline final) – 18.19 (kueri SESUDAH) |
+| Pelaksana (peran, bukan nama lengkap) | Pemilik proyek (Super Admin) sebagai operator tunggal; dipandu sesi AI (bukan auditor) |
+| Revisi image berjalan (`org.opencontainers.image.revision`) | `1d63982a6495086815fbcc9d410538cf06c8f034` (`teone-app` & `teone-tools` tag `staging-1d63982`) |
+| `git rev-parse HEAD` di host | Folder deploy aktif `~/teone-build-1d63982` → `1d63982` (= label image = `main` saat uji). `~/chat-TEOne` = clone lama `9c297d3`, bukan sumber deploy |
+| `GET /api/health` | `https://staging-chat.trilogikaedutama.id/api/health` → `{"status":"ok"}` |
 | Nomor bisnis yang dipakai | …186319 (Kemitraan) |
 | Penerima uji A / "pelanggan B" | …4062 / …722419 (HP pribadi staf, bukan nomor bisnis) |
-| Konfirmasi: Admisi …196319 & Hotline …246319 **tidak disentuh** | |
-| Konfirmasi: aplikasi/webhook Meta Halo AI **tidak disentuh** | |
+| Konfirmasi: Admisi …196319 & Hotline …246319 **tidak disentuh** | **Ya** (dinyatakan pemilik); tidak ada di daftar penerima uji (`penerima_uji_aktif=2`: …4062, …722419) |
+| Konfirmasi: aplikasi/webhook Meta Halo AI **tidak disentuh** | **Ya** (dinyatakan pemilik); seluruh perubahan Meta hanya di aplikasi TE-One (`smb_message_echoes` sementara, tombol Test) |
 
 ## 1. Prasyarat P1–P8
 | # | Hasil (ok / tidak + catatan) |
@@ -115,24 +115,78 @@ Catatan: `percakapan=1` adalah percakapan …4062 dari uji Tahap 2; pesan S1 aka
 | S7 | G2 nyata | **LULUS dengan catatan** (pengamatan pelaksana; penilaian akhir = auditor) | Meta App Dashboard aplikasi **TE-One** → Webhook fields → `messages` → **Test** → "Send to My Server", **3×** (±18.06–18.11 WIB); Meta menampilkan **berhasil** (= endpoint membalas 2xx; penolakan 401/404 akan tampil sebagai gagal). Payload contoh Meta memakai **ID pesan tetap** `ABGGFlA5Fpa` dan `phone_number_id` fiktif `123456123`. Di DB sudah ada satu baris `event_key=msg:ABGGFlA5Fpa`, `phone_number_id=123456123`, `quarantined channel_tidak_dikenal`, diterima **2026-11-25 11:27 UTC** (Test sebelumnya). Hasil 3× kirim hari ini: **0** baris baru (`UNIQUE(provider,event_key)` + `onConflictDoNothing` ⇒ dihitung duplikat, tetap 200), `karantina_channel_tidak_dikenal_total` tetap 1, `pesan_total` tetap 15, `percakapan_total` tetap 2 ⇒ **event channel tak dikenal dikarantina, kirim ulang ID yang sama tidak menggandakan apa pun — terbukti nyata.** **Catatan:** (a) jalur "duplikat" disimpulkan dari hasil (respons `{"duplicates":1}` tidak teramati karena tidak ada log, lihat G3-T01); (b) kirim ulang event **pesan …4062 asli** tidak dapat dipicu nyata → bagian itu tetap **terbukti simulasi** (E2E G2). | 18.06–18.11 |
 | S8 | 3.4 (bagian nyata) | **LULUS** (pengamatan pelaksana; penilaian akhir = auditor) | Admin Kemitraan di panel AI percakapan …4062: **Aktifkan** 18.15 WIB → UI "AI Aktif", keterangan jujur "AI disiapkan — agent belum terhubung"; ditunggu ±3 menit, **tidak ada** pesan AI di HP …4062; **Matikan** 18.18 WIB. Kueri: v4 `off→aktif` dengan **batas aktivasi** `11:14:57.762 UTC` (dicatat saat aktivasi), v5 `aktif→off` alasan `manual` 11:18:09 UTC — berversi berurutan (v1–v5 tanpa celah); audit `conversation.ai_changed success=2`; `pesan_total` tetap 15; `automation_jobs=0`. Pengiriman AI otomatis + pemeriksaan ulang sebelum kirim tetap **terbukti simulasi** (Tahap 3) / AI nyata = Tahap 4. | 18.15–18.18 |
 
-## 4. Kueri bukti — SESUDAH
+## 4. Kueri bukti — SESUDAH — 2026-11-28 11:19 UTC
 ```
-(tempel keluaran q3.sql di sini)
+jam|2026-11-28 11:19:16.963415+00
+flag inbox|true
+flag whatsapp_connector|true
+test_mode|true
+penerima_uji_aktif|2
+percakapan|2
+pesan keluar te_one|6
+pesan keluar whatsapp_business_app|2
+pesan masuk pelanggan|7
+pesan_keluar_status diterima|6
+pesan_keluar_status gagal|2
+unread_eligible|7
+akses_alih|1
+ai_event|5
+automation_jobs|0
+inbound echo processed -|2
+inbound echo quarantined pengirim_di_luar_daftar_uji|1
+inbound message processed -|7
+inbound message quarantined channel_tidak_dikenal|1
+inbound message quarantined pengirim_di_luar_daftar_uji|2
+inbound status processed -|14
+audit auth.login success|3
+audit auth.logout success|1
+audit auth.totp_verified success|2
+audit conversation.ai_changed success|4
+audit conversation.transferred success|1
+audit inbox.message_sent success|2
+audit kill_switch.engaged success|2
+audit kill_switch.released success|2
+audit_sesi kill_switch.engaged success|2
+audit_sesi kill_switch.released success|2
 ```
+
+### 4a. Rekonsiliasi SEBELUM (07:53) → SESUDAH (11:19) UTC
+| Metrik | Sebelum | Sesudah | Δ | Penjelasan |
+|---|---|---|---|---|
+| percakapan | 1 | 2 | +1 | Pelanggan B (S4) |
+| pesan masuk pelanggan | 5 | 7 | +2 | S1, S4 |
+| pesan keluar te_one | 4 | 6 | +2 | Balasan S2 (klik ganda → 1), balasan S6 |
+| pesan keluar whatsapp_business_app | 1 | 2 | +1 | Echo S5 |
+| pesan_keluar_status diterima | 3 | 6 | +3 | S2, S6, echo S5 |
+| unread_eligible | 5 | 7 | +2 | Hanya pesan pelanggan; echo tidak menambah |
+| akses_alih | 0 | 1 | +1 | Pengalihan S3 |
+| ai_event | 1 | 5 | +4 | S5 (aktif, echo→off), S8 (aktif, off) |
+| automation_jobs | 0 | 0 | 0 | Tidak ada otomatisasi (ai_simulation mati) |
+| inbound message processed | 5 | 7 | +2 | S1, S4 |
+| inbound echo processed | 1 | 2 | +1 | S5 |
+| inbound status processed | 8 | 14 | +6 | Status sent/delivered pesan keluar |
+| karantina channel_tidak_dikenal | 1 | 1 | 0 | S7: Test Meta ×3 = duplikat |
+| karantina pengirim_di_luar_daftar_uji | 2 + 1 echo | 2 + 1 echo | 0 | **Tidak ada** pesan ke/dari nomor di luar daftar uji selama sesi |
+| kill switch engaged / released (sesi) | – | 2 / 2 | | S6, dilepas manual |
+
+Seluruh perubahan dapat dijelaskan oleh langkah uji; tidak ada pesan, percakapan, atau job yang tidak terduga.
 
 ## 5. Kondisi akhir (rencana §4)
 | Item | Nilai |
 |---|---|
-| `smb_message_echoes` dimatikan lagi | |
-| Kill switch channel & global dilepas manual (tercatat audit) | |
-| `ai_simulation` tetap mati | |
-| Kondisi berhenti terpicu? (§3) | |
+| `smb_message_echoes` dimatikan lagi | **Ya** — Unsubscribed 16.27 WIB (dinyatakan pemilik) |
+| Kill switch channel & global dilepas manual (tercatat audit) | **Ya** — `menyala=false` keduanya, `released_by=3c4cf057`; audit engaged 2 / released 2 |
+| `ai_simulation` tetap mati | **Ya** — tanpa override (UI: mati) |
+| Flag `inbox` | Tetap **menyala** di staging untuk UAT (diizinkan rencana §4) |
+| Kondisi berhenti terpicu? (§3) | **Tidak** — tidak ada pesan ke nomor di luar daftar uji (karantina tidak bertambah), tidak ada duplikat di HP penguji, tidak ada kebocoran izin, app sehat |
 
 ## 5a. Temuan selama uji
 | ID | Prioritas | Temuan | Dampak | Bukti | Tindakan usulan | Status |
 |---|---|---|---|---|---|---|
 | G3-T01 | **Sedang** | Penolakan webhook (401 tanda tangan, 404 flag mati, 413, 400) dan request yang tidak sampai **tidak teramati**: tidak ada log akses HTTPS di Caddy dan endpoint tidak mencatat penolakan | Bila webhook asli ditolak (mis. App Secret berubah), pesan pelanggan hilang tanpa sinyal ke tim | S7: Test Meta "berhasil" ×3, 0 event baru; penyebab (duplikat) hanya dapat disimpulkan lewat pencocokan ID manual karena log Caddy hanya memuat 308 dan endpoint tidak mencatat hasil | Catat satu baris per penolakan (kode + alasan, **tanpa** payload/tanda tangan) dan/atau aktifkan log akses Caddy untuk `/api/webhooks/*` tanpa body; ulangi S7 | Terbuka (sesi pembangun) |
 | G3-T02 | Rendah | Peran bawaan "Admin Admisi/Kemitraan" bercakupan *fungsi channel*; bila channel tidak berlabel fungsi yang cocok, peran tanpa cakupan sama sekali — terdeteksi hanya lewat kueri | Admin baru tampak "tidak bisa melihat apa-apa" tanpa penjelasan | Penyiapan P6 (`lihat_chat=-`) | Tampilkan peringatan di halaman Peran/Pengguna bila peran tidak memiliki cakupan channel efektif | Terbuka |
+
+*Koreksi 3 Des 2026:* judul, §0, §4, dan §5 baru terisi pada koreksi ini. Isinya sudah dikirim pelaksana pada 28 Nov (kueri SESUDAH 11:19 UTC, jawaban kondisi akhir a–d), tetapi skrip penyunting saat itu gagal mengganti bagian tersebut tanpa galat; hanya §6 yang tersimpan. Tidak ada data yang diubah atau ditambahkan di luar yang dilaporkan pelaksana 28 Nov.
 
 ## 6. Batas jujur
 - CCP 3.3, 3.4, 3.6 tetap **terbukti simulasi**; S6/S8 hanya membuktikan bagian yang dapat diamati tanpa kirim otomatis.
