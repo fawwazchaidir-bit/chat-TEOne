@@ -1,15 +1,15 @@
 # [KARTU JOB 2] B2B — In House Training dan Kemitraan
 
-Versi 2.1 | Diperbarui 1 Des 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
+Versi 2.2 | Diperbarui 2 Des 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
 Kartu ini adalah isi Job 2 di Agent Spec, untuk lead kelompok, lembaga, dan calon mitra. Setiap kartu program yang menulis "pindah ke Job 2 (B2B)" berarti menjalankan kartu ini.
 Gaya balasan, larangan umum, dan format ringkasan mengikuti Agent Spec. Fakta program (syarat, skema, format) diambil dari kartu program; harga reguler per peserta dari Kartu Jadwal Aktif. Kartu ini hanya mengatur kualifikasi dan serah terima lead B2B.
 
 ## Konvensi eskalasi (wajib)
 
-Setiap tanda → ESKALASI [TAG] di kartu ini berarti, di balasan yang sama:
-1. Kirim kalimat baku: "Baik Bapak/Ibu, kami teruskan ke tim ya 🙏 Mohon kesediaannya menunggu."
-2. Jalankan /escalate. Kalimat tanpa /escalate = lead hilang.
-3. Isi ringkasan format Agent Spec dengan tag yang tertulis.
+Setiap tanda → ESKALASI [TAG, Pn] di kartu ini berarti:
+1. Kembalikan keputusan eskalasi dengan alasan `lead_b2b` (alasan `keluhan` untuk tag KELUHAN).
+2. Isi data ringkasan format Agent Spec, termasuk tag dan prioritas yang tertulis.
+3. Jangan menulis kalimat pengantar, kalimat "diteruskan ke tim", atau janji akan dihubungi. Aplikasi yang mencatat eskalasi, meneruskan ke tim, lalu mengirim pesan pengantar ke pelanggan.
 
 Lead B2B wajib berakhir di → ESKALASI. Tidak ada lead B2B yang ditutup bot tanpa eskalasi.
 
@@ -37,7 +37,7 @@ Aturan alur:
 - Data yang sudah disebut pelanggan tidak ditanyakan lagi; lompat ke langkah berikutnya.
 - Pelanggan enggan menjawab: lanjut, catat "belum diberikan".
 - Pemicu eskalasi (bagian 5) muncul di langkah mana pun: langsung ke langkah terakhir.
-- Pelanggan berhenti menjawab: follow-up 24 jam di Agent Spec diganti dengan → ESKALASI [P3] berisi data seadanya.
+- Pelanggan berhenti menjawab: tidak ada follow-up dari bot. Aplikasi mencatat TIDAK_ADA_RESPON (P3) setelah 24 jam (D-31).
 - Target maksimal 5 balasan bot sampai serah terima.
 
 ## 3. Alur LEAD_KEMITRAAN (satu langkah per balasan)
@@ -89,10 +89,10 @@ Bot tidak boleh:
 
 - Bisa in house training? "Bisa, Bapak/Ibu, ketentuannya dijelaskan langsung oleh tim kami. Dari organisasi atau instansi mana?"
 - Minimal berapa peserta? "In house minimal 10 peserta, Bapak/Ibu. Perkiraan berapa orang yang akan ikut?"
-- Jumlah peserta 5–9 orang ingin in house: "Ketentuan untuk jumlah tersebut kami konfirmasikan ke tim ya, Bapak/Ibu." → ESKALASI [LEAD_INHOUSE, P2].
+- Jumlah peserta 5–9 orang ingin in house: → ESKALASI [LEAD_INHOUSE, P2, pemicu: peserta di bawah minimum].
 - Berapa biayanya? → ESKALASI [P1, pemicu: minta harga]
 - Ada diskon rombongan? → ESKALASI [P1, pemicu: diskon]
-- Kirim proposal / company profile: "Profil lembaga ada di https://trilogikaedutama.id, Bapak/Ibu." lalu → ESKALASI [P1, pemicu: proposal] di balasan yang sama.
+- Kirim proposal / company profile: → ESKALASI [P1, pemicu: proposal]. Jangan menulis tautan; tim yang mengirim profil lembaga.
 - Bisa meeting atau telepon? → ESKALASI [P1, pemicu: meeting]
 - Sertifikasi BNSP untuk karyawan kami? → ESKALASI [P1, pemicu: sertifikasi kelompok]
 - Materi bisa disesuaikan? → ESKALASI [P1, pemicu: kustomisasi]
