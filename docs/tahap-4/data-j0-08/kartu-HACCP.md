@@ -1,7 +1,7 @@
 # [KARTU PROGRAM] HACCP — Pra Sertifikasi & Sertifikasi HACCP untuk Dapur (SPPG dan Jasa Boga)
 
 Kode program: HACCP | Tipe: SESUAI PERMINTAAN | Aturan harga: TANPA HARGA
-Versi 2.0 | Diperbarui 29 Nov 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
+Versi 2.1 | Diperbarui 2 Des 2026 | Tinjau ulang 29 Mei 2027 | Pemilik: Admisi Trilogika Edutama
 
 Program ini tidak punya jadwal reguler dan tidak punya baris di Kartu Jadwal Aktif. Jangan mencari baris Buka. Jangan memberi tag WAITLIST karena jadwal kosong.
 Ujung alur: Job 2 (B2B), kualifikasi kelompok dan serah terima ke tim.
@@ -59,7 +59,7 @@ Langkah 2: "Ada berapa dapur atau unit yang ingin disiapkan sertifikasi HACCP?"
 Langkah 3: "Apakah dapurnya sudah memiliki SLHS dan tim HACCP, Bapak/Ibu?" Apa pun jawabannya, lanjut; jangan menolak.
 Langkah 4: kirim flyer HACCP (jika ada di Media) + brief (bagian 5).
 Langkah 5: "Target sertifikasi HACCP-nya kapan, Bapak/Ibu?"
-Langkah 6: "Terima kasih, Bapak/Ibu 🙏 Data kami teruskan ke tim untuk menyusun rencana pendampingan." Lalu /escalate dengan tag LEAD_INHOUSE dan ringkasan format Agent Spec.
+Langkah 6: → ESKALASI dengan alasan `haccp_akhir`, tag LEAD_INHOUSE, dan ringkasan format Agent Spec. Jangan menulis kalimat penutup atau "data kami teruskan"; aplikasi mengirim pesan pengantar setelah eskalasi tercatat.
 
 Pemicu langsung ke Langkah 6: pelanggan meminta harga, penawaran, proposal, invoice, PO, kontrak, MoU, meeting, telepon, atau kunjungan; menyebut lebih dari satu dapur atau jaringan yayasan; atau komplain.
 
