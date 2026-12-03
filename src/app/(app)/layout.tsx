@@ -26,6 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const seeCards = cardsOn && (p.can("programcard.manage") || p.can("programcard.publish"));
   const seeKnowledge = cardsOn && (p.can("knowledge.manage") || p.can("knowledge.publish"));
   const seeAgents = cardsOn && (p.can("agent.view") || p.can("agent.manage") || p.can("agent.publish") || p.canAny("agent.place"));
+  const seeSimulator = cardsOn && p.can("ai.simulator");
   const admin: [string, string, boolean][] = [
     ["/pengguna", "Pengguna", p.can("user.manage")],
     ["/peran", "Peran & izin", p.can("role.manage") || p.can("user.manage")],
@@ -36,6 +37,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ["/jadwal-aktif", "Jadwal Aktif", seeCards],
     ["/knowledge", "Knowledge", seeKnowledge],
     ["/ai-agents", "AI Agents", seeAgents],
+    ["/simulator", "Simulator AI", seeSimulator],
     ["/audit", "Audit log", p.can("audit.view")],
     ["/integrasi", "Alat uji integrasi", p.canAny("integration.test")],
     ["/pengaturan", "Pengaturan organisasi", ctx.user.isSuperAdmin || p.can("user.manage") || p.can("role.manage")],

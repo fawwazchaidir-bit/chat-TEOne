@@ -1,0 +1,109 @@
+/**
+ * Mesin KEPUTUSAN jawaban AI (Tahap 4 butir 10–11 + butir 13; ADR-0022/0023/0026). Satu-satunya tempat aplikasi memanggil model untuk menjawab: konteks → `runCompletion`
+ * (penyamaran data + penjaga biaya) → pembacaan keputusan terstruktur → penjaga keluaran (nilai persis per KODE, gaya, perbaikan sekali) → brief/tautan oleh kode → pemeriksaan akhir.
+ *
+ * Dipakai oleh DUA pemanggil dengan kode yang SAMA: pipeline nyata (`ai-reply.ts`, purpose "jawab") dan simulator (`ai-simulator/service.ts`, purpose "simulasi"). Fungsi ini TIDAK mengirim apa pun,
+ * tidak menulis pesan/percakapan/job/eskalasi/label/pipeline, dan tidak memeriksa status percakapan: itu tanggung jawab pemanggil. Satu-satunya tulisan = catatan pemakaian `ai_runs`
+ * (lewat `runCompletion`; wajib agar biaya terhitung). Hasilnya dikembalikan sebagai data; pemanggil yang memutuskan efeknya.
+ */
+import { getEnv } from "@/lib/env";
+import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
+import { kodeSama, listOfferableBatches, renderBrief, validateRegistrationUrl } from "@/modules/program-cards";
+import type { AgentRuntime, BuiltContext } from "./ai-context";
+import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
+import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
+import type { ModelSummaryData } from "./escalation-summary";
+
+export type DecideInput = {
+  rt: AgentRuntime;
+  ctx: BuiltContext;
+  provider?: AiProvider;
+  now: Date;
+  purpose: "jawab" | "simulasi";
+  /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
+  createdBy?: string | null;
+  /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
+  onRun?: (patch: { runId?: string | null; repairRunId?: string | null }) => Promise<unknown>;
+};
+export type ServedInfo = { model: string | null; provider: string | null; promptTokens: number | null; completionTokens: number | null; costUsd: number | null; latencyMs: number } | null;
+export type Decided =
+  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo }
+  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo }
+  | { kind: "batas_biaya"; runId: string | null };
+
+export async function decideReply(i: DecideInput): Promise<Decided> {
+  const { rt, ctx, now } = i;
+  const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
+    purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
+    request: { model: resolveModel(rt.config.model), maxTokens: 400, temperature: 0.2, messages },
+  });
+  // ── Panggilan model: penyamaran data + penjaga biaya terjadi di `runCompletion`; tidak ada percobaan ulang ──
+  const out = await run([{ role: "system", content: ctx.system }, ...ctx.turns]);
+  await i.onRun?.({ runId: out.runId });
+  const served: ServedInfo = out.result.ok ? { model: out.result.servedModel, provider: out.result.servedProvider, promptTokens: out.result.usage.promptTokens, completionTokens: out.result.usage.completionTokens, costUsd: out.result.usage.costUsd, latencyMs: out.result.latencyMs } : null;
+  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served });
+  if (!out.result.ok) {
+    if (out.result.category === "anggaran") return { kind: "batas_biaya", runId: out.runId };
+    return hold(`galat_model:${out.result.category}`);
+  }
+  const decision = parseModelOutput(out.result.text);
+  if (decision.kind === "tidak_valid") return hold(`keluaran_tidak_valid:${decision.detail}`);
+  if (decision.kind === "eskalasi") return hold(`eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+
+  // ── penjaga keluaran: nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
+  const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
+  const offer = card ? await listOfferableBatches(decision.program!, now, { allowSample: getEnv().APP_ENV !== "production" }) : [];
+  const narrowed = offer
+    .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
+    .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
+  const noPrice = card?.priceRule === "TANPA_HARGA";
+  const scope = buildScope(narrowed, !!card && !noPrice);
+  let teks = decision.teks;
+  let v = teks ? guardAnswer(teks, rt.config, scope) : ({ ok: true } as const);
+  let repairRunId: string | null = null;
+  if (!v.ok && FIXABLE_RULES.has(v.rule)) {
+    // Perbaikan SATU kali untuk pelanggaran gaya: satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
+    const fix = await run([
+      { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
+      { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
+    ]);
+    repairRunId = fix.runId;
+    await i.onRun?.({ repairRunId: fix.runId });
+    if (fix.result.ok) {
+      const d2 = parseModelOutput(fix.result.text);
+      if (d2.kind === "jawab" && d2.teks) {
+        const v2 = guardAnswer(d2.teks, rt.config, scope);
+        if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
+      }
+    }
+  }
+  if (!v.ok) return hold(`validasi:${v.rule}`, repairRunId ? { repairRunId } : {});
+
+  const pick = scope.valuesAllowed && narrowed.length === 1 ? narrowed[0]! : null;
+  let finalText = teks;
+  let brief: { kode: string; kodeBatch: string | null } | null = null;
+  if (decision.kirimBrief) {
+    if (!card) return hold("brief:program_tidak_diizinkan");
+    if (!noPrice && !pick) return hold(scope.ambiguous ? "brief:batch_ambigu" : "brief:jadwal_tidak_layak", { program: decision.program });
+    const r = renderBrief(card.brief, noPrice ? null : pick);
+    if (!r.ok) return hold(`brief:${r.reason}`, { program: decision.program });
+    const bv = guardComposed(r.text, scope);
+    if (!bv.ok) return hold(`brief_validasi:${bv.rule}`, { program: decision.program });
+    finalText = teks ? `${teks}\n\n${r.text}` : r.text;
+    brief = { kode: card.kode[0] ?? decision.program!, kodeBatch: pick?.batchCode ?? null };
+  }
+  let link: { kode: string; kodeBatch: string } | null = null;
+  if (decision.sertakanTautan) {
+    if (!card) return hold("tautan:program_tidak_diizinkan");
+    if (noPrice) return hold("tautan:tanpa_harga", { program: decision.program });
+    if (!pick) return hold(scope.ambiguous ? "tautan:batch_ambigu" : "tautan:jadwal_tidak_layak", { program: decision.program });
+    const url = pick.registrationUrl ? validateRegistrationUrl(pick.registrationUrl) : null;
+    if (!url || !url.ok || !url.value) return hold("tautan:jadwal_tidak_layak", { program: decision.program });
+    finalText = `${finalText}\nLink pendaftaran: ${url.value}`;
+    link = { kode: pick.kode, kodeBatch: pick.batchCode };
+  }
+  // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
+  const fin = guardFinal(finalText, scope);
+  if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
+  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served };
+}

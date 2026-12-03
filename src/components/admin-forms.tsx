@@ -1,11 +1,11 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Feedback, useAction } from "./client";
+import { initialGrantState, isUsableGrant, type GrantIn } from "./grant-initial";
 
 export type PermMeta = { key: string; label: string; channelScoped: boolean; available: boolean; superAdminOnlyGrant?: boolean };
 export type ChannelLite = { id: string; name: string };
 export type RoleLite = { id: string; name: string };
-type GrantIn = { permission: string; effect?: string; scopeAll: boolean; channelIds: string[] };
 
 // ───────────── Pengguna ─────────────
 export function CreateUserForm({ roles, canAssignRoles, isSuperAdmin }: { roles: RoleLite[]; canAssignRoles: boolean; isSuperAdmin: boolean }) {
@@ -101,18 +101,12 @@ export function UserRolesForm({ userId, roles, current, disabled }: { userId: st
 type GS = { effect: "none" | "allow" | "deny"; scopeAll: boolean; channelIds: string[] };
 export function GrantEditor({ mode, permissions, channels, initial, saveUrl, canGrantSuperAdminOnly, disabled }: { mode: "role" | "user"; permissions: PermMeta[]; channels: ChannelLite[]; initial: GrantIn[]; saveUrl: string; canGrantSuperAdminOnly: boolean; disabled?: boolean }) {
   const a = useAction();
-  const [state, setState] = useState<Record<string, GS>>(() => {
-    const s: Record<string, GS> = {};
-    for (const p of permissions) {
-      const g = initial.find((x) => x.permission === p.key && (x.effect ?? "allow") === "allow") ?? initial.find((x) => x.permission === p.key);
-      s[p.key] = g ? { effect: (g.effect ?? "allow") as GS["effect"], scopeAll: g.scopeAll, channelIds: g.channelIds } : { effect: "none", scopeAll: true, channelIds: [] };
-    }
-    return s;
-  });
+  // Baris lama yang tidak lagi bermakna (mis. `ai.simulator` "per channel" sebelum ADR-0027) tidak ditampilkan sebagai diberikan dan dibuang saat menyimpan — bukan diperluas menjadi "semua channel".
+  const [state, setState] = useState<Record<string, GS>>(() => initialGrantState(permissions, initial));
   const set = (k: string, patch: Partial<GS>) => setState((s) => ({ ...s, [k]: { ...s[k]!, ...patch } }));
   // Izin yang punya entri 'allow' DAN 'deny' sekaligus (hanya dapat dibuat lewat API) tidak dapat dinyatakan di editor satu-efek ini.
   // Baris itu dikunci dan dikirim ulang apa adanya agar tidak ada yang hilang diam-diam saat menyimpan.
-  const multi = new Set(mode === "user" ? permissions.filter((p) => initial.filter((x) => x.permission === p.key).length > 1).map((p) => p.key) : []);
+  const multi = new Set(mode === "user" ? permissions.filter((p) => initial.filter((x) => isUsableGrant(p, x)).length > 1).map((p) => p.key) : []);
   const save = () => {
     const kept = initial.filter((g) => multi.has(g.permission));
     const grants = permissions.filter((p) => !multi.has(p.key) && state[p.key]!.effect !== "none").map((p) => {

@@ -21,6 +21,7 @@ import { validateContentOnly } from "./ai-output";
 import { maskAllowed } from "./output-guard";
 import { AI_ACTOR, type Job } from "./job-util";
 import { notifyTeamOfEscalation } from "./escalation-notify";
+import { targetTeamId } from "./escalation-route";
 
 export type EscalateInput = {
   job: Job;
@@ -37,13 +38,6 @@ export type EscalateInput = {
 export type IntroOutcome = { status: "terkirim" | "gagal" | "belum_pasti" | "dilewati" | "sudah_diproses"; reason?: string; messageId?: string };
 export type EscalateResult = { outcome: "dieskalasi" | "berubah" | "gagal_routing"; escalationId?: string; intro?: IntroOutcome };
 
-
-/** Tim tujuan untuk alasan (kolom `timId` per alasan; kosong ⇒ tim `default`). */
-function targetTeamId(cfg: Pick<AgentConfigV1, "eskalasi">, reason: EscalationReason): { teamId: string | null; custom: string | null } {
-  const own = cfg.eskalasi.find((e) => e.alasan === reason);
-  const def = cfg.eskalasi.find((e) => e.alasan === "default");
-  return { teamId: own?.timId ?? def?.timId ?? null, custom: own?.pesan ?? null };
-}
 
 export async function escalateFromJob(input: EscalateInput, deps: { now?: () => Date } = {}): Promise<EscalateResult> {
   const { job, reason } = input;

@@ -14,8 +14,9 @@
 | 10 tabel (`ai_agents`, `ai_agent_versions`, `ai_agent_version_sources`, `ai_channel_agents`, `program_cards`, `program_card_versions`, `program_card_agents`, `knowledge_sources`, `knowledge_source_versions`, `knowledge_source_agents`) | **Dibuat; terbukti pada PostgreSQL nyata lewat tes integrasi** (bukan Meta/AI) |
 | Penjaga DB: versi terbit beku, satu draft/terbit per entitas, satu agent aktif per channel, agent dipakai tak dapat nonaktif/hapus, `aktif` butuh versi terbit, sumber agent terkunci pada versi terbit, URL `https`, tanggal valid | **Terbukti** (tes, termasuk melalui peran aplikasi) |
 | Pencarian teks penuh `indonesian` (GIN) pada versi knowledge | **Dibuat; kualitas stemmer belum diukur** |
-| 9 izin baru (`agent.view/publish/place`, `programcard.manage/publish`, `knowledge.publish`, `ai.simulator/testset/audit`) | **Terdaftar, `available: false`** |
-| Layanan, API, UI, agent contoh (CONTOH), `ai_runs`/biaya, notifikasi tim, simulator, set uji, provider | **Belum dibuat** |
+| 9 izin baru (`agent.view/publish/place`, `programcard.manage/publish`, `knowledge.publish`, `ai.simulator/testset/audit`) | **Terdaftar**; `agent.*`, `programcard.*`, `knowledge.publish`, dan `ai.simulator` (butir 13, ADR-0026; **global**, ADR-0027) kini `available: true`; `ai.testset`/`ai.audit` tetap `false` |
+| Layanan, API, UI, agent contoh (CONTOH), `ai_runs`/biaya, notifikasi tim, provider, pipeline jawab, eskalasi, **simulator terisolasi** | Dibuat bertahap pada butir 3–13 — status per butir ada di `docs/reports/tahap-4-*.md` (simulator: ADR-0026, `docs/reports/tahap-4-m3-13-simulator.md`) |
+| Set uji (harness, butir 14), uji nyata staging (butir 15), laporan akhir + audit Gate 4 (butir 16) | **Belum dibuat** |
 
 ## Keputusan yang masih Terbuka (dipakai sebagai ASUMSI)
 **D-09** (provider/model/biaya; **tanpa default** — blokir provider nyata), D-10, D-15, D-20, D-21, D-22, D-23. Tambahan **tanpa D-id**: definisi "jadwal belum lewat" untuk validasi tautan (usulan: tanggal **mulai** belum lewat) — perlu konfirmasi pemilik (ADR-0010 §5).

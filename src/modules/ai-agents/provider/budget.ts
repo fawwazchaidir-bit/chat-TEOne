@@ -32,8 +32,12 @@ export function evaluateBudget(p: { knownUsd: number; unknownRuns: number; estim
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Exec = Pick<Tx, "execute" | "select">;
 
-/** Pemakaian bulan berjalan (zona waktu bisnis dari `org_settings`) untuk lingkungan ini, dari `ai_runs`. */
-export async function readSpend(ex: Exec, environment: string): Promise<SpendSnapshot> {
+/**
+ * Pemakaian bulan berjalan (zona waktu bisnis dari `org_settings`) untuk lingkungan ini, dari `ai_runs`.
+ * `purpose` (opsional) menyaring satu tujuan saja — dipakai plafon simulator (ADR-0027); penjaga biaya bersama TIDAK memakainya (menghitung semua tujuan).
+ */
+export async function readSpend(ex: Exec, environment: string, purpose?: string): Promise<SpendSnapshot> {
+  const onlyPurpose = purpose ? sql`and r.purpose = ${purpose}` : sql``;
   const [org] = await ex.select({ tz: orgSettings.timezone }).from(orgSettings).where(eq(orgSettings.id, 1));
   const tz = org?.tz ?? "Asia/Jakarta";
   const billedFail = sql.join(POSSIBLY_BILLED_FAILURES.map((c) => sql`${c}`), sql`, `);
@@ -46,7 +50,7 @@ export async function readSpend(ex: Exec, environment: string): Promise<SpendSna
            coalesce(sum(r.cost_usd), 0)::text as known,
            (count(*) filter (where r.cost_usd is null and (r.status in ('berjalan','ok') or (r.status = 'gagal' and r.error_category in (${billedFail}))))::int) as unknown
     from p left join ai_runs r
-      on r.environment = ${environment} and r.provider <> 'mock' and r.created_at >= p.s and r.created_at < p.e
+      on r.environment = ${environment} and r.provider <> 'mock' and r.created_at >= p.s and r.created_at < p.e ${onlyPurpose}
     group by p.s, p.e`);
   const row = res.rows[0] as { period_start: Date; period_end: Date; known: string; unknown: number };
   return { knownUsd: Number(row.known), unknownRuns: Number(row.unknown), periodStart: new Date(row.period_start), periodEnd: new Date(row.period_end), timezone: tz };

@@ -18,16 +18,17 @@ const allowSample = () => getEnv().APP_ENV !== "production";
 export type OfferForModel = Omit<BatchUntukModel, "linkPendaftaran">;
 export type CardForModel = { cardId: string; versionNo: number; kode: string[]; nama: string | null; kategori: string | null; mode: string | null; lokasi: string | null; persyaratan: string | null; brief: string | null; alur: string | null; priceRule: string | null; sourceText: string | null };
 export type AgentRuntime = {
-  agentId: string; agentName: string; agentStatus: string; versionId: string; versionNo: number; config: AgentConfigV1; configKind: string;
+  agentId: string; agentName: string; agentStatus: string; versionId: string; versionNo: number; versionStatus: string; config: AgentConfigV1; configKind: string;
   cards: CardForModel[]; knowledgeIds: string[];
 };
 
 /** Memuat agent + versi TERBIT + kartu yang diizinkan dua arah. Mengembalikan null bila agent tidak ada / tidak aktif / tanpa versi terbit. */
-export async function loadAgentRuntime(agentId: string): Promise<AgentRuntime | null> {
+export async function loadAgentRuntime(agentId: string, opts: { target?: "terbit" | "draft"; anyAgentStatus?: boolean } = {}): Promise<AgentRuntime | null> {
+  // Pipeline nyata: agent AKTIF + versi TERBIT. Simulator (butir 13): dapat memilih versi DRAFT dan agent berstatus apa pun (tanpa efek).
   const db = getDb();
   const [a] = await db.select().from(aiAgents).where(eq(aiAgents.id, agentId));
-  if (!a || a.status !== "aktif") return null;
-  const [v] = await db.select().from(aiAgentVersions).where(and(eq(aiAgentVersions.agentId, agentId), eq(aiAgentVersions.status, "terbit")));
+  if (!a || (!opts.anyAgentStatus && a.status !== "aktif")) return null;
+  const [v] = await db.select().from(aiAgentVersions).where(and(eq(aiAgentVersions.agentId, agentId), eq(aiAgentVersions.status, opts.target ?? "terbit")));
   if (!v) return null;
   const parsed = parseConfig(v.config);
   const srcs = await db.select().from(aiAgentVersionSources).where(eq(aiAgentVersionSources.versionId, v.id));
@@ -49,7 +50,7 @@ export async function loadAgentRuntime(agentId: string): Promise<AgentRuntime | 
       persyaratan: r.persyaratan, brief: r.brief ?? extractBriefTemplate(r.sourceText), alur: r.alur, priceRule: r.priceRule, sourceText: r.sourceText,
     }));
   }
-  return { agentId, agentName: a.name, agentStatus: a.status, versionId: v.id, versionNo: v.versionNo, config: parsed.config, configKind: parsed.kind, cards, knowledgeIds };
+  return { agentId, agentName: a.name, agentStatus: a.status, versionId: v.id, versionNo: v.versionNo, versionStatus: v.status, config: parsed.config, configKind: parsed.kind, cards, knowledgeIds };
 }
 
 /** Jadwal terbuka (efektif) per KODE untuk kartu yang diizinkan; proyeksi TANPA tautan (kode yang menyisipkan tautan). */
@@ -146,6 +147,14 @@ export async function buildContext(rt: AgentRuntime, conversationId: string, now
     .where(and(eq(messages.conversationId, conversationId), eq(messages.type, "text"), isNotNull(messages.body), sql`length(btrim(${messages.body})) > 0`, sql`${messages.status} IS DISTINCT FROM 'gagal'`))
     .orderBy(desc(messages.receivedAt), desc(messages.id)).limit(24);
   const turns: ChatMessage[] = rows.reverse().map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
+  return buildContextFromTurns(rt, turns, now);
+}
+
+/**
+ * Merakit konteks dari GILIRAN yang diberikan (tanpa membaca percakapan): dipakai pipeline nyata (giliran dari DB) dan simulator (giliran ketikan pengguna). Hanya MEMBACA
+ * (pencarian knowledge, jadwal terbuka); tidak menulis apa pun.
+ */
+export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date): Promise<BuiltContext> {
   const lastUser = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
   const hits = lastUser ? await searchForAgent(rt.agentId, knowledgeQuery(lastUser), { allowSample: allowSample(), limit: 3 }) : [];
   const offer = await loadOfferable(rt, now);
