@@ -96,3 +96,58 @@ Tag yang dibuat    : tahap-3-diterima   (ya/tidak)
 Backup titik-kembali:
 Diputuskan oleh   :                     Tanggal:
 ```
+
+---
+
+## Keputusan pemilik — 3 Desember 2026
+Formulir di atas berasal dari audit 27 Nov (rekomendasi TAHAN) dan sudah digantikan oleh audit ulang 28 Nov. Keputusan diambil atas dasar audit ulang tersebut.
+
+Pernyataan tertulis pemilik di sesi audit (verbatim): "bantu saya isi formulir keputusan gate 3, tutup gate 3". Auditor mengisi formulir sesuai rekomendasi audit ulang. LANJUT penuh tidak didukung bukti karena CCP 3.3 dan sebagian 3.6 baru terbukti simulasi.
+
+```
+GATE 3 — Inbox, routing, pengambilalihan, kill switch
+Tanggal rapat     : 3 Desember 2026 (WIB), keputusan tertulis di sesi audit
+Commit diaudit    : 1d63982 (= staging saat uji S1–S8), dasar: audit-ulang-gate-3-2026-11-28.md
+Auditor           : sesi AI terpisah (independen: ya)
+Ringkasan A: 10/10 · B: 7/8 (+1 sebagian) · C: 7/7 (4 nyata penuh, 3 simulasi + bagian nyata)
+Temuan terbuka    : kritis 0 · tinggi 0 · sedang 1 (G3-B01) · rendah 3 (G3-T02, G3-A05, G3-A06)
+                    (sejak 28 Nov: G3-T01 tertutup 29 Nov; kode G3-A04/D-26 dibuat di Tahap 4)
+Yang baru terbukti simulasi (belum nyata): 3.3; 3.6 penghentian kirim otomatis; G8 nyata
+Rekomendasi auditor: LANJUT TERBATAS
+
+KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
+Jika LANJUT TERBATAS — bagian yang belum terbukti, PIC, tenggat:
+  1. CCP 3.3, 3.6 (penghentian kirim otomatis), G8 nyata
+     — developer + operator — bersama uji nyata AI Tahap 4 (butir 15), ≤ 31 Des 2026
+  2. G3-B01: lengkapi §0 identitas uji, §4 kueri SESUDAH, §5 kondisi akhir, dan judul status
+     di docs/reports/bukti/gate-3-uji-nyata-2026-11-28.md, lalu merge ke main
+     — operator — sebelum tag dibuat
+  3. G3-T02, G3-A05 (developer, sebelum go-live Kemitraan); G3-A06 (UAT Tahap 7)
+Tag yang dibuat    : tidak (belum). tahap-3-diterima-terbatas dibuat setelah butir 2 selesai,
+                     pada commit main yang memuat bukti lengkap
+Backup titik-kembali: belum. Operator mengambil backup database staging saat tag dibuat
+Diputuskan oleh   : pemilik proyek          Tanggal: 3 Desember 2026
+```
+
+**Akibat keputusan ini**
+- Kontrak inti #4, #6, #7 (implementasi ADR-0008) **dibekukan**. Perubahan berikutnya wajib lewat ADR dan regresi penuh (AGENTS §6).
+- Syarat Gate 4 butir A10 ("Gate 3 belum diputuskan") terpenuhi. Tahap 4 tetap menunggu audit Gate 4 sendiri.
+- Status Gate 3 belum "diterima penuh" sampai butir 1 terbukti nyata.
+
+### Pemeriksaan auditor atas G3-B01 — 3 Desember 2026
+Dasar: PR [#45](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/45), commit `9b5d809` (branch `claude/wizardly-brahmagupta-8huu48`, sudah memuat `main` terbaru). Hanya berkas `docs/reports/bukti/gate-3-uji-nyata-2026-11-28.md` yang berubah: judul status, §0, §4, §4a, §5, dan catatan koreksi.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| §0 identitas uji terisi | ✅ Revisi image `1d63982` sama dengan commit yang diaudit 28 Nov. Konfirmasi Admisi/Hotline dan Halo AI tidak disentuh dinyatakan pemilik, dan didukung `penerima_uji_aktif=2` (hanya …4062 dan …722419) |
+| §4 kueri SESUDAH vs §2b SEBELUM | ✅ Setiap selisih (percakapan +1, pesan masuk +2, keluar TE One +2, echo +1, unread +2, akses alih +1, `ai_event` +4) cocok dengan langkah S1–S8 di §3. `automation_jobs` tetap 0. Karantina "di luar daftar uji" tidak bertambah, artinya tidak ada pesan ke nomor di luar daftar uji |
+| Konsistensi waktu | ✅ Jam UTC di §0, §4, S1, S5, dan S8 cocok dengan WIB (+7). Lama kill switch menyala ±92 menit cocok (09:31 → 11:03 UTC) |
+| §5 kondisi akhir | ✅ `smb_message_echoes` dimatikan lagi, kill switch dilepas manual (audit engaged 2 / released 2), `ai_simulation` mati, tidak ada kondisi berhenti terpicu |
+| Kejujuran koreksi | ✅ Catatan koreksi menjelaskan kenapa bagian ini baru terisi 3 Des. Hal itu didukung pesan commit `5609db7` (28 Nov), yang sudah menyebut "kueri SESUDAH, rekonsiliasi, kondisi akhir". Angka §4 tidak dapat diperiksa langsung oleh auditor (tanpa akses DB staging), tetapi konsisten penuh dengan §2b dan §3 |
+| Larangan | ✅ Nomor tersamar (maks. 6 digit), ID pengguna dipotong, tanpa token, isi chat, atau data pelanggan |
+
+Catatan rendah, tidak menghalangi:
+- Kolom jam S6 tertulis "17.30–18.03"; menurut jam UTC di baris yang sama seharusnya **16.30–18.03 WIB**. Baris ini tidak diubah di #45, jadi kekeliruannya sudah ada sejak 28 Nov.
+- Status G3-T01 di §5a masih "Terbuka", karena berkas ini memotret keadaan 28 Nov. Statusnya sekarang tertutup (29 Nov, `audit-pr13-dan-g3-t01-2026-11-29.md`).
+
+**G3-B01: tertutup** setelah #45 di-merge ke `main`. Setelah itu syarat butir 2 formulir terpenuhi dan tag `tahap-3-diterima-terbatas` dapat dibuat pada commit `main` hasil merge #45, bersama backup titik-kembali database staging.
