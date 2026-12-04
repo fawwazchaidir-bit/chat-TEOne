@@ -125,7 +125,11 @@ describe("@tahap-3 CCP 3.2 pengalihan antartim (D-22, ASUMSI): akses tim tujuan 
     expect((await a.post(`/api/v1/conversations/${other}/assign`, { assigneeId: null, expectedVersion: 0 })).status).toBe(404);
     // audit: pengalihan + penanda lead nyasar tercatat; pencatat = pelaku
     const [tr] = await audit("conversation.transferred", stray);
-    expect(tr.metadata).toMatchObject({ toTeamId: w.teamA, strayLead: true, note: "ini lead Admisi" });
+    // ADR-0029 (G3I-01): teks catatan pengalihan TIDAK masuk audit (append-only); hanya panjangnya. Teksnya ada di conversation_notes percakapan itu.
+    expect(tr.metadata).toMatchObject({ toTeamId: w.teamA, strayLead: true, noteLength: "ini lead Admisi".length });
+    expect(JSON.stringify(tr.metadata)).not.toContain("ini lead Admisi");
+    expect(tr.metadata).not.toHaveProperty("note");
+    expect(await q("select body, author_id, channel_id from conversation_notes where conversation_id = $1", [stray])).toEqual([{ body: "ini lead Admisi", author_id: w.adminB.id, channel_id: w.chB.id }]);
     expect(tr.actor_label).toBe(w.adminB.email);
     expect((await q("select stray_lead from conversations where id = $1", [stray]))[0].stray_lead).toBe(true);
     expect(await q("select 1 from conversation_team_access where conversation_id = $1 and revoked_at is null", [stray])).toHaveLength(1);

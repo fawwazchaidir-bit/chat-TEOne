@@ -18,7 +18,7 @@ import { writeAudit } from "@/modules/audit";
 import { getOpenTrip, type AiProvider } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateEligibility, evaluateWindow, executeSend, recipientAllowed } from "@/modules/conversations-messages";
+import { evaluateEligibility, evaluateWindow, executeSend, markMessageTooOldForReview, recipientAllowed } from "@/modules/conversations-messages";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { decideReply } from "./ai-decide";
@@ -69,7 +69,10 @@ async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: b
   const [m] = await ex.select().from(messages).where(eq(messages.id, job.triggerMessageId));
   if (!m) return { ok: false, reason: "pesan_pemicu_tidak_ada", action: "batal" };
   const el = evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now });
-  if (!el.eligible) return { ok: false, reason: `tidak_layak:${el.reason}`, action: "batal" };
+  if (!el.eligible) {
+    if (el.reason === "terlalu_lama") await markMessageTooOldForReview(ex, conv.id); // ADR-0029: di titik komit ini berarti di dalam transaksi
+    return { ok: false, reason: `tidak_layak:${el.reason}`, action: "batal" };
+  }
   const [later] = await ex.select({ id: messages.id, source: messages.source, direction: messages.direction }).from(messages)
     .where(and(eq(messages.conversationId, conv.id), eq(messages.direction, "keluar"), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${m.id})`, ne(messages.status, "gagal"))).orderBy(desc(messages.receivedAt)).limit(1);
   // 6 (sebelum "sudah dijawab" agar admin yang membalas dilaporkan sebagai ambil alih)
@@ -189,8 +192,11 @@ export async function createAiReplyJob(conversationId: string, messageId: string
   const [c] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
   const [m] = await db.select().from(messages).where(eq(messages.id, messageId));
   if (!c || !m) return { jobId: null, reason: "tidak_ada" };
-  const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs } });
-  if (!el.eligible) return { jobId: null, reason: el.reason };
+  const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now: new Date() });
+  if (!el.eligible) {
+    if (el.reason === "terlalu_lama") await markMessageTooOldForReview(db, c.id); // ADR-0029: outbox tertunda → job tidak dibuat, ditandai tinjau
+    return { jobId: null, reason: el.reason };
+  }
   const [pl] = await db.select().from(aiChannelAgents).where(and(eq(aiChannelAgents.channelId, c.channelId), sql`${aiChannelAgents.endedAt} IS NULL`));
   if (!pl) return { jobId: null, reason: "tanpa_penempatan" };
   // Agent baru hanya menangani pesan SETELAH penempatan (prompt §5): waktu terbukti (penyedia) DAN waktu terima server harus ≥ waktu penempatan.

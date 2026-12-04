@@ -187,7 +187,11 @@ export async function transferConversation(ctx: Ctx, conversationId: string, p: 
       if (!m) assigneeId = null; // PIC lama bukan anggota tim tujuan → dilepas
     }
     await tx.update(conversations).set({ teamId: p.teamId, assigneeId, assignVersion: cur.assignVersion + 1, ...(p.strayLead ? { strayLead: true } : {}) }).where(eq(conversations.id, conversationId));
-    await writeAudit(tx, { ...auditFor(ctx), action: "conversation.transferred", objectType: "conversation", objectId: conversationId, metadata: { fromTeamId: cur.teamId, toTeamId: p.teamId, strayLead: !!p.strayLead, note: p.note?.slice(0, 300) ?? null, version: cur.assignVersion + 1 } });
+    // ADR-0029 (G3I-01; UU PDP/D-18): teks bebas catatan pengalihan BUKAN data audit (append-only, tak dapat dihapus). Disimpan sebagai catatan internal
+    // percakapan ini, dalam transaksi yang sama (gagal → tidak ada catatan, tidak ada audit sukses); audit hanya mencatat panjangnya.
+    const noteText = p.note?.trim().slice(0, 300) ?? "";
+    if (noteText) await tx.insert(conversationNotes).values({ conversationId, channelId: cur.channelId, authorId: ctx.user.id, body: noteText });
+    await writeAudit(tx, { ...auditFor(ctx), action: "conversation.transferred", objectType: "conversation", objectId: conversationId, metadata: { fromTeamId: cur.teamId, toTeamId: p.teamId, strayLead: !!p.strayLead, noteLength: noteText.length, version: cur.assignVersion + 1 } });
     return { version: cur.assignVersion + 1, teamId: p.teamId, teamName: t.name, assigneeId };
   });
   if ("conflict" in result) {

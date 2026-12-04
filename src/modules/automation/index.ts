@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { conversations, messages } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { isFeatureEnabled } from "@/modules/feature-flags";
-import { evaluateEligibility, onCustomerMessage, type CustomerMessageEvent } from "@/modules/conversations-messages";
+import { evaluateEligibility, markMessageTooOldForReview, onCustomerMessage, type CustomerMessageEvent } from "@/modules/conversations-messages";
 import { createAiReplyJob } from "./ai-reply";
 import { createSimJob, runAutomationJob } from "./jobs";
 
@@ -32,8 +32,11 @@ export async function handleCustomerMessage(e: CustomerMessageEvent): Promise<vo
   const [c] = await db.select().from(conversations).where(eq(conversations.id, e.conversationId));
   const [m] = await db.select().from(messages).where(eq(messages.id, e.messageId));
   if (!c || !m) return;
-  const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs } });
-  if (!el.eligible) return; // AI Off · history · sebelum batas · waktu tak terbukti → TIDAK diproses
+  const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now: new Date() });
+  if (!el.eligible) {
+    if (el.reason === "terlalu_lama") await markMessageTooOldForReview(db, c.id); // ADR-0029: outbox tertunda → tidak diproses, ditandai tinjau
+    return; // AI Off · history · sebelum batas · waktu tak terbukti · terlalu lama → TIDAK diproses
+  }
   const jobId = await createSimJob({ id: c.id, channelId: c.channelId, aiVersion: c.aiVersion }, m.id);
   if (jobId) await runAutomationJob(jobId); // bila ada jeda, job diambil worker saat jatuh tempo
 }

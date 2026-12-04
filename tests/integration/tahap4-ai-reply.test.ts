@@ -344,6 +344,43 @@ describe("@tahap-4 pipeline jawab: sepuluh pemeriksaan (prompt §11) — gagal s
   it("#5 pesan pemicu berubah menjadi bukan pesan pelanggan layak (history) saat job berjalan → dibatalkan sebelum model", async () => {
     await stops(async (_x, conv) => { await ownerQuery("update messages set source='history', is_history=true where conversation_id=$1 and direction='masuk'", [conv]); }, "tidak_layak:history");
   });
+  it("#5 umur pesan (ADR-0029, G3I-06) diperiksa saat job berjalan: pesan pemicu berusia 11 menit terhadap jam → dibatalkan 'tidak_layak:terlalu_lama' SEBELUM model, ditandai tinjau, tanpa percobaan ulang", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "tanya program");
+    await ownerQuery("update messages set provider_ts = now() - interval '11 minutes' where conversation_id=$1 and direction='masuk'", [conv]);
+    const p = prov(() => jawab("Seharusnya tidak dikirim."));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "tidak_layak:terlalu_lama" });
+    expect(p.seen).toHaveLength(0);
+    expect(answerSends()).toHaveLength(0);
+    expect((await q("select review_flag, ai_status from conversations where id=$1", [conv]))[0]).toEqual({ review_flag: "pesan_terlambat", ai_status: "aktif" });
+    expect(await run(job!, p.provider)).toMatchObject({ status: "tidak_diklaim" });
+    expect(p.seen).toHaveLength(0);
+  });
+  it("#5 TITIK KOMIT (ADR-0029): pesan masih segar saat model dipanggil, jam melewati 10 menit SAAT model menjawab → jawaban ditahan di titik komit (tidak terkirim, model dipanggil sekali, tanpa retry), ditandai tinjau", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "tanya program");
+    let offsetMs = 0;
+    const clock = () => new Date(Date.now() + offsetMs);
+    const p = prov(async () => { offsetMs = 11 * 60_000; return jawab("Jawaban yang terlambat."); }); // model "lambat": 11 menit berlalu
+    await fast(job!);
+    expect(await runAutomationJob(job!, { provider: p.provider, now: clock })).toMatchObject({ status: "dibatalkan", reason: "tidak_layak:terlalu_lama" });
+    expect(p.seen).toHaveLength(1);
+    expect(answerSends()).toHaveLength(0);
+    expect((await q("select review_flag from conversations where id=$1", [conv]))[0]!.review_flag).toBe("pesan_terlambat");
+    expect(await runAutomationJob(job!, { provider: p.provider, now: clock })).toMatchObject({ status: "tidak_diklaim" });
+    expect(p.seen).toHaveLength(1);
+  });
+  it("kontrol ADR-0029: tepat di bawah batas (9 menit 50 detik saat komit) → jawaban tetap terkirim", async () => {
+    const x = await world();
+    const { job } = await ask(x, "tanya program");
+    let offsetMs = 0;
+    const clock = () => new Date(Date.now() + offsetMs);
+    const p = prov(async () => { offsetMs = 9 * 60_000 + 50_000; return jawab("Jawaban tepat waktu."); });
+    await fast(job!);
+    expect(await runAutomationJob(job!, { provider: p.provider, now: clock })).toMatchObject({ status: "selesai" });
+    expect(answerSends()).toHaveLength(1);
+  });
   it("#6 admin sudah membalas setelah pesan pemicu → dibatalkan sebelum model", async () => {
     await stops(async (_x, conv) => { await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) select $1, channel_id, 'keluar','te_one','text','balasan admin','terkirim' from conversations where id=$1", [conv]); }, "admin_sudah_membalas");
   });

@@ -201,6 +201,80 @@ describe("@tahap-3 CCP 3.6 kill switch: empat tingkat menghentikan job simulasi 
   });
 });
 
+describe("@tahap-3 G3I-06 (ADR-0029): umur pesan dicek ulang di pembuatan job dan titik komit (outbox/worker tertunda lama)", () => {
+  const reviewFlag = async () => (await q("select review_flag, ai_status from conversations"))[0];
+
+  it("REPRODUKSI AUDITOR: baris outbox `pending` untuk pesan berusia 1 jam, AI Aktif, ai_simulation menyala → dispatchOutbox: 0 job, 0 panggilan Graph, percakapan ditandai tinjau", async () => {
+    const w = await inboxWorld();
+    await inbound({ text: "halo" }); // flag simulasi belum menyala: subscriber tidak melakukan apa pun (event outbox terkirim)
+    await enableFlag("ai_simulation");
+    // simulasi gangguan panjang: event masih `pending`, sedangkan waktu provider pesan itu 1 jam lalu
+    await ownerQuery("update messages set provider_ts = now() - interval '1 hour' where direction = 'masuk'");
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    mock.reset();
+    expect((await dispatchOutbox()).delivered).toBe(1);
+    expect(await q("select 1 from automation_jobs")).toHaveLength(0); // 0 job dibuat
+    expect(mock.calls).toHaveLength(0); // 0 panggilan Graph
+    expect(aiSends()).toHaveLength(0);
+    expect(await reviewFlag()).toEqual({ review_flag: "pesan_terlambat", ai_status: "aktif" }); // alasan D-26 yang sudah ada
+    void w;
+  });
+
+  it("kontrol: pesan SEGAR pada skenario yang sama tetap dijawab (pemeriksaan umur tidak menolak jawaban sah) dan tidak ditandai", async () => {
+    const w = await inboxWorld();
+    await inbound({ text: "halo" });
+    await enableFlag("ai_simulation");
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    expect((await dispatchOutbox()).delivered).toBe(1);
+    expect(aiSends()).toHaveLength(1);
+    expect((await reviewFlag())!.review_flag).toBeNull();
+    void w;
+  });
+
+  it("TITIK KOMIT: job dibuat saat pesan segar, lalu waktu berjalan melewati 10 menit sebelum dijalankan → dibatalkan di titik komit (tidak kirim, tanpa retry), ditandai tinjau, teraudit tanpa isi chat", async () => {
+    process.env.AI_SIM_DELAY_MS = "300000"; resetEnvCacheForTests(); // job dibuat tetapi belum jatuh tempo
+    try {
+      const w = await inboxWorld({ simulation: true });
+      await inbound({ text: "halo" });
+      const [job] = await q("select id, attempts from automation_jobs");
+      expect(job).toBeTruthy();
+      // waktu berjalan: pesan kini berusia 11 menit terhadap jam server; job jatuh tempo
+      await ownerQuery("update messages set provider_ts = now() - interval '11 minutes' where direction = 'masuk'");
+      await ownerQuery("update automation_jobs set run_after = now() - interval '1 second'");
+      expect(await runAutomationJob(job!.id as string)).toMatchObject({ status: "dibatalkan", reason: "tidak_layak:terlalu_lama" });
+      expect(aiSends()).toHaveLength(0);
+      expect(mock.calls).toHaveLength(0);
+      expect((await jobs())[0]).toMatchObject({ status: "dibatalkan", status_reason: "tidak_layak:terlalu_lama" });
+      expect((await q("select attempts from automation_jobs"))[0]!.attempts).toBeLessThanOrEqual(1); // tidak ada percobaan ulang
+      expect(await reviewFlag()).toEqual({ review_flag: "pesan_terlambat", ai_status: "aktif" });
+      const [au] = await q("select metadata from audit_log where action = 'automation.job_cancelled' and object_id = $1", [job!.id as string]);
+      expect(au!.metadata).toMatchObject({ reason: "tidak_layak:terlalu_lama" });
+      expect(JSON.stringify(au!.metadata)).not.toContain("halo");
+      // menjalankan lagi tidak mengirim apa pun (tidak ada retry buta)
+      expect(await runAutomationJob(job!.id as string)).toMatchObject({ status: "tidak_diklaim" });
+      expect(aiSends()).toHaveLength(0);
+      void w;
+    } finally { delete process.env.AI_SIM_DELAY_MS; resetEnvCacheForTests(); }
+  });
+
+  it("tanda tinjau yang sudah ada tidak ditimpa; AI Off tidak ditandai (sama dengan D-26 di ingest)", async () => {
+    const w = await inboxWorld();
+    await inbound({ text: "halo" });
+    await enableFlag("ai_simulation");
+    await ownerQuery("update messages set provider_ts = now() - interval '1 hour' where direction = 'masuk'");
+    await ownerQuery("update conversations set review_flag = 'urutan_tidak_pasti'");
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    await dispatchOutbox();
+    expect((await reviewFlag())!.review_flag).toBe("urutan_tidak_pasti");
+    await ownerQuery("update conversations set review_flag = null, ai_status = 'off', ai_off_reason = 'manual'");
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    await dispatchOutbox();
+    expect(await reviewFlag()).toEqual({ review_flag: null, ai_status: "off" });
+    expect(await q("select 1 from automation_jobs")).toHaveLength(0);
+    void w;
+  });
+});
+
 describe("@tahap-3 keamanan staging dengan Meta ASLI: subscriber otomatisasi tidak dapat mengirim (tindak lanjut Gate 1–2)", () => {
   it("DEFAULT (flag mati): pesan masuk → event outbox terkirim ke subscriber, tetapi 0 job otomatisasi dan 0 panggilan Graph API", async () => {
     const w = await inboxWorld(); // tanpa ai_simulation
