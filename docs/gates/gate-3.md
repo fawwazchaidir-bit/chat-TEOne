@@ -160,10 +160,15 @@ Commit main yang memuat bukti lengkap (#45, #48, #49, #50) : cd2e0c3fe1efe70218e
 Staging di-deploy dari                                     : cd2e0c3 (TEONE_TAG=staging-cd2e0c3; app, worker, caddy)
 Image app   : teone-app:staging-cd2e0c3   id sha256:5cf84081901812531ef52cd244ab33e9864b3e844c90c6efcc0bd0bbf9fc6897  label revision cd2e0c3
 Image tools : teone-tools:staging-cd2e0c3 id sha256:9d26129763cea3e0fefdb116a8f38cceb4ae2e115880c46156b4d82834734723  label revision cd2e0c3
-Backup titik-kembali staging : ada (dinyatakan pemilik) — nama set "backup-teone-staging"; checksum: BELUM DITERIMA auditor
+Backup staging terbaru (cron harian 02.15 WIB, /var/backups/teone, ditampilkan pemilik 4 Des):
+  87926886942761cc1b04b68ca41d65d1146464659a2065c87d269793413799a4  teone_staging-20261203T191501Z.dump.gpg
+  30891af2d778f61020e0319ef454a7716f68b541a4721a5e42e6956f7255abd4  teone_staging-20261203T191501Z.media.tar.gpg
+  → diambil 4 Des 02.15 WIB, SEBELUM cd2e0c3 ada (merge #50: 4 Des 12.13 WIB), jadi SEBELUM deploy cd2e0c3.
+    Set ini = titik-kembali "sebelum deploy", bukan keadaan tag. Backup PASCA-deploy cd2e0c3: BELUM ADA (lihat catatan)
 Tag tahap-3-diterima-terbatas : ADA di remote → cd2e0c3fe1efe70218efdb6be1e4e750c2cc8254 (dibuat pemilik lewat GitHub Release pre-release, 4 Des 2026; diperiksa auditor dengan git ls-remote)
 ```
 
 - Revisi image = commit yang diusulkan untuk tag, jadi tag, image, dan backup menunjuk keadaan yang sama.
 - Formulir 3 Des ("Tag: belum", "Backup: belum") tidak diubah; bagian ini memperbaruinya. Gate 3 tetap **LANJUT TERBATAS** sampai butir 1 formulir (CCP 3.3, 3.6, G8 nyata) terbukti di uji nyata Gate 4.
-- Sisa yang ditunggu: checksum set backup.
+- **Catatan auditor atas backup:** AGENTS §2.4 meminta backup titik-kembali **bersama** tag. Set 20261203T191501Z mendahului deploy `cd2e0c3`; di antara kedua keadaan itu image berganti dan migrasi yang belum ada di image lama dijalankan saat deploy. Set itu tetap berguna untuk membatalkan deploy, tetapi tidak memotret keadaan yang ditag.
+- Sisa yang ditunggu: satu set backup **sesudah** deploy `cd2e0c3` (manual sekarang, atau set cron 5 Des 02.15 WIB bila staging tidak diubah sebelum itu), checksum-nya dicatat di sini.
