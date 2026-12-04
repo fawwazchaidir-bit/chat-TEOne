@@ -9,7 +9,7 @@ import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { ESCALATION_REASONS, countFailedEscalations, countUnnotifiedEscalations, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
 import { escalateFromJob, notifyTeamOfEscalation, runAutomationJob, sendIntro, sweepSilentConversations } from "@/modules/automation";
-import { resetAccessCacheForTests } from "@/modules/conversations-messages";
+import { dispatchOutbox, resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { PHONE_HOT, convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
@@ -831,12 +831,12 @@ const TIM = "Tim Admisi (CONTOH)";
 const eskalasiData = (alasan: string, data: Record<string, unknown> = {}, ringkasan = "ringkasan uji") => ok(JSON.stringify({ keputusan: "eskalasi", alasan, ringkasan, data }));
 const escRows = (conv: string) => q("select * from ai_escalations where conversation_id=$1 order by created_at", [conv]);
 const sendsAll = () => aiSends().map(bodyOf);
-/** Eskalasi + AI Off dibuat langsung di DB (untuk menguji pemeriksaan ulang pesan pengantar secara terpisah). */
-async function manualEscalation(conv: string, team: string, reason = "default") {
+/** Eskalasi + AI Off dibuat langsung di DB (untuk menguji pemeriksaan ulang pesan pengantar secara terpisah). Sejak ADR-0029 eskalasi menaut ke job pemicu (seperti produksi), karena pengantar menilai umur pesan pemicu. */
+async function manualEscalation(conv: string, team: string, reason = "default", o: { withJob?: boolean } = {}) {
   await ownerQuery("update conversations set ai_status='off', ai_off_reason='eskalasi', ai_version = ai_version + 1 where id=$1", [conv]);
   const v = (await q("select ai_version from conversations where id=$1", [conv]))[0].ai_version as number;
   const summary = JSON.stringify({ v: 1, fields: {}, pemicu: "uji", status: "ESKALASI", tag: "belum diberikan", prioritas: "belum diberikan", catatan: "belum diberikan" });
-  const r = await ownerQuery("insert into ai_escalations(conversation_id, channel_id, reason, summary, routed, team_id, ai_version_after) select $1, channel_id, $5, $2::jsonb, true, $3, $4 from conversations where id=$1 returning id", [conv, summary, team, v, reason]);
+  const r = await ownerQuery("insert into ai_escalations(conversation_id, channel_id, reason, summary, routed, team_id, ai_version_after, job_id) select $1, channel_id, $5, $2::jsonb, true, $3, $4, (select id from automation_jobs where $6::boolean and conversation_id=$1 and kind='ai_reply' order by created_at desc, id desc limit 1) from conversations where id=$1 returning id", [conv, summary, team, v, reason, o.withJob ?? true]);
   return r.rows[0].id as string;
 }
 
@@ -1001,6 +1001,63 @@ describe("@tahap-4 eskalasi (butir 12): eskalasi gagal ⇒ 0 pesan + peringatan;
     expect(outs.filter((o) => o.status === "sudah_diproses")).toHaveLength(2);
     expect(aiSends()).toHaveLength(1);
     expect((await escRows(conv))[0]).toMatchObject({ intro_status: "terkirim" });
+  });
+  it("ADR-0029 (review PR #49, T1): pengantar TIDAK dikirim bila pesan pemicu berusia > 10 menit (model lambat) — eskalasi internal tetap berlaku, 0 pesan ke pelanggan; pesan pemicu tak terbukti ⇒ ditahan (fail-closed); 9 menit 50 detik tetap terkirim", async () => {
+    const x = await world();
+    const { conv } = await ask(x, "halo");
+    const esc = await manualEscalation(conv, x.team);
+    await ownerQuery("update messages set provider_ts = now() - interval '11 minutes' where conversation_id=$1 and direction='masuk'", [conv]);
+    expect(await sendIntro(esc, { text: renderIntro("default", TIM) })).toMatchObject({ status: "dilewati", reason: "terlalu_lama" });
+    expect(aiSends()).toHaveLength(0);
+    expect((await escRows(conv))[0]).toMatchObject({ intro_status: "dilewati", intro_message_id: null });
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" }); // eskalasi internal tidak dibatalkan
+    // fail-closed: eskalasi tanpa job pemicu / pesan tanpa waktu provider
+    await resetDb(); mock.reset();
+    const y = await world();
+    const c2 = (await ask(y, "halo")).conv;
+    const esc2 = await manualEscalation(c2, y.team, "default", { withJob: false });
+    expect(await sendIntro(esc2, { text: renderIntro("default", TIM) })).toMatchObject({ status: "dilewati", reason: "pesan_pemicu_tidak_terbukti" });
+    expect(aiSends()).toHaveLength(0);
+    // kontrol: tepat di bawah batas → terkirim
+    await resetDb(); mock.reset();
+    const z = await world();
+    const c3 = (await ask(z, "halo")).conv;
+    const esc3 = await manualEscalation(c3, z.team);
+    await ownerQuery("update messages set provider_ts = now() - interval '9 minutes 50 seconds' where conversation_id=$1 and direction='masuk'", [c3]);
+    expect(await sendIntro(esc3, { text: renderIntro("default", TIM) })).toMatchObject({ status: "terkirim" });
+    expect(aiSends()).toHaveLength(1);
+  });
+  it("ADR-0029 (T1, ujung-ke-ujung): model lambat lalu keluarannya ditolak penjaga → eskalasi dibuat, tetapi pengantar ke pelanggan TIDAK dikirim karena pesan pemicu sudah > 10 menit", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "link daftar?");
+    const p = prov(async () => {
+      await ownerQuery("update messages set provider_ts = now() - interval '11 minutes' where conversation_id=$1 and direction='masuk'", [conv]); // 11 menit berlalu selama model berpikir
+      return jawab("Daftar di https://palsu.example/daftar ya."); // ditolak penjaga ⇒ jalur tahan → eskalasi
+    });
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan" });
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect(aiSends().filter((s) => (s.json as { type?: string }).type !== "template")).toHaveLength(0); // tidak ada pesan ke pelanggan (notifikasi staf berupa template tidak dihitung)
+    expect((await escRows(conv))[0]).toMatchObject({ intro_status: "dilewati" });
+  });
+  it("ADR-0029 (T2): pembuatan job ai_reply lewat outbox dengan `ai_answers` menyala dan pesan berusia 1 jam → 0 job, 0 model, ditandai tinjau; pesan segar pada skenario yang sama tetap membuat job", async () => {
+    const x = await world();
+    await enableFlag("ai_answers", false);
+    await inbound({ text: "tanya program" }); // ingest segar; subscriber tidak membuat job karena flag mati → event outbox terkirim
+    const conv = await convId(x.w.chA.id);
+    await enableFlag("ai_answers", true);
+    await ownerQuery("update messages set provider_ts = now() - interval '1 hour' where conversation_id=$1 and direction='masuk'", [conv]);
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    expect((await dispatchOutbox()).delivered).toBeGreaterThanOrEqual(1);
+    expect(await q("select 1 from automation_jobs where conversation_id=$1", [conv])).toHaveLength(0);
+    expect(aiSends()).toHaveLength(0);
+    expect((await q("select review_flag from conversations where id=$1", [conv]))[0]!.review_flag).toBe("pesan_terlambat");
+    // kontrol: pesan segar → job dibuat
+    await ownerQuery("update messages set provider_ts = now() where conversation_id=$1 and direction='masuk'", [conv]);
+    await ownerQuery("update conversations set review_flag = null where id=$1", [conv]);
+    await ownerQuery("update domain_outbox set status = 'pending', run_after = now(), locked_until = null, delivered_at = null");
+    await dispatchOutbox();
+    expect(await q("select 1 from automation_jobs where conversation_id=$1 and kind='ai_reply'", [conv])).toHaveLength(1);
   });
   it("kill switch dinyalakan SETELAH pengantar tercatat dan SEBELUM Meta dipanggil → pesan dibatalkan PASTI (0 panggilan Meta), status pengantar gagal", async () => {
     const x = await world();

@@ -40,9 +40,11 @@ type Pre =
   | { ok: false; reason: string; action: "batal" | "tahan" };
 
 /** Pemeriksaan #1–#8 (+ D-29). `lock` = baca percakapan dengan FOR UPDATE (titik komit). Dipanggil dua kali: sebelum model dan di titik komit. */
-async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: boolean, now: Date): Promise<Pre> {
+/** `nowFn` dievaluasi SETELAH kunci baris didapat (ADR-0029: menunggu kunci tidak boleh membuat jam usang). */
+async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: boolean, nowFn: () => Date): Promise<Pre> {
   const q = ex.select().from(conversations).where(eq(conversations.id, job.conversationId));
   const [conv] = lock ? await q.for("update") : await q;
+  const now = nowFn();
   if (!conv) return { ok: false, reason: "percakapan_tidak_ada", action: "batal" };
   const passed: string[] = [];
   // 1
@@ -127,7 +129,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
   try {
     if (!(await isFeatureEnabled("ai_answers"))) return await cancelJob(job, "fitur_mati");
     // ── Sebelum model: pemeriksaan #1–#8 + D-29 (hasil usang tidak dibuat) ──
-    const pre = await checkPreconditions(getDb(), job, p, false, now());
+    const pre = await checkPreconditions(getDb(), job, p, false, now);
     if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelJob(job, pre.reason);
     // Pesan yang lebih baru sudah menunggu jawaban: job ini digantikan (satu jawaban dengan seluruh konteks; tidak menjawab dua kali).
     const [newer] = await getDb().select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, pre.conv.id), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${pre.trigger.id})`)).limit(1);
@@ -152,7 +154,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     type Stop = { reason: string; action: "batal" | "tahan" };
     type SendInfo = { messageId: string; to: string; conversationId: string; conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>; key: string };
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
-      const chk = await checkPreconditions(tx, job, p, true, now());
+      const chk = await checkPreconditions(tx, job, p, true, now);
       if (!chk.ok) return { stop: { reason: chk.reason, action: chk.action } };
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
