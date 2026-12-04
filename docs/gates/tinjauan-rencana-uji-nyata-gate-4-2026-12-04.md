@@ -73,3 +73,18 @@ Catatan atas §0: tabel "skenario minimal" yang disebut terpotong di perintah de
 | 3.3 / 3.4 / 3.6 / 3.7 | U11 dan U18 / U9 dan U17 / U12 dan U12c / U18 |
 | G3I-06 | U13 (variasi worker mati) lulus |
 | Gaya, janji waktu, identitas | P-5 tanpa temuan tinggi |
+
+## 6. Persetujuan auditor atas [USULAN-DEV] — 4 Desember 2026 (disetujui pemilik)
+Dinilai pada rencana revisi 2 di branch `claude/clever-johnson-6sdzdf` (`6fc3a91`), dicocokkan dengan kode (`ai-reply.ts`, `jobs.ts`, `automation/index.ts`, `conversations-messages/worker.ts`, `env.ts`). Ketiga usulan **disetujui**; bagian ini menambah, tidak menghapus §1–§5.
+
+| Usulan | Keputusan | Catatan auditor |
+|---|---|---|
+| **1. U19 pindah ke kelompok B (`delay=120000`)** | **Disetujui** | Benar menurut kode: job yang mulai jalan dibatalkan `digantikan_pesan_baru` bila ada pesan pelanggan lebih baru; pada `delay=0` jawaban pertama sudah terkirim (±2 dtk) sebelum pesan kedua tiba. **Tambahan wajib:** satu kali U19 pada `delay=0` tetap dijalankan sebagai **observasi** (dicatat apa adanya, bukan kriteria lulus), karena production memakai `delay=0`. **Keputusan pemilik terbuka:** apakah production memakai jeda pendek (mis. 15–20 dtk) agar pesan beruntun dijawab sekali |
+| **2. P-4 tidak membuktikan titik komit G3I-06; variasi utama U13 = `delay=600000`** | **Disetujui, dengan koreksi label** | Benar: dengan `WORKER_INLINE=true` event diproses dan job `delay=0` dijalankan inline di app, sehingga worker mati tidak menunda job. Variasi 1 membuktikan pemeriksaan umur pada pemeriksaan prasyarat job (`checkPreconditions`, `tidak_layak:terlalu_lama`, tanda tinjau). **Koreksi label variasi 2** (`WORKER_INLINE=false`): pesan terlambat ditolak di `createAiReplyJob` (salah satu titik G3I-06 menurut ADR-0029), jadi labelnya "G3I-06 di titik pembuatan job", bukan semata "jalur D-26". Titik komit setelah model (`jobs.ts`, dalam `FOR UPDATE`) tidak dapat dipicu di uji nyata; buktinya tetap uji mutasi auditor PR #49 (M2) — tulis batas ini di laporan |
+| **3. Jadwal Aktif dibekukan + `jadwal_sidik_sha256` (§8)** | **Disetujui sebagai bukti, bukan prasyarat kunci** | Sidik jadwal dicatat saat S3 dan sebelum/ sesudah kelompok `U*` (isi jadwal masuk ke instruksi model). Kunci v0.5 **sudah final dan tidak bergantung pada keadaan Jadwal Aktif staging**; pemilik tidak perlu menunggu batch baru terbit, dan beda sidik **tidak** mewajibkan penyelarasan kunci — cukup dicatat. Developer tetap tidak melihat lembar/kunci v0.5 (sudah benar) |
+
+**Perubahan turunan pada penilaian §5:** baris G3I-06 menjadi "U13 variasi 1 lulus (titik prasyarat job); variasi 2 dicatat sebagai G3I-06 titik pembuatan job; titik komit = bukti simulasi PR #49".
+
+**Catatan runbook set uji (rendah, tidak memblokir):**
+- Tulis `--now 2026-12-14T10:00:00+07:00` secara eksplisit untuk lembar v0.5 (bawaan harness masih 26 Nov; paket FIKTIF v0.5 tetap sah pada tanggal itu, tetapi lembar menganjurkan 14 Des).
+- Anggaran: skenario terburuk 1170 keputusan melebihi batas USD 20 (D-09/D-39). Setelah uji kecil, usulan: model kandidat utama `--repeat 3`, model pembanding `--repeat 1`.
