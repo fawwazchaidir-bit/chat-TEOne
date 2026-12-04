@@ -151,3 +151,30 @@ Catatan rendah, tidak menghalangi:
 - Status G3-T01 di §5a masih "Terbuka", karena berkas ini memotret keadaan 28 Nov. Statusnya sekarang tertutup (29 Nov, `audit-pr13-dan-g3-t01-2026-11-29.md`).
 
 **G3-B01: tertutup** setelah #45 di-merge ke `main`. Setelah itu syarat butir 2 formulir terpenuhi dan tag `tahap-3-diterima-terbatas` dapat dibuat pada commit `main` hasil merge #45, bersama backup titik-kembali database staging.
+
+## Tag dan backup titik-kembali — 4 Desember 2026
+Dinyatakan pemilik di sesi audit (4 Des 2026); provenance disalin dari keluaran skrip build staging (tanpa rahasia).
+
+```
+Commit main yang memuat bukti lengkap (#45, #48, #49, #50) : cd2e0c3fe1efe70218efdb6be1e4e750c2cc8254
+Staging di-deploy dari                                     : cd2e0c3 (TEONE_TAG=staging-cd2e0c3; app, worker, caddy)
+Image app   : teone-app:staging-cd2e0c3   id sha256:5cf84081901812531ef52cd244ab33e9864b3e844c90c6efcc0bd0bbf9fc6897  label revision cd2e0c3
+Image tools : teone-tools:staging-cd2e0c3 id sha256:9d26129763cea3e0fefdb116a8f38cceb4ae2e115880c46156b4d82834734723  label revision cd2e0c3
+Backup staging terbaru (cron harian 02.15 WIB, /var/backups/teone, ditampilkan pemilik 4 Des):
+  87926886942761cc1b04b68ca41d65d1146464659a2065c87d269793413799a4  teone_staging-20261203T191501Z.dump.gpg
+  30891af2d778f61020e0319ef454a7716f68b541a4721a5e42e6956f7255abd4  teone_staging-20261203T191501Z.media.tar.gpg
+  → diambil 4 Des 02.15 WIB, SEBELUM cd2e0c3 ada (merge #50: 4 Des 12.13 WIB), jadi SEBELUM deploy cd2e0c3.
+    Set ini = titik-kembali "sebelum deploy", bukan keadaan tag.
+Backup titik-kembali tag (manual, backup-rotate.sh yang sama dengan cron; dijalankan pemilik 4 Des):
+  0937fd24f064c408f0078259a0d5872a4f0e4dfcf930759bc5801e1cecf48a76  teone_staging-20261204T073237Z.dump.gpg
+  f513b8a4935956975004d6d544ed4ae2592c5a2957f541ff66ab7d63249426a0  teone_staging-20261204T073237Z.media.tar.gpg
+  → diambil 4 Des 14.32 WIB, sesudah cd2e0c3 ada (12.13 WIB) dan sesudah deploy staging-cd2e0c3 (urutan menurut pemilik)
+Tag tahap-3-diterima-terbatas : ADA di remote → cd2e0c3fe1efe70218efdb6be1e4e750c2cc8254 (dibuat pemilik lewat GitHub Release pre-release, 4 Des 2026; diperiksa auditor dengan git ls-remote)
+```
+
+- Revisi image = commit yang diusulkan untuk tag, jadi tag, image, dan backup menunjuk keadaan yang sama.
+- Formulir 3 Des ("Tag: belum", "Backup: belum") tidak diubah; bagian ini memperbaruinya. Gate 3 tetap **LANJUT TERBATAS** sampai butir 1 formulir (CCP 3.3, 3.6, G8 nyata) terbukti di uji nyata Gate 4.
+- **Catatan auditor atas backup:** AGENTS §2.4 meminta backup titik-kembali **bersama** tag. Set 20261203T191501Z mendahului deploy `cd2e0c3`; di antara kedua keadaan itu image berganti dan migrasi yang belum ada di image lama dijalankan saat deploy. Set itu tetap berguna untuk membatalkan deploy, tetapi tidak memotret keadaan yang ditag.
+- Set `20261204T073237Z` adalah **backup titik-kembali Tahap 3**. Kode keluar perintah manual tidak ditampilkan ke auditor; keberadaan dump + media + dua berkas `.sha256` menunjukkan `backup.sh` selesai (checksum ditulis setelah berkas sukses). Log `/var/log/teone-backup.log` (ditampilkan pemilik): `backup-rotate selesai: stamp=20261204T073237Z offsite=ok` — salinan di luar VPS berhasil.
+- **Tag `tahap-3-diterima-terbatas` + backup titik-kembali: lengkap.** Gate 3 tetap LANJUT TERBATAS sampai butir 1 formulir terbukti nyata di uji Gate 4.
+- Catatan operasional: skrip di VPS berada di `/home/TEAdmin/teone-build/scripts/`, bukan `/opt/teone/chat-TEOne/scripts/` seperti contoh di `docs/backup-restore.md`. Contoh itu perlu diselaraskan (PIC operator/developer).
