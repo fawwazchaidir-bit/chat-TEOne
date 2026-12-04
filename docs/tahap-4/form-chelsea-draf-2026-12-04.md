@@ -16,6 +16,7 @@
 | Emoji | Mode **terbatas**, diizinkan: 😊 🙏 | Brief program memakai emoji dari template kartu, bukan dari kolom ini |
 | Batas gaya | 2 kalimat · 15 kata per kalimat · 1 pertanyaan | Ditegakkan kode + dicek skenario uji |
 | Model | Sesuai rencana uji nyata (`rencana-uji-nyata-gate-4.md`) | Keputusan pemilik; bukan penentuan developer |
+| Alamat kantor resmi | Grha Trilogika, Jl. Ontoseno 47 Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta | Kolom baru (ADR-0030); sumber: `business_address` di spec. **Baru ada setelah PR di-merge dan di-deploy** |
 | Eskalasi | Lihat bagian 2 | |
 
 ## 2. Pemetaan alasan eskalasi → tim (USULAN, pemilik konfirmasi)
@@ -67,7 +68,7 @@ Pelanggan di luar topik: jawab sopan satu kalimat, lalu kembali ke program.
 | Kalimat baku berisi `/escalate` dan "maksimal 2 jam kerja" (semua blok `<when>`) | Dibuang | Eskalasi dijalankan aplikasi; pengantar dikirim sistem setelah eskalasi tercatat (D-30). Tidak ada janji waktu (D-15) |
 | "SLA: janji selalu maksimal 2 jam kerja" | Dibuang | Sama; bertentangan dengan aturan 4 prompt sistem |
 | Tautan website dan Instagram sebagai arahan "di luar kapasitas" | Dibuang, diganti eskalasi | Prompt sistem melarang model menulis URL; hanya sistem yang menyisipkan tautan sah |
-| Alamat, jam operasional, nomor format `Rp1.500.000` | Pindah ke **knowledge Informasi Bisnis** | Model hanya menjawab dari SUMBER; alamat/URL tetap tidak ditulis model |
+| Jam operasional, format `Rp1.500.000` | Pindah ke **knowledge Informasi Bisnis** | Model hanya menjawab dari SUMBER; alamat/URL tetap tidak ditulis model |
 | Harga, DP, jadwal, kuota, tautan, flyer | Tidak di instruksi | Hanya dari Kartu Program aktif + jadwal (kontrak AGENTS §8) |
 | Follow-up otomatis 24 jam | Tidak di instruksi | Itu fitur Tahap 5 (follow-up), **Belum dibuat**; jangan diuji di Gate 4 |
 | Status akhir (LINK_TERKIRIM dst.), tag, prioritas | Tidak di instruksi | Sudah ada di format keluaran eskalasi (`tag`, `prioritas`, `segmen`) |
@@ -77,7 +78,7 @@ Pelanggan di luar topik: jawab sopan satu kalimat, lalu kembali ke program.
 
 - [ ] Nama lembaga dan deskripsi singkat layanan.
 - [ ] Jam operasional (Senin–Minggu 08.00–21.30 WIB) ditulis sebagai fakta **jam layanan**, tanpa kalimat janji waktu respons.
-- [ ] Alamat kantor: **keputusan pemilik 4 Des: alamat boleh dibagikan ke pelanggan.** Namun kode saat ini menolaknya di tiga lapis: prompt sistem aturan 2 (`ai-context.ts`), penyamaran `[ALAMAT]` (`privacy.ts`), dan penjaga keluaran `data_pribadi` (`ai-output.ts`, juga untuk brief). Mengisinya di knowledge/instruksi **tidak** membuat Chelsea menyebutnya; jawabannya ditahan. Selama kode belum diubah, pertanyaan alamat dieskalasi (`di_luar_knowledge`). Perubahan kode: lihat §6.
+- [ ] Alamat kantor: **keputusan pemilik 4 Des: alamat boleh dibagikan ke pelanggan.** Namun kode saat ini menolaknya di tiga lapis: prompt sistem aturan 2 (`ai-context.ts`), penyamaran `[ALAMAT]` (`privacy.ts`), dan penjaga keluaran `data_pribadi` (`ai-output.ts`, juga untuk brief). Mengisinya di knowledge/instruksi **tidak** membuat Chelsea menyebutnya; jawabannya ditahan. Kolom "Alamat kantor resmi" di form (ADR-0030, §6) yang mengisinya, bukan knowledge. Sebelum kode ini ada di staging, pertanyaan alamat dieskalasi (`di_luar_knowledge`).
 - [ ] Kebijakan: nomor telepon/WhatsApp tidak diberikan; bantuan lanjutan lewat tim di percakapan yang sama.
 - [ ] Tidak ada harga, promo, diskon, atau jadwal di knowledge (semua itu hanya dari Kartu Program + jadwal).
 - [ ] Status dokumen: Disetujui → Terbit → ditempatkan ke agent Chelsea.
@@ -90,12 +91,10 @@ Pelanggan di luar topik: jawab sopan satu kalimat, lalu kembali ke program.
 4. Chelsea ditempatkan ke channel uji (bukan Admisi/Hotline), `ai_agents` aktif, `ai_answers` tetap mati sampai uji dimulai sesuai rencana.
 5. Catat hasilnya (tangkapan layar, nomor versi agent) untuk dilaporkan ke developer. Rujukan sumber: berkas `agent-spec.md` beserta sha256-nya dicatat di kolom rujukan.
 
-## 6. Alamat kantor boleh dibagikan — jalur perubahan kode (USULAN, belum dikerjakan)
+## 6. Alamat kantor boleh dibagikan — SUDAH dibuat (ADR-0030)
 
-Keputusan pemilik (4 Des): alamat kantor boleh diberikan ke pelanggan. Status: **Belum dibuat.**
-
-Usulan desain, mengikuti pola tautan resmi (kode yang menyisipkan, bukan model):
-1. Satu nilai "alamat kantor resmi" di pengaturan organisasi (diisi pemilik, bukan teks bebas dari model).
-2. Model hanya memilih `sertakan_alamat=true`; sistem menambahkan teks alamat persis. Model tetap dilarang menulis alamat sendiri, sehingga penjaga `data_pribadi` tidak dilonggarkan.
-3. Uji: alamat hanya muncul bila disisipkan sistem; alamat karangan model tetap ditolak; alamat tidak ikut terkirim ke provider AI; regresi penuh.
-4. Butuh ADR (menyentuh pipeline jawab Tahap 4) dan keputusan jadwal: dikerjakan **sebelum** uji nyata 14 Des atau sesudah Gate 4. Usulan: sesudah, kecuali pemilik menilai ini wajib untuk kriteria lulus. Jika sesudah, Gate 4 mencatat "pertanyaan alamat dieskalasi" sebagai perilaku sah.
+Keputusan pemilik (4 Des): alamat kantor boleh diberikan ke pelanggan. Status: **Dibuat, terbukti simulasi** (6 test; belum diuji dengan model nyata).
+- Form agent punya kolom baru **"Alamat kantor resmi"**. Isi alamat di sana (satu baris, tanpa URL/email/Rp). Alamat **tidak** dimasukkan ke knowledge atau instruksi.
+- Model hanya memilih "sertakan alamat"; sistem menambahkan baris `Alamat kantor: …` persis seperti diisi. Model tetap dilarang menulis alamat sendiri.
+- Kolom kosong ⇒ pertanyaan alamat dieskalasi.
+- Kode ada di branch ini; **belum di-merge dan belum di staging**. Berlaku setelah PR di-merge, di-deploy, dan agent diterbitkan ulang dengan kolom terisi.

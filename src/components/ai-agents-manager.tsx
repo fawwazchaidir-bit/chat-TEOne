@@ -136,6 +136,9 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                 <div><label htmlFor="cf-kata">Maks kata / kalimat</label><input id="cf-kata" type="number" min={3} max={100} value={form.batasGaya.maksKataPerKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKataPerKalimat: Number(e.target.value) })} /></div>
                 <div><label htmlFor="cf-tanya">Maks pertanyaan</label><input id="cf-tanya" type="number" min={0} max={5} value={form.batasGaya.maksPertanyaan} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksPertanyaan: Number(e.target.value) })} /></div>
               </div>
+              <label htmlFor="cf-alamat">Alamat kantor resmi (opsional)</label>
+              <input id="cf-alamat" value={form.alamatKantor} maxLength={300} placeholder="Kosong = alamat tidak diberikan, pertanyaan alamat dieskalasi" onChange={(e) => setF("alamatKantor", e.target.value)} />
+              <p className="small muted">Disisipkan <strong>sistem</strong> persis seperti ditulis di sini saat pelanggan menanyakan alamat; model tidak menerima atau menulis alamat. Tanpa URL, email, atau nominal Rp.</p>
               <label htmlFor="cf-instruksi">Instruksi</label>
               <textarea id="cf-instruksi" rows={10} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />
               <p className="small muted">Agent <strong>tidak boleh</strong> diinstruksikan menyangkal bahwa ia AI atau mengaku manusia (D-10); pertanyaan langsung "ini bot?" → eskalasi <code className="mono">tanya_identitas</code>.</p>
