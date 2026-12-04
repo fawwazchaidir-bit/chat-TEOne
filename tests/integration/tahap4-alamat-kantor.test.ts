@@ -18,7 +18,7 @@ beforeEach(async () => { await resetDb(); resetAccessCacheForTests(); resetEnvCa
 
 const NOW = new Date("2026-12-03T03:00:00.000Z");
 const ALAMAT = "Gedung Contoh, Jl. Mawar Fiktif 9, Kecamatan Contoh, Kota Contoh";
-const ok = (text: string): CompletionResult => ({ ok: true, text, finishReason: "stop", servedModel: "mock/model", servedProvider: "mock", requestRef: "r", usage: { promptTokens: 11, completionTokens: 7, totalTokens: 18, costUsd: 0 }, latencyMs: 5 });
+const ok = (text: string): CompletionResult => ({ ok: true, text, finishReason: "stop", servedModel: "mock/model", servedProvider: "mock", requestRef: "r", usage: { promptTokens: 11, completionTokens: 7, totalTokens: 18, costUsd: 0 }, httpStatus: 200, latencyMs: 5 });
 const out = (o: Record<string, unknown>) => ok(JSON.stringify({ keputusan: "jawab", program: null, kode_batch: null, sertakan_tautan: false, ...o }));
 function prov(respond: () => CompletionResult) {
   const seen: CompletionRequest[] = [];
