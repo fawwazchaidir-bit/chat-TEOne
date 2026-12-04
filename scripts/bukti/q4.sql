@@ -80,6 +80,12 @@ with q(ord, line) as (
   union all select 355, 'jadwal_terbuka_pendekatan_per_kode ' || kode || '|' || count(*) from program_batches
     where publish_status = 'terbit' and manual_status = 'buka' and cutoff_at > now() group by kode
   union all select 356, 'jadwal_contoh_terbit|' || count(*) from program_batches where is_sample and publish_status = 'terbit'
+  -- Sidik jadwal terbit: SHA-256 atas kolom yang menentukan jawaban (kode, batch, kota, skema, status, cut-off, tanggal, harga, DP, link, versi), urut tetap.
+  -- Dipakai membekukan keadaan jadwal terhadap kunci set uji NYATA (rencana §8): sidik SAMA = jadwal tidak berubah. Tidak memuat catatan internal.
+  union all select 357, 'jadwal_sidik_sha256|' || coalesce(encode(sha256(convert_to(string_agg(
+      concat_ws('~', kode, batch_code, kota, skema, manual_status, coalesce(to_char(cutoff_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ''), coalesce(training_dates, ''),
+        coalesce(price_text, ''), coalesce(dp_text, ''), coalesce(registration_url, ''), version::text), E'\n' order by kode, batch_code, kota, skema, id), 'UTF8')), 'hex'), 'kosong')
+    from program_batches where publish_status = 'terbit'
 
   -- 400 percakapan dan pesan
   union all select 400, 'percakapan|' || count(*) from conversations

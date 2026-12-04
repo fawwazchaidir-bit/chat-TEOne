@@ -99,3 +99,10 @@ Tidak ada akses Meta, nomor operasional (…196319, …246319), atau Halo AI dar
 
 ## 11. Prasyarat berikutnya
 O1–O3 + O5–O6, lalu persetujuan auditor atas rencana → P1–P15 → pelaksanaan 14–18 Des → `docs/reports/bukti/gate-4-uji-nyata-<tanggal>.md` → `docs/reports/tahap-4.md`.
+
+## 12. Pembaruan 4 Des (sore) — tinjauan auditor PR #51 diterapkan
+Auditor (PR #51) **menyetujui rencana dengan perubahan**: tabel M1–M21, skenario baru U17–U21 dan U12c, perubahan P-1…P-6. Semua diterapkan di `docs/tahap-4/rencana-uji-nyata-gate-4.md` (revisi 2). Tiga hal yang developer **beda dari saran auditor** dan menunggu persetujuannya (ditandai **[USULAN-DEV]** di rencana):
+1. **U19 (pesan beruntun) dipindah ke `delay=120000`.** Pada `delay=0` job pertama langsung jalan; dua jawaban di sana sah, bukan cacat.
+2. **P-4 (matikan worker 11 menit) tidak membuktikan G3I-06.** Menurut kode (`ingest.ts` → `dispatchOutbox` inline), job tidak tertunda oleh worker mati; dengan `WORKER_INLINE=false` yang tertunda adalah pemrosesan event dan yang menolak adalah pemeriksaan umur **saat ingest** (D-26). Variasi utama G3I-06 = `delay=600000` (umur selalu > 10 menit); variasi worker mati dijalankan tetapi diberi label jalur D-26.
+3. **Jadwal Aktif harus dibekukan sebelum kunci NYATA final** (rencana §8). Ditambahkan `jadwal_sidik_sha256` di `q4.sql`; diuji di DB salinan: stabil bila tidak ada perubahan, berubah saat baris ditambah atau ditutup, tidak memuat catatan internal. Basis data juga menolak edit baris terbit (harus kembali ke draft dan terbit ulang, versi naik).
+Angka set uji: lembar v0.5 menurut auditor = **130 soal (79 NYATA, 51 FIKTIF)**; runbook diperbarui (1170 keputusan terburuk ⇒ ±USD 58,50 bila biaya tak diketahui). **Developer belum melihat lembar v0.5** dan sengaja tidak memintanya (menjaga set uji tetap buta dari pembangun); verifikasi format dilakukan operator lewat dry-run.
