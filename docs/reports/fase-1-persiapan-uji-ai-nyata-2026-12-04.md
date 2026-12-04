@@ -1,0 +1,101 @@
+# Laporan — Fase 1 "Siapkan uji AI nyata" (7–18 Des): posisi 4 Des 2026
+
+> Dibuat developer (bukan auditor) pada 4 Des 2026, branch `claude/clever-johnson-6sdzdf`, basis `main` `cd2e0c3`. **Bukan keputusan gate; tanpa tag.** Format ringkas AGENTS §12.
+> Aturan baca: yang tertulis **Terbukti simulasi** dijalankan sungguhan di sandbox developer (PostgreSQL 16 lokal, provider/Meta tiruan). **Tidak ada satu pun uji nyata staging yang dijalankan di laporan ini** — staging, OpenRouter, dan Meta tidak dapat dijangkau dari sandbox, dan semua langkah pemilik **belum** dilaporkan ke developer.
+
+## 1. Ringkasan
+| Butir | Status | Satu kalimat |
+|---|---|---|
+| **D1.1** G3I-06 umur pesan di titik komit | **Sudah ada di `main` — tidak ada pekerjaan kode tersisa.** Terbukti simulasi (dijalankan ulang hari ini) | Dikerjakan di PR #49 lewat **ADR-0029**, bukan ADR-0030; perintah Fase 1 mengira belum ada |
+| **D1.2** Rencana uji nyata Gate 4 + sisa Gate 3 | **Dibuat, belum disetujui auditor, belum dijalankan** | `docs/tahap-4/rencana-uji-nyata-gate-4.md`: 15 prasyarat, 16 skenario `U*`, 3 langkah set uji `S*`, 1 uji kering `R1` |
+| **D1.3** Kueri bukti sebagai berkas | **Dibuat; Terbukti simulasi** (DB lokal); **belum dicoba di staging** | `scripts/bukti/q4.sql` + pembungkus `jalankan-q4.sh`; mencetak stempel waktu server dan hash keluaran |
+| **D1.4** Tiga PR di luar Tahap 4 (template manual, G3-T02, G3-A05) | **Belum dibuat** | Tiga PR tersendiri + audit; bukan bagian dari PR ini |
+| **D1.5** Laporan Jumat | Laporan pertama jatuh **11 Des**; bagian 6 di bawah = **posisi pendahuluan 4 Des** | — |
+| Langkah **pemilik** (4 butir) | **Belum ada laporan ke developer** → semuanya dicatat "belum diketahui" | Lihat bagian 5 |
+
+## 2. Repository, branch, commit
+`fawwazchaidir-bit/chat-TEOne` · branch `claude/clever-johnson-6sdzdf` (ditetapkan sesi; AGENTS §2 menyarankan `tahap-N-<ringkas>` — nama sesi dipakai karena aturan sesi lebih ketat) · basis `main` `cd2e0c3` · commit: lihat riwayat branch. **Tanpa tag.** Tidak ada PR (hanya dibuat bila pemilik meminta).
+
+## 3. Status fitur / hasil per butir
+
+### D1.1 — ADR-0030 tidak diperlukan
+Syarat "selesai bila": *pesan di outbox tertunda > 10 menit → tidak dikirim, ditandai "perlu ditinjau"*. Itu sudah berlaku di `main`:
+- `docs/adr/0029-catatan-pengalihan-dan-umur-pesan-di-titik-komit.md` §2.2 sudah **mengubah kontrak #4/#6** (kontrak dibekukan sejak Gate 3 lewat ADR + regresi penuh), diaudit dan **layak merge** di `docs/gates/audit-pr48-49-2026-12-04.md` (7 mutan tertangkap), lalu di-merge (`b4ba9d9`).
+- Aturan berlaku di **empat titik**: `handleCustomerMessage`, `createAiReplyJob`, titik komit `jobs.ts` (di dalam transaksi `FOR UPDATE`), dan `checkPreconditions` `ai-reply` (jam diambil setelah kunci baris), ditambah pengantar eskalasi.
+- Membuat "ADR-0030" untuk hal yang sama hanya akan menduplikasi. **Tindakan:** nomor ADR-0030 dibiarkan kosong untuk kebutuhan nyata berikutnya; perintah Fase 1 perlu diperbarui.
+
+**Hasil dijalankan ulang 4 Des 2026 (`cd2e0c3`, PostgreSQL 16.15 lokal, Graph tiruan) — Terbukti simulasi:**
+```
+npx vitest run tests/unit/tahap3-eligibility-umur.test.ts \
+               tests/integration/tahap3-killswitch-outbox.test.ts \
+               tests/integration/tahap4-ai-reply.test.ts
+→ Test Files 3 passed (3) · Tests 104 passed (104) · Duration 146.90s
+```
+Test yang menjawab syarat: `tahap3-killswitch-outbox` "REPRODUKSI AUDITOR: baris outbox `pending` untuk pesan berusia 1 jam … 0 job, 0 panggilan Graph, percakapan ditandai tinjau" dan kontrolnya (pesan segar tetap dijawab); `tahap4-ai-reply` "#5 umur pesan … 11 menit … dibatalkan `tidak_layak:terlalu_lama` SEBELUM model, ditandai tinjau, tanpa percobaan ulang"; unit batas tepat 10 menit vs 10 menit + 1 ms.
+**Belum nyata:** ADR-0029 dan audit 4 Des sendiri menyebut bukti nyata datang bersama uji Tahap 4 → skenario **U13** di rencana.
+**Tidak dijalankan ulang:** seluruh regresi `@tahap-1…4` (1308 tes). Tidak ada kode aplikasi yang berubah di PR ini, jadi angka baseline tetap 1308 (`@tahap-1` 186 · `@tahap-2` 258 · `@tahap-3` 118 · `@tahap-4` 746 menurut audit PR #48/#49).
+
+### D1.2 — Rencana uji nyata
+`docs/tahap-4/rencana-uji-nyata-gate-4.md` (draf, untuk auditor). **Batas jujur yang tertulis di dalamnya:**
+1. Tabel "skenario minimal" dari perintah Fase 1 **tidak ikut diterima** (teks terpotong) → skenario diturunkan dari Opsi B §2 butir 15, CCP 4.1–4.7, 3.3/3.4/3.6, G4/G5/G8, G3I-02/06, P48-1, OR-1. **Mohon bandingkan dengan tabel asli Anda.**
+2. Pengujian waktu memakai pengaturan `AI_REPLY_DELAY_MS` yang sudah ada (0 → 120000 → 600000) supaya ambil alih, kill switch, dan umur > 10 menit dapat dipicu manusia tanpa menghentikan worker.
+3. Batas biaya diuji dengan **menurunkan sementara** `AI_MONTHLY_BUDGET_USD` (membuktikan penegakan, bukan pemakaian USD 20).
+4. Notifikasi WhatsApp ke staf tim tidak dapat dinyatakan nyata sebelum template Meta disetujui.
+5. Kelulusan D-21 hanya dari set uji v0.5 dan dinilai auditor.
+
+### D1.3 — `scripts/bukti/q4.sql`
+- Satu sesi `BEGIN READ ONLY`; hanya hitungan dan label (tanpa isi chat, nama, nomor, token, isi catatan); meliputi flag, kill switch, channel/koneksi, agent + penempatan, Kartu Program/Jadwal Aktif (termasuk cut-off terdekat dan baris Buka yang sudah lewat), percakapan/pesan, event masuk, job/outbox, eskalasi + notifikasi tim, `ai_runs` (biaya kosong dihitung terpisah), biaya bulan berjalan, batas biaya, audit dalam jendela.
+- Baris pertama = stempel waktu server (UTC + WIB). Baris terakhir = `sha256_keluaran|…` dari semua baris sebelumnya.
+- **Terbukti simulasi** (database `teone_test`, 17 migrasi): dijalankan lewat `jalankan-q4.sh` → 67 baris, exit 0, hash baris terakhir **cocok** dengan `head -n -1 berkas | sha256sum`; uji negatif (satu baris diubah) → hash tidak cocok, sehingga perubahan terdeteksi. Pembungkus menolak berkas yang hash-nya tidak cocok.
+- **Batas jujur:** hash membuktikan berkas tidak diubah **setelah** dicetak, bukan siapa yang menjalankannya (G3I-02 a/c tetap butuh staf kedua dan stempel waktu penyimpanan di repository). Belum dicoba terhadap staging (`deploy-db-1`); kueri bergantung pada kolom 17 migrasi dan akan gagal jelas bila staging belum dimigrasi.
+- Rujukan jendela audit bawaan 3 jam; ubah dengan `-v jendela='6 hours'`.
+
+### D1.4 — belum dikerjakan
+Urutan usulan (masing-masing satu PR, di balik flag, lalu audit): **G3-A05** retensi tabel Tahap 3 (juga menutup P49-2/UU PDP, wajib sebelum data pelanggan asli) → **G3-T02** peringatan peran tanpa cakupan → **template manual dari inbox** (D-04; terbesar). Tidak dimulai agar tidak mencampur PR dokumen/skrip ini dengan kode yang harus diaudit.
+
+## 4. Temuan baru (dari persiapan ini)
+| ID | Prioritas | Temuan | Bukti | Tindakan | PIC | Status |
+|---|---|---|---|---|---|---|
+| F1-1 | **Tinggi** (jadwal) | **Jadwal Aktif nyata akan habis saat uji.** CSV 30 Nov: semua cut-off 3–18 Des. Pada 14 Des hanya TOTL6 batch 20, PHACCP JKT19, HR 22 yang terbuka; 17 Des tinggal HR. Uji `U1` butuh baris terbuka berharga+link; sisanya akan jatuh ke `waitlist` | `docs/tahap-4/data-j0-08/jadwal-aktif.csv` (kolom Cut-off) | Pemilik menerbitkan batch berikutnya **atau** uji 14–15 Des; cek q4 `jadwal_terbuka_pendekatan` sebelum mulai. (Set uji memakai waktu simulasi 26 Nov sehingga tidak terpengaruh) | Pemilik | Terbuka |
+| F1-2 | Sedang | Staging terakhir tercatat **14 migrasi** (1 Des), `main` punya **17** (0014 job `ai_reply`, 0015 eskalasi AI, 0016 notifikasi eskalasi) dan PR #49 belum ter-deploy; tanpa itu `ai_answers` tidak dapat diuji dan G3I-01/06 belum berlaku di staging | `terbit-kartu-jadwal-staging-2026-12-01.md` §1; `ls drizzle`; audit PR #48/#49 butir 3 | Backup → build image `main` terbaru → `db:migrate` (P1–P2 rencana) | Operator | Terbuka |
+| F1-3 | Sedang | Agent Chelsea dan knowledge Informasi Bisnis masih **draft** dan **belum ditempatkan** per 1 Des; uji AI tidak mungkin sebelum pemilik mengonfirmasi dan menerbitkan | `terbit-kartu-jadwal-staging-2026-12-01.md` §2 | Item pemilik #3 | Pemilik | Terbuka |
+| F1-4 | Sedang | **Template WhatsApp notifikasi tim** (D-42) belum diketahui disetujui Meta; tanpa itu U6 hanya membuktikan banner peringatan | ADR-0025 "Prasyarat operasional" | Ajukan template utility di WABA …186319 | Pemilik | Terbuka |
+| F1-5 | Rendah | Perintah Fase 1 D1.1 usang (ADR-0030 sudah dikerjakan sebagai ADR-0029) | bagian 3 D1.1 | Perbarui rencana fase | Pemilik/auditor | Terbuka |
+| F1-6 | Rendah | `eslint` mengeluarkan 1 peringatan lama (direktif `eslint-disable` tak terpakai) di `src/modules/automation/ai-context.ts:68` — sudah ada di `main`, bukan dari PR ini | `npx eslint .` pada `main` dan pada branch ini sama | Biarkan atau rapikan di PR kode berikutnya | Developer | Dicatat |
+| F1-7 | Info | Guard nomor operasional lokal memperingatkan G4/G5 (hash) tidak aktif — normal di sandbox tanpa secret; CI yang aktif | keluaran `guard:operational` | — | — | Dicatat |
+Ditinjau ulang, **tidak diubah:** OR-1 (biaya vs dashboard) tetap terbuka → U16; OR-5 (rotasi kunci enkripsi) di luar fase ini.
+
+## 5. Langkah pemilik — status (Fase 1)
+Tidak ada laporan dari pemilik diterima developer; kolom diisi pemilik, bukan developer.
+| # | Langkah | Target | Status | Catatan / bukti |
+|---|---|---|---|---|
+| O1 | Lembar uji v0.5 + kunci jawaban selesai bersama auditor; kunci di luar repository (D-33). **Blokir nomor satu** | ≤ 11 Des | ☐ belum dilaporkan | Developer **tidak boleh** menerima/menyimpan kunci |
+| O2 | Kunci API OpenRouter staging di secret store server; batas USD 20 (D-09) aktif | sebelum 14 Des | ☐ belum dilaporkan | Probe 1 Des sudah berhasil (`uji-sambung-openrouter-2026-12-01.md`); lakukan pemeriksaan ulang P4 |
+| O3 | Konfirmasi isi agent Chelsea + knowledge Informasi Bisnis sebelum terbit | sebelum 14 Des | ☐ belum dilaporkan | F1-3 |
+| O4 | Mulai tinjauan D-18 production bersama penasihat hukum | mulai Fase 1 | ☐ belum dilaporkan | Syarat sebelum data pelanggan asli masuk |
+| O5 | (tambahan) Terbitkan batch Jadwal Aktif berikutnya | sebelum 14 Des | ☐ | F1-1 |
+| O6 | (tambahan) Ajukan template notifikasi tim ke Meta | segera | ☐ | F1-4 |
+
+## 6. Posisi pendahuluan untuk laporan Jumat (D1.5) — 4 Des
+- **Selesai:** D1.1 (sudah ada dan diverifikasi ulang), D1.2 draf, D1.3.
+- **Terlambat / belum mulai:** D1.4 (3 PR); semua langkah pemilik belum dilaporkan.
+- **Apakah audit Gate 4 ≤ 31 Des masih realistis? — Bersyarat, saya tidak dapat menyatakan "ya".** Kebergantungan kritis (O1, F1-1, F1-3, F1-4) ada di pemilik/auditor dan belum terkonfirmasi; jendela uji nyata hanya **14–18 Des**, lalu `docs/reports/tahap-4.md` (butir 16) ditulis 26–31 Des termasuk libur akhir tahun, dan **tiga PR D1.4 harus diaudit sebelum 6 Jan** (D-14). Titik putus: bila lembar v0.5 belum ada pada **11 Des**, set uji D-21 (4.3) tidak dapat selesai → pilih Gate 4 "LANJUT TERBATAS" tanpa 4.3 atau menggeser jadwal secara tertulis (D-28).
+
+## 7. Hasil pengujian (dipisahkan)
+| Kelompok | Isi |
+|---|---|
+| **Nyata (Meta/OpenRouter/staging)** | **Tidak ada** pada laporan ini |
+| **Simulasi** | 104 tes (3 berkas) lulus; `q4.sql` + `jalankan-q4.sh` diuji di DB lokal (hash cocok, perubahan terdeteksi); `guard:operational` lulus (634 berkas), `guard:set-uji` bersih (635), `scan:secrets` lulus (634), `guard:workflows` valid, `eslint` 0 galat (1 peringatan lama F1-6) |
+| **Belum dapat diuji** | Semua skenario `U*`, `S*`, `R1` di rencana; `q4.sql` terhadap staging; gitleaks seluruh riwayat (tidak dijalankan di sandbox; CI GitHub yang menjalankan) |
+
+## 8. Perubahan database / environment
+**Tidak ada migrasi, tabel, kolom, flag, atau variabel baru.** Staging dan production tidak disentuh. Berkas baru: `docs/tahap-4/rencana-uji-nyata-gate-4.md`, `scripts/bukti/q4.sql`, `scripts/bukti/jalankan-q4.sh`, laporan ini.
+
+## 9. Asumsi
+D-09, D-39 (batas biaya), D-26 (umur 10 menit; `AUTOMATION_MAX_AGE_MS` ASUMSI teknis), D-21 (ambang), D-25/D-27 (jadwal dari baris terbuka), D-42. **ASUMSI baru (perlu keputusan pemilik):** jatah biaya per pos pada rencana bagian 4.
+
+## 10. Bukti nomor operasional dan Halo AI tidak diubah
+Tidak ada akses Meta, nomor operasional (…196319, …246319), atau Halo AI dari pekerjaan ini; tes yang dijalankan memakai Graph/provider tiruan (tidak ada panggilan ke Meta atau OpenRouter); `guard:operational` lulus. Pernyataan ini hanya mencakup pekerjaan developer di sandbox, bukan keadaan staging/Meta.
+
+## 11. Prasyarat berikutnya
+O1–O3 + O5–O6, lalu persetujuan auditor atas rencana → P1–P15 → pelaksanaan 14–18 Des → `docs/reports/bukti/gate-4-uji-nyata-<tanggal>.md` → `docs/reports/tahap-4.md`.
