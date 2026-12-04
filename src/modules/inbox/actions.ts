@@ -164,7 +164,7 @@ export async function assignConversation(ctx: Ctx, conversationId: string, patch
 }
 
 /**
- * Mengalihkan percakapan ke tim lain DI PERCAKAPAN YANG SAMA (D-22, ASUMSI). Anggota tim tujuan mendapat akses ke PERCAKAPAN INI SAJA —
+ * Mengalihkan percakapan ke tim lain DI PERCAKAPAN YANG SAMA (D-22, Diputuskan 26 Nov 2026). Anggota tim tujuan mendapat akses ke PERCAKAPAN INI SAJA —
  * bukan seluruh channel (kontrak inti #1). Akses tim sebelumnya dicabut; seluruh perubahan teraudit.
  */
 export async function transferConversation(ctx: Ctx, conversationId: string, p: { teamId: string; strayLead?: boolean; note?: string; expectedVersion: number }) {
