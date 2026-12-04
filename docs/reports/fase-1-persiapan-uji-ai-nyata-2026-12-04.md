@@ -38,7 +38,7 @@ Test yang menjawab syarat: `tahap3-killswitch-outbox` "REPRODUKSI AUDITOR: baris
 ### D1.2 — Rencana uji nyata
 `docs/tahap-4/rencana-uji-nyata-gate-4.md` (draf, untuk auditor). **Batas jujur yang tertulis di dalamnya:**
 1. Tabel "skenario minimal" dari perintah Fase 1 **tidak ikut diterima** (teks terpotong) → skenario diturunkan dari Opsi B §2 butir 15, CCP 4.1–4.7, 3.3/3.4/3.6, G4/G5/G8, G3I-02/06, P48-1, OR-1. **Mohon bandingkan dengan tabel asli Anda.**
-2. Pengujian waktu memakai pengaturan `AI_REPLY_DELAY_MS` yang sudah ada (0 → 120000 → 600000) supaya ambil alih, kill switch, dan umur > 10 menit dapat dipicu manusia tanpa menghentikan worker.
+2. Pengujian waktu memakai pengaturan `AI_REPLY_DELAY_MS` yang sudah ada (urutan akhir setelah D-43: **30000 → 120000 → 600000 → kembali 30000**; semula ditulis 0 → 120000 → 600000) supaya ambil alih, kill switch, dan umur > 10 menit dapat dipicu manusia tanpa menghentikan worker.
 3. Batas biaya diuji dengan **menurunkan sementara** `AI_MONTHLY_BUDGET_USD` (membuktikan penegakan, bukan pemakaian USD 20).
 4. Notifikasi WhatsApp ke staf tim tidak dapat dinyatakan nyata sebelum template Meta disetujui.
 5. Kelulusan D-21 hanya dari set uji v0.5 dan dinilai auditor.
@@ -102,14 +102,22 @@ O1–O3 + O5–O6, lalu persetujuan auditor atas rencana → P1–P15 → pelaks
 
 ## 12. Pembaruan 4 Des (sore) — tinjauan auditor PR #51 diterapkan
 Auditor (PR #51) **menyetujui rencana dengan perubahan**: tabel M1–M21, skenario baru U17–U21 dan U12c, perubahan P-1…P-6. Semua diterapkan di `docs/tahap-4/rencana-uji-nyata-gate-4.md` (revisi 2). Tiga hal yang developer **beda dari saran auditor** dan menunggu persetujuannya (ditandai **[USULAN-DEV]** di rencana):
-1. **U19 (pesan beruntun) dipindah ke `delay=120000`.** Pada `delay=0` job pertama langsung jalan; dua jawaban di sana sah, bukan cacat.
+1. **U19 (pesan beruntun) dipindah ke `delay=120000`.** Pada `delay=0` job pertama langsung jalan; dua jawaban di sana sah, bukan cacat. *(Diperbarui 4 Des: D-43 menetapkan production `30000`; lihat §14.)*
 2. **P-4 (matikan worker 11 menit) tidak membuktikan G3I-06.** Menurut kode (`ingest.ts` → `dispatchOutbox` inline), job tidak tertunda oleh worker mati; dengan `WORKER_INLINE=false` yang tertunda adalah pemrosesan event dan yang menolak adalah pemeriksaan umur **saat ingest** (D-26). Variasi utama G3I-06 = `delay=600000` (umur selalu > 10 menit); variasi worker mati dijalankan tetapi diberi label jalur D-26.
 3. **Jadwal Aktif harus dibekukan sebelum kunci NYATA final** (rencana §8). Ditambahkan `jadwal_sidik_sha256` di `q4.sql`; diuji di DB salinan: stabil bila tidak ada perubahan, berubah saat baris ditambah atau ditutup, tidak memuat catatan internal. Basis data juga menolak edit baris terbit (harus kembali ke draft dan terbit ulang, versi naik).
 Angka set uji: lembar v0.5 menurut auditor = **130 soal (79 NYATA, 51 FIKTIF)**; runbook diperbarui (1170 keputusan terburuk ⇒ ±USD 58,50 bila biaya tak diketahui). **Developer belum melihat lembar v0.5** dan sengaja tidak memintanya (menjaga set uji tetap buta dari pembangun); verifikasi format dilakukan operator lewat dry-run.
 
 ## 13. Pembaruan 4 Des (malam) — persetujuan auditor atas [USULAN-DEV] dan dua catatan runbook diterapkan
 Auditor (PR #51 §6) **menyetujui ketiga [USULAN-DEV]**; rencana menjadi **revisi 3** dan **menggantikan butir 2–3 di §12**:
-1. **U19 → kelompok B**, ditambah **U19-obs** (satu kali pada `delay=0`, dicatat apa adanya, bukan kriteria lulus). Keputusan production memakai jeda pendek (mis. 15–20 dtk) tetap **terbuka, milik pemilik**.
+1. **U19 → kelompok B**, ditambah **U19-obs** (satu kali pada `delay=0`, dicatat apa adanya, bukan kriteria lulus). *(Butir "terbuka" soal jeda production sudah **ditutup oleh D-43**: production `30000`; lihat §14.)*
 2. **U13:** variasi 1 (`delay=600000`) membuktikan titik prasyarat job; variasi 2 (`WORKER_INLINE=false`, worker mati) diberi label **"G3I-06 di titik pembuatan job" (`createAiReplyJob`)**. Koreksi atas §12 butir 2: yang menolak pada variasi 2 **bukan** pemeriksaan umur saat ingest (D-26) melainkan `createAiReplyJob`. Titik komit setelah model tidak dapat dipicu nyata; buktinya tetap simulasi (PR #49, mutasi M2).
 3. **Sidik Jadwal Aktif = bukti, bukan prasyarat kunci.** Klaim "jadwal harus dibekukan sebelum kunci final" (§12 butir 3) **dicabut**: kunci v0.5 final dan tidak bergantung pada Jadwal Aktif staging; beda sidik cukup dicatat.
 Dua catatan runbook (`docs/tahap-4/runbook-set-uji.md`): (a) `--now 2026-12-14T10:00:00+07:00` ditulis eksplisit pada dry-run, uji kecil, dan semua run penuh — kode **tidak diubah** (bawaan harness tetap 26 Nov); (b) pembagian ulangan: model utama `--repeat 3`, model pembanding `--repeat 1`, dijalankan sebagai **dua run dengan folder `--out` terpisah** karena harness belum mendukung `--repeat` per model. Dengan 1 utama + 2 pembanding = 650 keputusan (±USD 32,50 bila biaya tak diketahui) — **masih di atas USD 20**, jadi S2 tetap wajib dan jumlah model/soal mungkin harus dikurangi. Status: **Dibuat, belum dijalankan** (dokumen); tidak ada hasil uji.
+
+## 14. Pembaruan 4 Des (malam) — selaras D-43 (PR #52 revisi 4; temuan audit R52-01…R52-05)
+- **Jeda balasan:** production dan staging `AI_REPLY_DELAY_MS=30000` (D-43, keputusan pemilik; nilai env, bukan kode). Urutan nilai env pada uji 14–17 Des: **30000 (A) → 120000 (B) → 600000 (C) → kembali 30000**. Klaim "0 → 120000 → 600000" di §12 dan sebelumnya tidak berlaku lagi.
+- **Kelompok A kini `30000`**, dengan aturan tunggu ±45 dtk. Ditambah **U19-prod** (kriteria lulus: tepat 1 jawaban, job pertama `digantikan_pesan_baru`, 0 duplikat, `ai_run jawab` +1 [maks +2]). **U19-obs** (`delay=0`) menjadi **opsional**, tanpa kriteria.
+- Pemulihan akhir = **30000** (rencana §6, P13, jadwal).
+- Atribusi angka soal v0.5 ("130 = 79 NYATA + 51 FIKTIF") = **menurut auditor (4 Des)**.
+- Pemetaan alasan eskalasi → tim di draf form tetap **USULAN** (prasyarat P16 untuk pemilik).
+- **Catatan konsistensi (tidak saya ubah):** `docs/decisions.md` D-43 masih menulis "rencana Gate 4: A=0, B=120000, C=600000". Rencana revisi 4 memakai **A=30000** sesuai perintah audit; baris D-43 itu perlu diselaraskan oleh pemilik/auditor.

@@ -25,9 +25,9 @@
 |---|---|---|
 | `lead_b2b`, `haccp_akhir` | Kemitraan | B2B / in-house (Job 2) |
 | `waitlist`, `komersial`, `bantuan_pendaftaran`, `minta_manusia`, `di_luar_knowledge`, `tanya_identitas`, `batas_balasan_ai`, `default` | Admisi | Tim yang menangani calon peserta |
-| `keluhan` | tim keluhan/Hotline **bila ada di staging**, jika tidak ada → Admisi | Pilih satu, tulis keputusannya |
+| `keluhan` | tim keluhan/Hotline **bila ada di staging**, jika tidak ada → Admisi | Pilih satu, tulis keputusannya. **Keputusan pemilik: [ISI]** |
 
-- `timId` wajib tim yang benar-benar ada di staging dan punya anggota yang bisa menerima notifikasi. Alasan tanpa tim = eskalasi gagal tersalurkan (bukan terkirim diam-diam).
+- **Prasyarat sebelum 14 Des (rencana uji Gate 4, P16):** `timId` wajib tim yang benar-benar ada di staging dan punya anggota yang bisa menerima notifikasi; seluruh pemetaan di atas tetap **USULAN** sampai pemilik mengisi keputusannya. Alasan tanpa tim = eskalasi gagal tersalurkan (bukan terkirim diam-diam).
 - **Pesan pengantar: biarkan bawaan (D-30).** Teks di spec ("Tim kami menghubungi maksimal 2 jam kerja") **tidak boleh dipakai**: tidak ada janji waktu (D-15/D-30, aturan 4 prompt sistem).
 
 ## 3. Isi kolom Instruksi (salin utuh; ±1.700 karakter, batas 20.000)
