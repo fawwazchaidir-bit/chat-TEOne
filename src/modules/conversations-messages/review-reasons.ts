@@ -5,7 +5,7 @@
 export const REVIEW_REASON = {
   /** Waktu pesan tidak dapat dibuktikan saat AI Aktif (kontrak inti #4; Tahap 3 §9). */
   urutanTidakPasti: "urutan_tidak_pasti",
-  /** D-26: waktu terbukti, tetapi pesan tiba lebih dari 10 menit setelah waktunya (`AUTOMATION_MAX_AGE_MS`). */
+  /** D-26: waktu terbukti, tetapi pesan sudah berumur lebih dari 10 menit (`AUTOMATION_MAX_AGE_MS`) — terlambat tiba (ingest) ATAU tertahan di sistem (outbox/job/titik komit; ADR-0029). Satu kode, dua sebab: pembedaan sebab belum dibuat. */
   pesanTerlambat: "pesan_terlambat",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];

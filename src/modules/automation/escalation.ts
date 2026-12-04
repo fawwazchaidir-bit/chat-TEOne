@@ -7,14 +7,14 @@
  * Pelanggan diam 24 jam (D-31): `sweepSilentConversations` mencatat TIDAK_ADA_RESPON (P3) TANPA pesan dan tanpa mengubah status AI.
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { aiEscalations, contactIdentities, conversationTeamAccess, conversations, messages, teams } from "@/db/schema";
+import { aiEscalations, automationJobs, contactIdentities, conversationTeamAccess, conversations, messages, teams } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
 import { renderIntro, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateWindow, executeSend, recipientAllowed, setAiState } from "@/modules/conversations-messages";
+import { automationEligible, evaluateWindow, executeSend, recipientAllowed, setAiState } from "@/modules/conversations-messages";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildSummary, type EscalationSummary, type ModelSummaryData } from "./escalation-summary";
 import { validateContentOnly } from "./ai-output";
@@ -120,6 +120,14 @@ export async function sendIntro(escId: string, o: { text: string; now?: () => Da
       const [adm] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, conv.id), eq(messages.direction, "keluar"), sql`${messages.source} IN ('te_one','whatsapp_business_app')`, sql`${messages.receivedAt} >= ${esc.createdAt}`)).limit(1);
       if (adm) return { stop: "admin_sudah_membalas" };
       if (bad) return { stop: `teks_pengantar_tidak_sah:${bad}` };
+      // ADR-0029 (G3I-06, kontrak inti #6): pengantar adalah pengiriman otomatis ke pelanggan, jadi umur pesan pemicu dinilai ULANG tepat sebelum dicatat
+      // (model yang lambat tidak boleh membuat pengantar untuk pesan > 10 menit terkirim). Fail-closed bila pesan pemicu tidak dapat dibuktikan. Eskalasi
+      // internal (AI Off, routing, notifikasi staf) tetap berlaku; hanya pesan ke pelanggan yang ditahan.
+      const [trig] = esc.jobId
+        ? await tx.select({ ts: messages.providerTs }).from(automationJobs).innerJoin(messages, eq(messages.id, automationJobs.triggerMessageId)).where(eq(automationJobs.id, esc.jobId))
+        : [];
+      if (!trig?.ts) return { stop: "pesan_pemicu_tidak_terbukti" };
+      if (!automationEligible(trig.ts, o.now?.() ?? new Date())) return { stop: "terlalu_lama" };
       const ks = await checkAutomation({ channelId: conv.channelId, feature: "ai_reply", chatId: conv.id }, tx);
       if (ks.blocked) return { stop: `kill_switch:${ks.by}` };
       if (!evaluateWindow(conv.lastCustomerMessageAt, now).open) return { stop: "jendela_tertutup" };

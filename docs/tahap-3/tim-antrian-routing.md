@@ -11,7 +11,7 @@
 
 ## Pengalihan ke tim lain di percakapan yang sama (D-22, ASUMSI)
 Contoh: lead nyasar di **Hotline** dialihkan ke **Tim Admisi**; pelanggan **tidak diminta pindah nomor**; balasan tetap keluar lewat nomor channel asal.
-`POST /api/v1/conversations/:id/transfer` (izin `chat.transfer`): mencabut akses tim sebelumnya, memberi akses ke tim tujuan, melepas PIC bila bukan anggota tim tujuan, opsional menandai *Lead Nyasar* + catatan; satu transaksi + audit `conversation.transferred`.
+`POST /api/v1/conversations/:id/transfer` (izin `chat.transfer`): mencabut akses tim sebelumnya, memberi akses ke tim tujuan, melepas PIC bila bukan anggota tim tujuan, opsional menandai *Lead Nyasar* + catatan; satu transaksi + audit `conversation.transferred`. Catatan pengalihan disimpan sebagai **catatan internal percakapan** (`conversation_notes`, append-only, izin `chat.note`/`chat.transfer`); audit hanya memuat panjangnya (`noteLength`), bukan isinya (ADR-0029, G3I-01).
 
 ### Aturan akses percakapan yang dialihkan (inti)
 1. Anggota tim tujuan memperoleh akses **hanya ke percakapan yang dialihkan** — **bukan** ke seluruh channel dan **bukan** ke percakapan lain di channel yang sama.

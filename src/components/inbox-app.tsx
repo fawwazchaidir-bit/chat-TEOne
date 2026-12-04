@@ -330,7 +330,7 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
 
 /** Alasan tanda "perlu ditinjau" (nilai = `REVIEW_REASON` di modul conversations-messages; tidak diimpor karena berkas ini komponen klien). */
 function reviewReasonText(flag: string): string {
-  if (flag === "pesan_terlambat") return "Pesan pelanggan tiba lebih dari 10 menit setelah waktunya, sehingga otomatisasi TIDAK memprosesnya (D-26).";
+  if (flag === "pesan_terlambat") return "Pesan pelanggan sudah berumur lebih dari 10 menit saat akan diproses otomatis (terlambat tiba, atau sistem sempat tertunda), sehingga otomatisasi TIDAK memprosesnya (D-26).";
   if (flag === "urutan_tidak_pasti") return "Urutan/waktu pesan tidak dapat dipastikan sehingga otomatisasi TIDAK memprosesnya.";
   return "Percakapan ini ditandai untuk ditinjau.";
 }
