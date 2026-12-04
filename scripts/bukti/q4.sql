@@ -65,6 +65,11 @@ with q(ord, line) as (
     || ' versi_terbit=' || coalesce((select max(v.version_no)::text from ai_agent_versions v where v.agent_id = a.id and v.status = 'terbit'), '-')
     || ' draft=' || exists (select 1 from ai_agent_versions v where v.agent_id = a.id and v.status = 'draft')
     from ai_agents a
+  -- 302: pemetaan alasan eskalasi -> tim pada versi TERBIT (nama tim saja; tanpa teks pesan)
+  union all select 302, 'agent_eskalasi ' || a.name || ' v' || v.version_no || ' ' || (e.item->>'alasan') || '|' || coalesce((select t.name from teams t where t.id::text = e.item->>'timId'), 'TANPA_TIM')
+    from ai_agent_versions v join ai_agents a on a.id = v.agent_id
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(v.config->'eskalasi') = 'array' then v.config->'eskalasi' else '[]'::jsonb end) as e(item)
+    where v.status = 'terbit'
   union all select 301, 'penempatan ' || c.name || '|' || a.name
     from ai_channel_agents p join channels c on c.id = p.channel_id join ai_agents a on a.id = p.agent_id where p.ended_at is null
 
