@@ -77,7 +77,7 @@ Pelanggan di luar topik: jawab sopan satu kalimat, lalu kembali ke program.
 
 - [ ] Nama lembaga dan deskripsi singkat layanan.
 - [ ] Jam operasional (Senin–Minggu 08.00–21.30 WIB) ditulis sebagai fakta **jam layanan**, tanpa kalimat janji waktu respons.
-- [ ] Alamat kantor: tulis hanya bila boleh diberikan ke pelanggan. Model dilarang menulis alamat; jika alamat harus bisa disebut, ini butuh keputusan pemilik (aturan prompt sistem perlu dibahas, bukan dilewati).
+- [ ] Alamat kantor: **keputusan pemilik 4 Des: alamat boleh dibagikan ke pelanggan.** Namun kode saat ini menolaknya di tiga lapis: prompt sistem aturan 2 (`ai-context.ts`), penyamaran `[ALAMAT]` (`privacy.ts`), dan penjaga keluaran `data_pribadi` (`ai-output.ts`, juga untuk brief). Mengisinya di knowledge/instruksi **tidak** membuat Chelsea menyebutnya; jawabannya ditahan. Selama kode belum diubah, pertanyaan alamat dieskalasi (`di_luar_knowledge`). Perubahan kode: lihat §6.
 - [ ] Kebijakan: nomor telepon/WhatsApp tidak diberikan; bantuan lanjutan lewat tim di percakapan yang sama.
 - [ ] Tidak ada harga, promo, diskon, atau jadwal di knowledge (semua itu hanya dari Kartu Program + jadwal).
 - [ ] Status dokumen: Disetujui → Terbit → ditempatkan ke agent Chelsea.
@@ -89,3 +89,13 @@ Pelanggan di luar topik: jawab sopan satu kalimat, lalu kembali ke program.
 3. Pemeriksaan D-10 (`identityDenialProblems`) lolos: instruksi tidak menyangkal sebagai AI.
 4. Chelsea ditempatkan ke channel uji (bukan Admisi/Hotline), `ai_agents` aktif, `ai_answers` tetap mati sampai uji dimulai sesuai rencana.
 5. Catat hasilnya (tangkapan layar, nomor versi agent) untuk dilaporkan ke developer. Rujukan sumber: berkas `agent-spec.md` beserta sha256-nya dicatat di kolom rujukan.
+
+## 6. Alamat kantor boleh dibagikan — jalur perubahan kode (USULAN, belum dikerjakan)
+
+Keputusan pemilik (4 Des): alamat kantor boleh diberikan ke pelanggan. Status: **Belum dibuat.**
+
+Usulan desain, mengikuti pola tautan resmi (kode yang menyisipkan, bukan model):
+1. Satu nilai "alamat kantor resmi" di pengaturan organisasi (diisi pemilik, bukan teks bebas dari model).
+2. Model hanya memilih `sertakan_alamat=true`; sistem menambahkan teks alamat persis. Model tetap dilarang menulis alamat sendiri, sehingga penjaga `data_pribadi` tidak dilonggarkan.
+3. Uji: alamat hanya muncul bila disisipkan sistem; alamat karangan model tetap ditolak; alamat tidak ikut terkirim ke provider AI; regresi penuh.
+4. Butuh ADR (menyentuh pipeline jawab Tahap 4) dan keputusan jadwal: dikerjakan **sebelum** uji nyata 14 Des atau sesudah Gate 4. Usulan: sesudah, kecuali pemilik menilai ini wajib untuk kriteria lulus. Jika sesudah, Gate 4 mencatat "pertanyaan alamat dieskalasi" sebagai perilaku sah.
