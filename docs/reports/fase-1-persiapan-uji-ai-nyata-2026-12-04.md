@@ -74,7 +74,7 @@ Tidak ada laporan dari pemilik diterima developer; kolom diisi pemilik, bukan de
 | O3 | Konfirmasi isi agent Chelsea + knowledge Informasi Bisnis sebelum terbit | sebelum 14 Des | ☐ belum dilaporkan | F1-3 |
 | O4 | Mulai tinjauan D-18 production bersama penasihat hukum | mulai Fase 1 | ☐ belum dilaporkan | Syarat sebelum data pelanggan asli masuk |
 | O5 | (tambahan) Terbitkan batch Jadwal Aktif berikutnya | sebelum 14 Des | ☐ | F1-1 |
-| O6 | (tambahan) Ajukan template notifikasi tim ke Meta | segera | ☐ | F1-4 |
+| O6 | (tambahan) Ajukan template notifikasi tim ke Meta | segera | ☑ **Diajukan 4 Des 2026** (laporan pemilik + tangkapan layar WhatsApp Manager): nama `eskalasi_tim`, bahasa Indonesian, kategori **Utilitas**, status **Sedang ditinjau** (Meta). **Belum disetujui; belum terbukti nyata.** WABA hanya memuat nomor Kemitraan (…186319), terpisah dari Admisi. Nama WABA "Admisi Trilogika Edutama" (membingungkan; nama tampilan nomor Kemitraan juga sama) | F1-4. **Temuan baru F1-8:** banner Meta "Metode pembayaran yang valid tidak ada" pada WABA ini ⇒ pesan yang dimulai pihak kita (notifikasi staf) tidak dapat dikirim sampai metode pembayaran ditambahkan (keputusan keuangan pemilik); balasan AI ke pelanggan (dalam jendela layanan) tidak terpengaruh. Prasyarat U4–U7/M4 |
 
 ## 6. Posisi pendahuluan untuk laporan Jumat (D1.5) — 4 Des
 - **Selesai:** D1.1 (sudah ada dan diverifikasi ulang), D1.2 draf, D1.3.
