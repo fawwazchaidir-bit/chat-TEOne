@@ -83,7 +83,7 @@ async function attachMedia(tx: Executor, messageId: string, channelId: string, m
 const idsOf = (waId: string | null, userId: string | null): IdentityInput[] => [...(waId ? [{ type: "wa_id" as const, value: waId }] : []), ...(userId ? [{ type: "user_id" as const, value: userId }] : [])];
 
 /**
- * D-05 (ASUMSI, default usulan): pesan keluar BARU dari WhatsApp Business App → AI Off pada chat itu. Event lama/duplikat TIDAK boleh
+ * D-05 (Diputuskan 26 Nov 2026; usulan default diterima): pesan keluar BARU dari WhatsApp Business App → AI Off pada chat itu. Event lama/duplikat TIDAK boleh
  * membalik status yang sudah diperbarui: hanya echo baru (bukan duplikat) yang waktunya TERBUKTI dan SETELAH batas aktivasi ulang yang berlaku.
  */
 async function echoTurnsAiOff(tx: Executor, conversationId: string, ts: Date | null) {
@@ -188,7 +188,7 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
       const r = await insertMessage(tx, { conversationId, channelId, direction: "keluar", source: "whatsapp_business_app", msg: m, status: "terkirim" });
       if (!r.inserted) return noop;
       await applyStatusesToMessage(tx, channelId, m.id); // status yang datang LEBIH DULU dari pesannya diterapkan sekarang
-      await echoTurnsAiOff(tx, conversationId, m.ts ? new Date(m.ts) : null); // D-05 (ASUMSI): pesan keluar baru dari HP → AI Off
+      await echoTurnsAiOff(tx, conversationId, m.ts ? new Date(m.ts) : null); // D-05 (Diputuskan 26 Nov 2026): pesan keluar baru dari HP → AI Off
       await touchConversation(tx, conversationId, m.ts ? new Date(m.ts) : new Date(), null); // BUKAN pesan pelanggan → jendela tidak berubah
       const after: (() => Promise<void>)[] = [];
       if (r.downloadable) { const job = await attachMedia(tx, r.id, channelId, m.media, "download"); if (job) after.push(job); }
