@@ -15,3 +15,14 @@ bc7836d122b525309c4bbedfbe93a6237ad7d692b5f97e0d9a3c68b61660f7fe  penilaian-haik
 3d2283d27aebaf1f46222a62b703d51688c2bd020d6517f33b55704df33f68f5  set-uji-ai-chelsea.csv
 517a251e524e53b78bf4a8cc09a84cc923f360a5f498fc3ece278e11da4b38a7  set-uji-ai-chelsea.xlsx
 ```
+
+## Set uji v0.5 — 4 Des 2026 (dipakai untuk keputusan D-21)
+- **Di repository:** `lembar-uji-buta-chelsea-v0.5.xlsx` — hanya soal (130: NYATA 79, FIKTIF 51) dan sheet `Jadwal_FIKTIF` (12 baris CONTOH, tautan `contoh.invalid`). Diselaraskan ke kartu 29 Nov–2 Des 2026 (J8-13): soal baru KOP, KPW, HACCP dapur, PHACCP, `tanya_identitas`, dan pemilihan alasan eskalasi per pengantar (D-30). Lolos pembaca lembar harness dan `guard:set-uji`.
+- **Kunci dan cara menilai:** dipegang pemilik di luar repository dan di luar server staging. Salinan auditor sudah dihapus (4 Des 2026), demikian pula salinan arsip v0.4 milik auditor.
+- `--now` yang dianjurkan: `2026-12-14T10:00:00+07:00` (paket FIKTIF sah untuk 21 Nov 2026–17 Jan 2027, kecuali hari yang sama dengan cut-off FIKTIF).
+- Batas harness: pesan pengantar per alasan dikirim aplikasi setelah eskalasi tercatat, jadi tidak tampil di hasil harness — diverifikasi di UAT/uji nyata Gate 4; `batas_balasan_ai` diuji lewat U20 rencana Gate 4.
+- Integritas (SHA-256):
+```
+7b00b5dc8d51037b022cefbc000a8c2c7a47b7f9b18037e68b0dd7233815b213  lembar-uji-buta-chelsea-v0.5.xlsx
+f2fcfaec3434ad335654eb348fbc1014b3800d3ef710a721c0869c3f693a060c  arsip-kunci-set-uji-chelsea-v0.5.zip (dipegang pemilik)
+```
