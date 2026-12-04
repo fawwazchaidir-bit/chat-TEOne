@@ -16,7 +16,7 @@ import { safeErrorLabel } from "@/lib/safe-error";
 import { writeAudit } from "@/modules/audit";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, recipientAllowed, setAiState } from "@/modules/conversations-messages";
+import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, markMessageTooOldForReview, recipientAllowed, setAiState } from "@/modules/conversations-messages";
 import { evaluateReplyLimit } from "./reply-limit";
 import { ACTOR, cancelJob, setJob } from "./job-util";
 import { runAiReplyJob, type AiReplyDeps } from "./ai-reply";
@@ -67,8 +67,12 @@ export async function runAutomationJob(jobId: string, deps: AiReplyDeps = {}): P
       if (conv.aiVersion !== job.aiVersion) return { cancel: "versi_berubah" };
       const [m] = await tx.select().from(messages).where(eq(messages.id, job.triggerMessageId));
       if (!m) return { cancel: "pesan_pemicu_tidak_ada" };
-      const el = evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs } });
-      if (!el.eligible) return { cancel: `tidak_layak:${el.reason}` };
+      // ADR-0029 (G3I-06): umur pesan dinilai terhadap jam server SAAT INI, di dalam transaksi yang mengunci percakapan.
+      const el = evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now: new Date() });
+      if (!el.eligible) {
+        if (el.reason === "terlalu_lama") await markMessageTooOldForReview(tx, conv.id); // tidak kirim, tidak retry; ditandai tinjau (D-26)
+        return { cancel: `tidak_layak:${el.reason}` };
+      }
       if (!evaluateWindow(conv.lastCustomerMessageAt).open) return { cancel: "jendela_tertutup" };
       // D-29: batas balasan AI per percakapan per jam → AI Off + eskalasi ke admin (dalam transaksi yang sama; percakapan terkunci).
       const rl = await evaluateReplyLimit(tx, conv.id);

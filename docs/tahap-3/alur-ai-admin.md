@@ -22,6 +22,8 @@
 ## Aktivasi ulang dan batas
 Saat diaktifkan, sistem mencatat `ai_boundary_at = sekarang`. **Hanya pesan pelanggan baru dengan waktu provider setelah batas** yang layak diproses. **Tidak layak:** pesan lama, history, duplikat, event terlambat yang waktunya sebelum/tepat pada batas, pesan keluar/echo. **Waktu tak terbukti** saat AI Aktif → percakapan diberi penanda **"Perlu ditinjau"** (`urutan_tidak_pasti`) dan **tidak diproses** (ragu → jangan kirim). Admin menandai "sudah ditinjau" (teraudit); mengambil alih juga membersihkannya.
 
+**Umur pesan (D-26, ADR-0029):** pesan pelanggan yang waktu provider-nya lebih dari **10 menit** sebelum jam server TIDAK layak (`terlalu_lama`) dan dinilai ulang di **pembuatan job** serta **titik komit** — bukan hanya saat ingest. Jika outbox/worker tertunda lama, tidak ada balasan otomatis yang terlambat terkirim; percakapan ditandai "Perlu ditinjau" (`pesan_terlambat`) bila AI Aktif dan tanda lain belum ada.
+
 ## Pencegahan benturan AI–admin
 Titik komit pengiriman otomatis dan pengambilalihan admin mengunci **baris percakapan yang sama**, jadi hanya satu yang menang:
 1. **Admin lebih dulu** → versi AI berubah → job **dibatalkan** (0 pesan AI terkirim). Job tertunda milik versi lama dibatalkan di transaksi yang sama; pemeriksaan ulang versi/status tepat sebelum kirim adalah lapis kedua.
