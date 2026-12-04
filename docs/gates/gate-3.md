@@ -161,9 +161,9 @@ Staging di-deploy dari                                     : cd2e0c3 (TEONE_TAG=
 Image app   : teone-app:staging-cd2e0c3   id sha256:5cf84081901812531ef52cd244ab33e9864b3e844c90c6efcc0bd0bbf9fc6897  label revision cd2e0c3
 Image tools : teone-tools:staging-cd2e0c3 id sha256:9d26129763cea3e0fefdb116a8f38cceb4ae2e115880c46156b4d82834734723  label revision cd2e0c3
 Backup titik-kembali staging : ada (dinyatakan pemilik) — nama set "backup-teone-staging"; checksum: BELUM DITERIMA auditor
-Tag tahap-3-diterima-terbatas : BELUM ADA di remote — dibuat pemilik pada cd2e0c3 (pembuatan tag dari sesi auditor ditolak akses GitHub, 403)
+Tag tahap-3-diterima-terbatas : ADA di remote → cd2e0c3fe1efe70218efdb6be1e4e750c2cc8254 (dibuat pemilik lewat GitHub Release pre-release, 4 Des 2026; diperiksa auditor dengan git ls-remote)
 ```
 
 - Revisi image = commit yang diusulkan untuk tag, jadi tag, image, dan backup menunjuk keadaan yang sama.
 - Formulir 3 Des ("Tag: belum", "Backup: belum") tidak diubah; bagian ini memperbaruinya. Gate 3 tetap **LANJUT TERBATAS** sampai butir 1 formulir (CCP 3.3, 3.6, G8 nyata) terbukti di uji nyata Gate 4.
-- Sisa yang ditunggu: checksum set backup, dan konfirmasi tag terlihat di remote (`git ls-remote --tags origin tahap-3-diterima-terbatas` → `cd2e0c3…`).
+- Sisa yang ditunggu: checksum set backup.
