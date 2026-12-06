@@ -1,6 +1,6 @@
 # Draf isi form agent Chelsea (`agent-v1`) — 4 Desember 2026
 
-**Status:** DRAF untuk ditinjau pemilik. Belum dimasukkan ke staging. **Dibuat, belum diuji.**
+**Status:** DRAF. Pemilik menyatakan (4–6 Des) form sudah diisi di staging; **belum terverifikasi** (bukti: q4 `agent …`, `agent_eskalasi`). Kolom Alamat kantor baru dapat diisi setelah image PR #52 ter-deploy. **Dibuat, belum diuji.**
 **Sumber:** `docs/tahap-4/data-j0-08/agent-spec.md` (agent_spec.docx, diterima 29 Nov 2026). Skema form: `src/modules/ai-agents/config.ts` (`agentConfigV1`).
 **Cara pakai:** buka agent Chelsea di staging → isi tiap kolom di bawah → simpan → *Terbitkan* → tempatkan ke channel uji. Agent hasil impor lama (`agent-spec-teks-v0`) tidak bisa diterbitkan sampai form ini diisi.
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | `lead_b2b`, `haccp_akhir` | Kemitraan | B2B / in-house (Job 2) |
 | `waitlist`, `komersial`, `bantuan_pendaftaran`, `minta_manusia`, `di_luar_knowledge`, `tanya_identitas`, `batas_balasan_ai`, `default` | Admisi | Tim yang menangani calon peserta |
-| `keluhan` | tim keluhan/Hotline **bila ada di staging**, jika tidak ada → Admisi | **Keputusan pemilik (6 Des 2026): `keluhan` → tim Admisi** (ditinjau ulang di Tahap 9, saat nomor Hotline masuk lingkup) |
+| `keluhan` | **Admisi** (keputusan pemilik 6 Des) | **Keputusan pemilik (6 Des 2026): `keluhan` → tim Admisi**, ditinjau ulang di Tahap 9 (saat nomor Hotline masuk lingkup). **Belum tercatat di `docs/decisions.md`** (AGENTS §11): tindakan pemilik/auditor mencatatnya sebagai butir keputusan baru |
 
 - **Prasyarat sebelum kelompok A, 7 Des (rencana uji Gate 4, P16):** `timId` wajib tim yang benar-benar ada di staging dan punya anggota yang bisa menerima notifikasi; **hanya `keluhan` yang sudah diputuskan pemilik (6 Des)**, sisa pemetaan di atas tetap **USULAN** sampai pemilik mengonfirmasi. Pemilik menyatakan form sudah diisi di staging; **buktinya q4 `agent_eskalasi`** (nama tim per alasan pada versi terbit; tersedia setelah image PR #52 ter-deploy). Alasan tanpa tim = eskalasi gagal tersalurkan (bukan terkirim diam-diam).
 - **Pesan pengantar: biarkan bawaan (D-30).** Teks di spec ("Tim kami menghubungi maksimal 2 jam kerja") **tidak boleh dipakai**: tidak ada janji waktu (D-15/D-30, aturan 4 prompt sistem).
