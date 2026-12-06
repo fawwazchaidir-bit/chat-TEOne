@@ -15,7 +15,7 @@ export default async function TeamsPage() {
   const channels = ctx.perms.canAny("channel.view") ? await listChannels(ctx) : [];
   return (
     <>
-      <PageHeader title="Tim" sub="Tim dipakai untuk antrean dan routing di Tahap 3. Saat ini hanya pengelolaan data." />
+      <PageHeader icon="team" title="Tim" sub="Tim dipakai untuk antrean dan routing di Tahap 3. Saat ini hanya pengelolaan data." />
       <CreateTeamForm />
       {teams.length === 0 && <div className="card muted">Belum ada tim.</div>}
       {teams.map((t) => (

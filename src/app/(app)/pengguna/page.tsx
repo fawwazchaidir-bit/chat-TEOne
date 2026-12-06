@@ -13,7 +13,7 @@ export default async function UsersPage() {
   const canAssign = ctx.perms.can("role.manage");
   return (
     <>
-      <PageHeader title="Pengguna" sub="Akun TE One terpisah dari Internal Portal." />
+      <PageHeader icon="user" title="Pengguna" sub="Akun TE One terpisah dari Internal Portal." />
       <CreateUserForm roles={roles.map((r) => ({ id: r.id, name: r.name }))} canAssignRoles={canAssign} isSuperAdmin={ctx.user.isSuperAdmin} />
       <div className="card tablewrap">
         <table>

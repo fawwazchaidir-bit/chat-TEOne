@@ -17,7 +17,7 @@ export default async function Dashboard() {
   const env = getEnv().APP_ENV;
   return (
     <>
-      <PageHeader title={`Halo, ${ctx.user.name}`} sub="Fondasi TE One (Tahap 1). Belum ada koneksi WhatsApp, inbox, atau AI." />
+      <PageHeader icon="home" title={`Halo, ${ctx.user.name}`} sub="Fondasi TE One (Tahap 1). Belum ada koneksi WhatsApp, inbox, atau AI." />
       <div className="grid">
         {visibleChannels !== null && (
           <div className="card"><div className="muted small">Channel yang dapat Anda lihat</div><div className="stat">{visibleChannels}</div>

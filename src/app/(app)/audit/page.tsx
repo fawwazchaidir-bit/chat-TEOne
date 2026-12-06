@@ -18,7 +18,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const qs = (b: number) => new URLSearchParams({ ...(sp.action ? { action: sp.action } : {}), ...(sp.actor ? { actor: sp.actor } : {}), beforeId: String(b) }).toString();
   return (
     <>
-      <PageHeader title="Audit log" sub="Append-only bagi aplikasi. Tidak memuat rahasia maupun isi chat." />
+      <PageHeader icon="log" title="Audit log" sub="Append-only bagi aplikasi. Tidak memuat rahasia maupun isi chat." />
       <form className="card" method="get">
         <div className="row">
           <div><label htmlFor="a-act">Jenis tindakan (awalan)</label><input id="a-act" name="action" defaultValue={sp.action} placeholder="mis. user., channel., auth." /></div>

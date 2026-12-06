@@ -4,9 +4,12 @@ export default function LoginLayout({ children }: { children: ReactNode }) {
   return (
     <main className="center">
       <div className="authbox">
-        <div className="brand" style={{ marginBottom: "1rem", fontSize: "1.4rem" }}>
-          TE One
-          <small>Enterprise Customer Relationship Management Platform · Trilogika Edutama</small>
+        <div className="auth-brand">
+          <span className="logo" aria-hidden="true">TE</span>
+          <div className="brand">
+            TE One
+            <small>Enterprise Customer Relationship Management Platform · Trilogika Edutama</small>
+          </div>
         </div>
         <div className="card">{children}</div>
       </div>

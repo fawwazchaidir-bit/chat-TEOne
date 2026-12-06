@@ -21,7 +21,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
   const canRole = ctx.perms.can("role.manage") && !protectedTarget;
   return (
     <>
-      <PageHeader title={user.name} sub={<>{user.email} {user.isSuperAdmin && <Badge>Super Admin</Badge>} {user.status === "active" ? <Badge kind="ok">Aktif</Badge> : <Badge kind="bad">Nonaktif</Badge>}</>} actions={<Link className="btn secondary" href="/pengguna">← Semua pengguna</Link>} />
+      <PageHeader icon="user" title={user.name} sub={<>{user.email} {user.isSuperAdmin && <Badge>Super Admin</Badge>} {user.status === "active" ? <Badge kind="ok">Aktif</Badge> : <Badge kind="bad">Nonaktif</Badge>}</>} actions={<Link className="btn secondary" href="/pengguna">← Semua pengguna</Link>} />
       <UserProfileForm user={user} isSuperAdmin={ctx.user.isSuperAdmin} />
       <UserSecurityActions user={user} self={self} actorIsSuperAdmin={ctx.user.isSuperAdmin} />
       {ctx.perms.can("role.manage") && (

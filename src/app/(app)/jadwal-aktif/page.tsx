@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function JadwalAktifPage() {
   const ctx = await requireFull();
   if (!(await isFeatureEnabled("ai_agents"))) {
-    return (<><PageHeader title="Jadwal Aktif" sub={<NotAvailable stage={4} />} /><div className="card"><p>Fitur ini <strong>mati</strong> (feature flag <code className="mono">ai_agents</code>). Super Admin dapat menyalakannya di halaman Kill switch &amp; flag.</p></div></>);
+    return (<><PageHeader icon="calendar" title="Jadwal Aktif" sub={<NotAvailable stage={4} />} /><div className="card"><p>Fitur ini <strong>mati</strong> (feature flag <code className="mono">ai_agents</code>). Super Admin dapat menyalakannya di halaman Kill switch &amp; flag.</p></div></>);
   }
   const canManage = ctx.perms.can("programcard.manage");
   const canPublish = ctx.perms.can("programcard.publish");
@@ -17,7 +17,7 @@ export default async function JadwalAktifPage() {
   const items = await listBatches(ctx);
   return (
     <>
-      <PageHeader title="Jadwal Aktif" sub="Sumber tunggal tanggal, cut-off, harga, DP, dan link per batch (D-25). Status efektif dihitung sistem, bukan model." />
+      <PageHeader icon="calendar" title="Jadwal Aktif" sub="Sumber tunggal tanggal, cut-off, harga, DP, dan link per batch (D-25). Status efektif dihitung sistem, bukan model." />
       <JadwalAktifManager items={items} header={JADWAL_HEADER} canManage={canManage} canPublish={canPublish} />
     </>
   );

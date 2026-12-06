@@ -30,7 +30,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
   if (connectorOn) for (const c of items.filter((x) => !x.archivedAt && x.integrationKind === "cloud_api_coexistence")) syncViews.set(c.id, JSON.parse(JSON.stringify(await getHistorySyncView(ctx, c.id))) as HistorySyncView);
   return (
     <>
-      <PageHeader title="Channel" sub={<>Slot aktif organisasi: <strong>{active} / {org.maxChannels}</strong>. Semua channel berstatus <em>Belum dikonfigurasi</em> — Tahap 1 tidak membuat koneksi WhatsApp.</>}
+      <PageHeader icon="channel" title="Channel" sub={<>Slot aktif organisasi: <strong>{active} / {org.maxChannels}</strong>. Semua channel berstatus <em>Belum dikonfigurasi</em> — Tahap 1 tidak membuat koneksi WhatsApp.</>}
         actions={<Link className="btn secondary" href={showArchived ? "/channel" : "/channel?arsip=1"}>{showArchived ? "Sembunyikan arsip" : "Tampilkan arsip"}</Link>} />
       {canCreate && <CreateChannelForm slotsFull={active >= org.maxChannels} />}
       <div className="card tablewrap">
