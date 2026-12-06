@@ -21,6 +21,7 @@ bc7836d122b525309c4bbedfbe93a6237ad7d692b5f97e0d9a3c68b61660f7fe  penilaian-haik
 - **Kunci dan cara menilai:** dipegang pemilik di luar repository dan di luar server staging. Salinan auditor sudah dihapus (4 Des 2026), demikian pula salinan arsip v0.4 milik auditor.
 - `--now` yang dianjurkan: `2026-12-14T10:00:00+07:00` (paket FIKTIF sah untuk 21 Nov 2026–17 Jan 2027, kecuali hari yang sama dengan cut-off FIKTIF).
 - Batas harness: pesan pengantar per alasan dikirim aplikasi setelah eskalasi tercatat, jadi tidak tampil di hasil harness — diverifikasi di UAT/uji nyata Gate 4; `batas_balasan_ai` diuji lewat U20 rencana Gate 4.
+- **Adendum penilaian 6 Des 2026 (alamat kantor, D-44/ADR-0030):** `adendum-penilaian-set-uji-v0.5-2026-12-06.md`. Untuk soal alamat, aturan adendum mengalahkan kunci. Berkas kunci tidak diubah, jadi hash di bawah tetap berlaku.
 - Integritas (SHA-256):
 ```
 7b00b5dc8d51037b022cefbc000a8c2c7a47b7f9b18037e68b0dd7233815b213  lembar-uji-buta-chelsea-v0.5.xlsx
