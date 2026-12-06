@@ -19,15 +19,15 @@
 | Alamat kantor resmi | Grha Trilogika, Jl. Ontoseno 47 Jambon 01/21, Trihanggo, Gamping, Sleman, DI Yogyakarta | Kolom baru (ADR-0030); sumber: `business_address` di spec. **Baru ada setelah PR di-merge dan di-deploy** |
 | Eskalasi | Lihat bagian 2 | |
 
-## 2. Pemetaan alasan eskalasi → tim (USULAN, pemilik konfirmasi)
+## 2. Pemetaan alasan eskalasi → tim (USULAN; `keluhan` sudah diputuskan pemilik 6 Des)
 
 | Alasan | Tim usulan | Alasan usulan |
 |---|---|---|
 | `lead_b2b`, `haccp_akhir` | Kemitraan | B2B / in-house (Job 2) |
 | `waitlist`, `komersial`, `bantuan_pendaftaran`, `minta_manusia`, `di_luar_knowledge`, `tanya_identitas`, `batas_balasan_ai`, `default` | Admisi | Tim yang menangani calon peserta |
-| `keluhan` | tim keluhan/Hotline **bila ada di staging**, jika tidak ada → Admisi | Pilih satu, tulis keputusannya. **Keputusan pemilik: [ISI]** |
+| `keluhan` | tim keluhan/Hotline **bila ada di staging**, jika tidak ada → Admisi | **Keputusan pemilik (6 Des 2026): `keluhan` → tim Admisi** (ditinjau ulang di Tahap 9, saat nomor Hotline masuk lingkup) |
 
-- **Prasyarat sebelum 14 Des (rencana uji Gate 4, P16):** `timId` wajib tim yang benar-benar ada di staging dan punya anggota yang bisa menerima notifikasi; seluruh pemetaan di atas tetap **USULAN** sampai pemilik mengisi keputusannya. Alasan tanpa tim = eskalasi gagal tersalurkan (bukan terkirim diam-diam).
+- **Prasyarat sebelum kelompok A, 7 Des (rencana uji Gate 4, P16):** `timId` wajib tim yang benar-benar ada di staging dan punya anggota yang bisa menerima notifikasi; **hanya `keluhan` yang sudah diputuskan pemilik (6 Des)**, sisa pemetaan di atas tetap **USULAN** sampai pemilik mengonfirmasi. Pemilik menyatakan form sudah diisi di staging; **buktinya q4 `agent_eskalasi`** (nama tim per alasan pada versi terbit; tersedia setelah image PR #52 ter-deploy). Alasan tanpa tim = eskalasi gagal tersalurkan (bukan terkirim diam-diam).
 - **Pesan pengantar: biarkan bawaan (D-30).** Teks di spec ("Tim kami menghubungi maksimal 2 jam kerja") **tidak boleh dipakai**: tidak ada janji waktu (D-15/D-30, aturan 4 prompt sistem).
 
 ## 3. Isi kolom Instruksi (salin utuh; ±1.700 karakter, batas 20.000)
