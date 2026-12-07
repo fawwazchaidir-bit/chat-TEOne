@@ -37,7 +37,7 @@ export type DecideInput = {
 };
 export type ServedInfo = { model: string | null; provider: string | null; promptTokens: number | null; completionTokens: number | null; costUsd: number | null; latencyMs: number } | null;
 /** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
-export type RepairInfo = { runId: string | null; served: ServedInfo };
+export type RepairInfo = { runId: string | null; served: ServedInfo; /** Pemakaian panggilan perbaikan yang gagal tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. */ failed?: ServedInfo };
 export type Decided =
   | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null }
   | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null }
@@ -97,6 +97,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     ]);
     repairRunId = fix.runId;
     repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };
+    if (!fix.result.ok && fix.result.usage) repair.failed = { model: fix.result.servedModel ?? null, provider: fix.result.servedProvider ?? null, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs };
     await i.onRun?.({ repairRunId: fix.runId });
     if (fix.result.ok) {
       const d2 = parseModelOutput(fix.result.text);

@@ -1,7 +1,7 @@
+import { REASONING_EFFORTS } from "@/lib/env";
 /** Kontrak adapter provider AI (ADR-0018). Hanya berkas di folder ini yang boleh tahu cara berbicara dengan penyedia; modul lain memakai `runCompletion`. */
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 /** Tingkat penalaran yang diminta ke penyedia (parameter `reasoning.effort` OpenRouter). TIDAK dikirim bila tidak diatur (bawaan model). */
-export const REASONING_EFFORTS = ["minimal", "low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 export type CompletionRequest = { model: string; messages: ChatMessage[]; maxTokens: number; temperature?: number; reasoningEffort?: ReasoningEffort };
 

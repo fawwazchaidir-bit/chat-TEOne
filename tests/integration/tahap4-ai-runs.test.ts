@@ -131,6 +131,13 @@ describe("@tahap-4 ai_runs: kegagalan dicatat dengan kategori, tanpa percobaan u
     handler = (_r, res) => reply(res, 200, { choices: [{ message: { content: "" }, finish_reason: "length" }] });
     const bare = await runCompletion({ purpose: "set_uji", request: request() });
     expect((await q("select * from ai_runs where id = $1", [bare.runId]))[0]).toMatchObject({ status: "gagal", error_category: "tanpa_isi", cost_usd: null, prompt_tokens: null });
+    // ... dan TERLIHAT di ringkasan sebagai biaya belum diketahui (gagal-setelah-terkirim), tidak lagi hilang; galat murni jaringan/HTTP tetap tidak dihitung.
+    const sum2 = await summarizeRuns(from, new Date(Date.now() + 60_000));
+    expect(sum2).toMatchObject({ total: 2, gagal: 2, costUnknownRuns: 1 });
+    expect(sum2.costUsdKnown).toBeCloseTo(0.00117, 6);
+    handler = (_r, res) => reply(res, 500, { error: { code: 500, message: "rusak" } });
+    await runCompletion({ purpose: "set_uji", request: request() });
+    expect((await summarizeRuns(from, new Date(Date.now() + 60_000))).costUnknownRuns).toBe(1); // 500 murni bukan 'mungkin ditagih'
   });
   it("timeout → gagal 'timeout'", async () => {
     process.env.OPENROUTER_TIMEOUT_MS = "500"; resetEnvCacheForTests();

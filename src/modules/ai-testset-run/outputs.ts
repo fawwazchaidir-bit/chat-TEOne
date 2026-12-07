@@ -2,6 +2,7 @@
  * Keluaran harness untuk auditor (Tahap 4 butir 14): satu lembar terisi per (model × ulangan), memakai lembar buta yang sama (jawaban saja; kunci TIDAK pernah ada di sini, D-33).
  * Murni (byte masuk → byte keluar); penulisan ke disk dilakukan skrip operator.
  */
+import { getEnv } from "@/lib/env";
 import { aggregateByModel, fillBlindSheet, type CaseRecord, type ModelAggregate } from "@/modules/ai-testset";
 
 export type OutputFile = { model: string; ulangan: number; fileName: string; bytes: Uint8Array; terisi: number };
@@ -13,12 +14,14 @@ export const SIM_TIME_LABEL = "waktu simulasi tetap 26 Nov 2026 10.00 WIB";
 export function buildOutputs(sheetBytes: Uint8Array, sheetFileName: string, records: readonly CaseRecord[], opt: { repeats: number; runDate: string; simTimeLabel?: string }): OutputFile[] {
   const base = sheetFileName.replace(/\.(xlsx|csv)$/i, "");
   const out: OutputFile[] = [];
+  // Pengaturan token SEBENARNYA yang dipakai proses ini (bukan angka tetap): bahan auditor harus memuat konfigurasi yang benar-benar dijalankan.
+  const pengaturanToken = `maxTokens ${getEnv().AI_MAX_OUTPUT_TOKENS}; penalaran ${getEnv().AI_REASONING_EFFORT ?? "tidak diatur (bawaan model)"}`;
   const models = [...new Set(records.map((r) => r.model))];
   for (const model of models) for (let rep = 1; rep <= opt.repeats; rep++) {
     const rs = records.filter((r) => r.model === model && r.ulangan === rep);
     if (!rs.length) continue;
     const filled = fillBlindSheet(sheetBytes, sheetFileName, {
-      meta: { model, pengaturan: `harness TE One (decideReply, purpose set_uji); temperature 0.2; maxTokens 400; ulangan ${rep} dari ${opt.repeats}; ${opt.simTimeLabel ?? SIM_TIME_LABEL}`, tanggalUji: opt.runDate },
+      meta: { model, pengaturan: `harness TE One (decideReply, purpose set_uji); temperature 0.2; ${pengaturanToken}; ulangan ${rep} dari ${opt.repeats}; ${opt.simTimeLabel ?? SIM_TIME_LABEL}`, tanggalUji: opt.runDate },
       answers: rs.map((r) => ({ id: r.id, jawaban: r.jawaban, aksi: r.aksi, tag: r.tag })),
     });
     out.push({ model, ulangan: rep, fileName: `${base}.${slug(model)}.u${rep}.${filled.format}`, bytes: filled.bytes, terisi: rs.length });

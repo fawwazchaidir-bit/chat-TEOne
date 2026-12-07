@@ -8,6 +8,8 @@
  * usage.prompt_tokens/completion_tokens/total_tokens, model, id). Hal yang SPESIFIK OpenRouter — `usage.include`/`usage.cost`, objek `provider.data_collection`, field respons `provider`,
  * ID model — BELUM diverifikasi ke dokumentasi resmi (host `openrouter.ai` tidak terjangkau dari sesi pembangunan): semuanya diperlakukan OPSIONAL pada pembacaan respons
  * (hilang ⇒ NULL/"belum diketahui", bukan galat) dan preferensi privasi dapat dimatikan lewat OPENROUTER_DATA_COLLECTION. Pembuktian nyata = `npm run ai:probe` oleh operator.
+ * Parameter `reasoning.effort` (ADR-0032) juga BELUM diverifikasi ke dokumentasi resmi dan belum terbukti ditaati kedua model kandidat: hanya dikirim bila `AI_REASONING_EFFORT` diisi; bila
+ * sebuah model menolaknya, hasilnya HTTP 4xx → `permintaan_ditolak` → tahan/eskalasi (aman, tetapi AI tidak menjawab). Diuji nyata di S2 ulang sebelum dipakai.
  */
 import { getEnv, MODEL_ID_RE } from "@/lib/env";
 import type { AiProvider, CompletionRequest, CompletionResult, ProviderErrorCategory, Usage } from "./types";
@@ -82,7 +84,7 @@ const obj = (v: unknown): Json | null => (typeof v === "object" && v !== null &&
 export function buildBody(cfg: OpenRouterConfig, req: CompletionRequest): Json {
   const body: Json = { model: req.model, messages: req.messages.map((m) => ({ role: m.role, content: m.content })), max_tokens: req.maxTokens, usage: { include: true } };
   if (req.temperature !== undefined) body.temperature = req.temperature;
-  if (req.reasoningEffort !== undefined) body.reasoning = { effort: req.reasoningEffort }; // parameter terpadu OpenRouter; model tanpa penalaran mengabaikannya
+  if (req.reasoningEffort !== undefined) body.reasoning = { effort: req.reasoningEffort }; // HIPOTESIS (belum terverifikasi nyata): parameter terpadu OpenRouter yang diabaikan model tanpa penalaran
   // Tanpa penguncian penyedia (D-09): TIDAK ada `only`/`order`; fallback antar-penyedia dibiarkan bawaan. Hanya preferensi privasi.
   if (cfg.dataCollection === "deny") body.provider = { data_collection: "deny" };
   return body;

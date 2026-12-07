@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MODEL_ID_RE, resetEnvCacheForTests } from "@/lib/env";
+import { MODEL_ID_RE, REASONING_EFFORTS, getEnv, resetEnvCacheForTests } from "@/lib/env";
 import { agentConfigV1, defaultConfig, parseConfig } from "@/modules/ai-agents";
 import { createMockProvider, getProvider, resolveModel } from "@/modules/ai-agents/provider";
 import { assertSafeBaseUrl, buildBody, categorizeHttp, createOpenRouterProvider, type OpenRouterConfig } from "@/modules/ai-agents/provider/openrouter";
@@ -195,6 +195,20 @@ describe("@tahap-4 provider: provider tiruan, pemilihan provider dan model", () 
     expect(a).toMatchObject({ ok: true, servedProvider: "mock", usage: { costUsd: 0 } });
     const custom = createMockProvider(() => ({ ok: false, category: "timeout", httpStatus: null, detail: "x", latencyMs: 1 }));
     expect(await custom.complete(req())).toMatchObject({ ok: false, category: "timeout" });
+  });
+  it("env batas token keluaran dan penalaran (ADR-0032): bawaan 1500 / tidak diatur; baris KOSONG atau spasi = bawaan (tidak mematikan aplikasi); nilai di luar batas atau tidak sah ditolak", () => {
+    const set = (e: Record<string, string | undefined>) => { for (const k of ["AI_MAX_OUTPUT_TOKENS", "AI_REASONING_EFFORT"]) delete process.env[k]; Object.assign(process.env, Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined))); resetEnvCacheForTests(); };
+    set({});
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    set({ AI_MAX_OUTPUT_TOKENS: "", AI_REASONING_EFFORT: "" });
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    set({ AI_MAX_OUTPUT_TOKENS: "  ", AI_REASONING_EFFORT: "  " });
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    for (const e of REASONING_EFFORTS) { set({ AI_MAX_OUTPUT_TOKENS: "900", AI_REASONING_EFFORT: e }); expect(getEnv()).toMatchObject({ AI_MAX_OUTPUT_TOKENS: 900, AI_REASONING_EFFORT: e }); }
+    for (const bad of [{ AI_MAX_OUTPUT_TOKENS: "99" }, { AI_MAX_OUTPUT_TOKENS: "8193" }, { AI_MAX_OUTPUT_TOKENS: "1500.5" }, { AI_MAX_OUTPUT_TOKENS: "banyak" }, { AI_REASONING_EFFORT: "ekstrem" }, { AI_REASONING_EFFORT: "High" }]) {
+      set(bad);
+      expect(() => getEnv(), JSON.stringify(bad)).toThrow();
+    }
   });
   it("getProvider: bawaan mock; openrouter bila dipilih; mock DITOLAK di production (gagal-tertutup)", () => {
     process.env.AI_PROVIDER = "mock"; process.env.APP_ENV = "test"; resetEnvCacheForTests();

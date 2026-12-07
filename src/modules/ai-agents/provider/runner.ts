@@ -11,7 +11,7 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { aiRuns } from "@/db/schema";
 import { tripBudget } from "../budget-trip";
-import { reserveRun } from "./budget";
+import { POSSIBLY_BILLED_FAILURES, reserveRun } from "./budget";
 import { getEnv } from "@/lib/env";
 import { minimizeRequest } from "../privacy";
 import { getProvider } from "./index";
@@ -93,7 +93,7 @@ export async function summarizeRuns(from: Date, to: Date, opts: { environment?: 
     gagal: sql<number>`count(*) filter (where ${aiRuns.status} = 'gagal')::int`,
     berjalan: sql<number>`count(*) filter (where ${aiRuns.status} = 'berjalan')::int`,
     costKnown: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)::text`,
-    costUnknown: sql<number>`count(*) filter (where ${aiRuns.status} <> 'gagal' and ${aiRuns.costUsd} is null)::int`,
+    costUnknown: sql<number>`count(*) filter (where ${aiRuns.costUsd} is null and (${aiRuns.status} in ('berjalan','ok') or (${aiRuns.status} = 'gagal' and ${aiRuns.errorCategory} in (${sql.join(POSSIBLY_BILLED_FAILURES.map((c) => sql`${c}`), sql`, `)}))))::int`,
     pt: sql<number>`coalesce(sum(${aiRuns.promptTokens}), 0)::int`,
     ct: sql<number>`coalesce(sum(${aiRuns.completionTokens}), 0)::int`,
   }).from(aiRuns).where(and(...conds));

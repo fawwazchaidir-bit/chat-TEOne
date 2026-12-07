@@ -140,13 +140,13 @@ Dua catatan runbook (`docs/tahap-4/runbook-set-uji.md`): (a) `--now 2026-12-14T1
 
 ## 17. Temuan S2 pertama (7 Des 2026) — jawaban kosong dan biaya tak terlihat
 
-Status jujur: **terbukti nyata** untuk gejala; **perbaikan = dibuat, belum diuji pada model nyata** (hanya terbukti simulasi, ADR-0032).
+Status jujur: gejala = **dilaporkan operator dari dasbor OpenRouter dan catatan `ai_runs` staging; tangkapan dasbor belum dilampirkan ke repository** (lampiran disamarkan menyusul); **perbaikan = dibuat, terbukti simulasi saja** (ADR-0032), belum diuji pada model nyata.
 
 | Hal | Bukti nyata |
 |---|---|
-| Gejala | Uji kecil S2 di staging (3 soal × 2 model, `--repeat 1`, `--max-usd 0.5`): 5 panggilan, 2 berhasil, 3 `galat_model:tanpa_isi` (HTTP 200, jawaban kosong); harness berhenti `galat_provider` (3 berturut-turut), 2 dari 6 keputusan selesai |
+| Gejala (catatan `ai_runs` staging 13:10 UTC) | Uji kecil S2 di staging (3 soal × 2 model, `--repeat 1`, `--max-usd 0.5`): 5 panggilan, 2 berhasil, 3 `galat_model:tanpa_isi` (HTTP 200, jawaban kosong); harness berhenti `galat_provider` (3 berturut-turut), 2 dari 6 keputusan selesai |
 | Sebaran | `claude-haiku-5-5` gagal 2/2; `gpt-6-luna` berhasil 2 dan gagal 1 (sampel sangat kecil) |
-| Penyebab (didukung bukti, penalaran belum dirinci) | Dasbor OpenRouter: ketiga panggilan gagal `finish reason = length`, **tepat 400 token keluaran**, sama dengan `maxTokens: 400` di `ai-decide.ts`; dua panggilan berhasil memakai 290 dan 370 token |
+| Penyebab (dugaan kuat; rincian token penalaran belum dilihat) | Dasbor OpenRouter: ketiga panggilan gagal `finish reason = length`, **tepat 400 token keluaran**, sama dengan `maxTokens: 400` di `ai-decide.ts`; dua panggilan berhasil memakai 290 dan 370 token |
 | Cakupan | Kode yang sama dipakai jalur pelanggan nyata: AI akan sering tidak menjawab dan mengeskalasi (aman, tetapi tidak berguna) |
 | Biaya | Nyata USD 0,004273 (5 request); harness melaporkan USD 0,001045; **USD 0,003228 (76%) berasal dari panggilan gagal yang tidak tercatat**. Biaya dua panggilan berhasil cocok dengan dasbor (USD 0,000806 dan 0,000239) |
 | Dampak ke S3 | Biaya per keputusan dari S2 pertama **tidak boleh** dipakai menghitung S3; S2 harus diulang setelah perbaikan |

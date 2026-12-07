@@ -78,17 +78,22 @@ async function main() {
   mkdirSync(outDir, { recursive: true });
   const metaFile = path.join(outDir, "meta.json");
   if (existsSync(metaFile)) {
-    const prev = JSON.parse(readFileSync(metaFile, "utf8")) as { sheetSha256?: string; agent?: string; now?: string; provider?: string; target?: string; repeat?: number };
+    const prev = JSON.parse(readFileSync(metaFile, "utf8")) as { sheetSha256?: string; agent?: string; now?: string; provider?: string; target?: string; repeat?: number; maxOutputTokens?: number; reasoningEffort?: string | null; galatBiayaUsd?: number };
     if (prev.sheetSha256 !== sheet.sha256 || prev.agent !== a.agent || prev.now !== now.toISOString() || prev.provider !== env.AI_PROVIDER || prev.target !== a.target || prev.repeat !== a.repeat)
       throw new Error("Folder hasil berisi proses lain (lembar/agent/waktu/provider/target/ulangan berbeda): pakai --out baru agar hasil tidak tercampur.");
-  } else writeFileSync(metaFile, JSON.stringify({ sheetSha256: sheet.sha256, agent: a.agent, now: now.toISOString(), provider: env.AI_PROVIDER, target: a.target, models: a.models, repeat: a.repeat }, null, 1));
+    // Konfigurasi token/penalaran (ADR-0032) harus SAMA: folder dari sebelum perubahan ini tidak mencatatnya dan berjalan dengan batas 400 tanpa pengaturan penalaran.
+    if ((prev.maxOutputTokens ?? 400) !== env.AI_MAX_OUTPUT_TOKENS || (prev.reasoningEffort ?? null) !== (env.AI_REASONING_EFFORT ?? null))
+      throw new Error(`Folder hasil dibuat dengan batas token ${prev.maxOutputTokens ?? 400} dan penalaran ${prev.reasoningEffort ?? "tidak diatur"}, sekarang ${env.AI_MAX_OUTPUT_TOKENS} dan ${env.AI_REASONING_EFFORT ?? "tidak diatur"}: pakai --out baru agar jawaban dari dua konfigurasi tidak tercampur.`);
+  } else writeFileSync(metaFile, JSON.stringify({ sheetSha256: sheet.sha256, agent: a.agent, now: now.toISOString(), provider: env.AI_PROVIDER, target: a.target, models: a.models, repeat: a.repeat, maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS, reasoningEffort: env.AI_REASONING_EFFORT ?? null, galatBiayaUsd: 0 }, null, 1));
   const store = jsonlStore(path.join(outDir, "hasil.jsonl"));
 
   await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.started", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, models: a.models, repeat: a.repeat, now: now.toISOString(), maxUsd, calls, provider: env.AI_PROVIDER } });
   let sum;
   try {
-    sum = await runTestset({ agentId: a.agent, target: a.target, sheet, models: a.models, repeats: a.repeat, now, maxUsd, reserveUsd: a.reserveUsd, only: a.only }, { store, log: (m) => console.log(m), onProgress: (d, t) => { if (d % 10 === 0) console.log(`  … ${d}/${t}`); } });
+    sum = await runTestset({ agentId: a.agent, target: a.target, sheet, models: a.models, repeats: a.repeat, now, maxUsd, reserveUsd: a.reserveUsd, only: a.only, priorFailedUsd: (JSON.parse(readFileSync(metaFile, "utf8")) as { galatBiayaUsd?: number }).galatBiayaUsd ?? 0 }, { store, log: (m) => console.log(m), onProgress: (d, t) => { if (d % 10 === 0) console.log(`  … ${d}/${t}`); } });
   } finally { /* audit akhir di bawah hanya bila selesai tanpa galat; galat dipropagasi */ }
+  // Biaya panggilan gagal-tetapi-ditagih tidak ada di hasil tersimpan: catat akumulasinya di meta.json agar --max-usd tetap kumulatif pada resume berikutnya.
+  { const m = JSON.parse(readFileSync(metaFile, "utf8")) as Record<string, unknown>; m.galatBiayaUsd = Number(((Number(m.galatBiayaUsd) || 0) + sum.galatBiayaUsd).toFixed(6)); writeFileSync(metaFile, JSON.stringify(m, null, 1)); }
   const aggs = aggregateByModel(store.all(), cases.length, a.repeat);
   const simTimeLabel = `waktu simulasi tetap ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "long", timeStyle: "short" }).format(now)} WIB`;
   const outputs = buildOutputs(bytes, path.basename(a.sheet), store.all(), { repeats: a.repeat, runDate: new Date().toISOString().slice(0, 10), simTimeLabel });
@@ -99,7 +104,7 @@ async function main() {
   const label = labelNyata ? "NYATA (provider asli)" : providers.size > 1 || versions.size > 1 ? "CAMPURAN (lebih dari satu provider/versi agent: bukan bukti model nyata)" : "SIMULASI (provider tiruan/bukan OpenRouter atau asal record tidak terbukti)";
   for (const f of outputs) writeFileSync(path.join(outDir, f.fileName), f.bytes);
   writeFileSync(path.join(outDir, "ringkasan.json"), JSON.stringify({ ringkasan: sum, agregat: aggs, label, dataJadwalNyata: sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data jadwal aktif bukan CONTOH ada" }, null, 1));
-  await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.finished", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, stopped: sum.stopped, dijalankan: sum.dijalankan, dilewatiResume: sum.dilewatiResume, expected: sum.expected, spentUsd: sum.spentUsd, unknownCostCalls: sum.unknownCostCalls, galatProvider: sum.galatProvider } });
+  await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.finished", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, stopped: sum.stopped, dijalankan: sum.dijalankan, dilewatiResume: sum.dilewatiResume, expected: sum.expected, spentUsd: sum.spentUsd, unknownCostCalls: sum.unknownCostCalls, galatProvider: sum.galatProvider, galatBerbiaya: sum.galatBerbiaya, galatBiayaUsd: sum.galatBiayaUsd } });
 
   console.log(`\nSelesai: ${sum.stopped} · dijalankan ${sum.dijalankan} · dilewati (resume) ${sum.dilewatiResume} · diharapkan ${sum.expected} · biaya harness ≈ USD ${sum.spentUsd.toFixed(4)} (panggilan biaya tidak diketahui: ${sum.unknownCostCalls}) · galat provider tidak disimpan: ${sum.galatProvider} (ditagih penyedia: ${sum.galatBerbiaya} panggilan, USD ${sum.galatBiayaUsd.toFixed(6)}; sudah termasuk dalam biaya harness proses ini)`);
   console.log(`Status hasil: ${label} · jadwal NYATA: ${sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data aktif ada"} (${sum.nyataBarisTerbuka} baris terbuka)`);
