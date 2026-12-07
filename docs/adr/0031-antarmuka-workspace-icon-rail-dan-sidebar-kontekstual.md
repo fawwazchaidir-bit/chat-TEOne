@@ -1,6 +1,6 @@
 # ADR-0031 — Antarmuka "workspace": icon rail, sidebar kontekstual, inbox 3 panel, editor agent bersub-navigasi
 
-- **Status:** Diusulkan · menunggu persetujuan pemilik
+- **Status:** Diterima — pemilik, 7 Des 2026
 - **Tahap:** lintas tahap (presentasi saja) · diminta pemilik proyek: tata letak dan pengalaman pengguna mengikuti pola workspace CRM-chat yang sudah dipakai tim sehari-hari (referensi tangkapan layar dari pemilik, tidak disimpan di repository karena memuat data pelanggan asli — AGENTS.md §3.5)
 
 ## Konteks
