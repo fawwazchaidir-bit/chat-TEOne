@@ -31,7 +31,7 @@ export default async function Dashboard() {
   const flagsOnCount = [...flagOn.values()].filter(Boolean).length;
   return (
     <>
-      <PageHeader title={`Halo, ${ctx.user.name}`} sub={dashboardSubtitle(flagsOnCount, userFlags.length)} />
+      <PageHeader icon="home" title={`Halo, ${ctx.user.name}`} sub={dashboardSubtitle(flagsOnCount, userFlags.length)} />
       <div className="grid">
         {visibleChannels !== null && (
           <div className="card"><div className="muted small">Channel yang dapat Anda lihat</div><div className="stat">{visibleChannels}</div>

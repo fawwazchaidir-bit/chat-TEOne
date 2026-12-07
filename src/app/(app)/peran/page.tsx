@@ -17,7 +17,7 @@ export default async function RolesPage() {
   const held = new Set((await getDb().select({ r: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, ctx.user.id))).map((x) => x.r));
   return (
     <>
-      <PageHeader title="Peran & izin" sub="Izin = aksi + cakupan channel. Default menolak; penolakan per pengguna mengalahkan peran." />
+      <PageHeader icon="shield" title="Peran & izin" sub="Izin = aksi + cakupan channel. Default menolak; penolakan per pengguna mengalahkan peran." />
       <div className="card"><strong>Super Admin</strong> <Badge>Penanda khusus</Badge>
         <p className="small muted" style={{ margin: ".3rem 0 0" }}>Akses penuh, 2FA wajib. Hanya Super Admin yang dapat memberi/mencabut hak ini (di halaman pengguna). Super Admin aktif terakhir tidak dapat dinonaktifkan.</p></div>
       {canManage && <CreateRoleForm />}

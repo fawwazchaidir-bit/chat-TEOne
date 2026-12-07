@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { getEnv } from "@/lib/env";
+import { Icon } from "./icons";
 
 export function EnvBanner() {
   const env = getEnv().APP_ENV;
@@ -7,17 +8,20 @@ export function EnvBanner() {
   return <div className={`env-banner env-${env}`} role="status">LINGKUNGAN {env === "test" ? "UJI" : env.toUpperCase()} — BUKAN PRODUCTION</div>;
 }
 
-export function Badge({ kind, children }: { kind?: "ok" | "warn" | "bad" | "sample" | "na"; children: ReactNode }) {
-  return <span className={`badge ${kind ?? ""}`}>{children}</span>;
+export function Badge({ kind, dot, children }: { kind?: "ok" | "warn" | "bad" | "sample" | "na"; dot?: boolean; children: ReactNode }) {
+  return <span className={`badge ${kind ?? ""}${dot ? " dot" : ""}`}>{children}</span>;
 }
 export const SampleBadge = () => <Badge kind="sample">CONTOH</Badge>;
 export const NotAvailable = ({ stage }: { stage?: number }) => <Badge kind="na">Belum tersedia{stage ? ` · Tahap ${stage}` : ""}</Badge>;
 
-export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, sub, actions, icon }: { title: string; sub?: ReactNode; actions?: ReactNode; icon?: string }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end", marginBottom: "1rem" }}>
-      <div><h1>{title}</h1>{sub && <div className="muted">{sub}</div>}</div>
-      {actions}
+    <div className="pagehead">
+      <div className="t">
+        {icon && <span className="glyph"><Icon name={icon} /></span>}
+        <div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <div className="sub">{sub}</div>}</div>
+      </div>
+      {actions && <div className="acts">{actions}</div>}
     </div>
   );
 }

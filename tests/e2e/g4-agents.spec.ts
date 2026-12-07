@@ -101,4 +101,32 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     const audit = await owner(async (c) => JSON.stringify((await c.query("select metadata from audit_log where action like 'aiagent.%'")).rows));
     expect(audit).not.toContain("RAHASIA-INSTRUKSI-E2E");
   });
+
+  // ADR-0031 (antarmuka workspace) tidak boleh menghilangkan kolom alamat kantor (ADR-0030): kolom tetap ada di Section "Identitas & gaya" dengan batas dan teks bantuan yang sama.
+  test("editor agent bergaya workspace tetap memuat kolom 'Alamat kantor resmi (opsional)' (ADR-0030) — screenshot sebagai bukti", async ({ page }, testInfo) => {
+    await login(page, fx.kartu);
+    await page.getByRole("link", { name: "AI Agents", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "AI Agents" })).toBeVisible();
+    await page.locator("table").first().locator("tr", { hasText: "Agent Uji Kedua" }).getByRole("button", { name: "Buka" }).click();
+    await expect(page.getByLabel("Agent Agent Uji Kedua")).toBeVisible();
+
+    const identitas = page.locator("section#ag-pengaturan");
+    await expect(identitas.getByText("Identitas & gaya", { exact: true })).toBeVisible();
+    const alamat = identitas.getByLabel("Alamat kantor resmi (opsional)");
+    await expect(alamat).toBeVisible();
+    await expect(alamat).toBeEditable();
+    await expect(alamat).toHaveAttribute("maxlength", "300");
+    await expect(alamat).toHaveAttribute("placeholder", /alamat tidak diberikan, pertanyaan alamat dieskalasi/);
+    await expect(identitas.getByText(/Disisipkan sistem persis seperti ditulis di sini/)).toBeVisible();
+    await expect(page.locator("#cf-alamat")).toHaveCount(1); // id tetap (ADR-0030)
+
+    // Struktur ADR-0031 ikut ada: sub-navigasi + Section lain di halaman yang sama.
+    await expect(page.locator("section#ag-spec")).toBeVisible();
+    await expect(page.locator("section#ag-eskalasi")).toBeVisible();
+
+    await alamat.scrollIntoViewIfNeeded();
+    const png = await page.screenshot({ fullPage: false });
+    await testInfo.attach("editor-agent-alamat-kantor", { body: png, contentType: "image/png" });
+    if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/editor-agent-alamat-kantor.png` });
+  });
 });

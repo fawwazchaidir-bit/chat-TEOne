@@ -22,7 +22,7 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   if (slug === "ai-agent" && (await isFeatureEnabled("ai_agents"))) redirect("/ai-agents"); // AI Agents ada (Tahap 4, butir 6)
   return (
     <>
-      <PageHeader title={m.nama} sub={<NotAvailable stage={m.stage} />} />
+      <PageHeader icon="clock" title={m.nama} sub={<NotAvailable stage={m.stage} />} />
       <div className="card"><p>{m.ket}</p><p className="muted">Modul ini <strong>belum dibuat</strong>. Fitur tahap berikutnya sengaja tidak dibangun sebelum tahap sebelumnya diterima.</p></div>
     </>
   );

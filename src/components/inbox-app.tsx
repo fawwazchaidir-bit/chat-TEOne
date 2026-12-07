@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge } from "./ui";
+import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
@@ -178,8 +179,8 @@ export function InboxApp() {
         <NavPane nav={nav} filters={filters} setFilters={setFilters} />
         <ListPane items={items} total={total} loading={loading} hasMore={!!cursor} onMore={loadMore} selected={selected} onSelect={setSelected} filters={filters} setFilters={setFilters} />
         <section className="inbox-thread card" aria-label="Isi percakapan" ref={threadRef}>
-          {!selected && <p className="muted">Pilih percakapan di sebelah kiri.</p>}
-          {selected && !detail && <p className="muted">Memuat percakapan…</p>}
+          {!selected && <div className="thread-empty"><div><div className="glyph"><Icon name="chat" /></div><strong>Pilih percakapan untuk mulai</strong><p className="small muted" style={{ margin: ".25rem 0 0" }}>Pesan dan detail pelanggan akan tampil di sini.</p></div></div>}
+          {selected && !detail && <div className="thread-empty"><p className="muted">Memuat percakapan…</p></div>}
           {selected && detail && thread && <ThreadPane detail={detail} thread={thread} onChanged={refreshAll} />}
         </section>
         {selected && detail && <InfoPane detail={detail} onChanged={refreshAll} onOpen={setSelected} />}
@@ -209,27 +210,29 @@ function connBadge(c: Nav["channels"][number]["connection"]) {
 function NavPane({ nav, filters, setFilters }: { nav: Nav | null; filters: Filters; setFilters: (f: Filters) => void }) {
   const set = (scope: Scope) => setFilters({ ...filters, scope });
   const is = (s: Scope) => JSON.stringify(filters.scope) === JSON.stringify(s);
-  const Btn = ({ s, label, n, unread }: { s: Scope; label: string; n?: number; unread?: number }) => (
+  const Btn = ({ s, label, n, unread, icon }: { s: Scope; label: string; n?: number; unread?: number; icon: string }) => (
     <button type="button" className={`navbtn${is(s) ? " active" : ""}`} aria-pressed={is(s)} onClick={() => set(s)}>
-      <span>{label}</span><span>{unread ? <Badge kind="warn">{unread}</Badge> : null} <span className="muted small">{n ?? ""}</span></span>
+      <span className="l"><Icon name={icon} /><span>{label}</span></span>
+      <span className="r">{unread ? <span className="count" title={`${unread} belum dibaca`}>{unread}</span> : null}<span className="muted small">{n ?? ""}</span></span>
     </button>
   );
   const paused = new Set((nav?.killSwitches ?? []).filter((k) => k.scopeType === "channel").map((k) => k.scopeRef));
   return (
     <nav className="inbox-nav card" aria-label="Navigasi inbox">
-      <Btn s={{ kind: "all" }} label="Semua percakapan" n={nav?.totals.all} unread={nav?.totals.unread} />
-      <Btn s={{ kind: "mine" }} label="Ditugaskan ke saya" n={nav?.totals.mine} />
-      <Btn s={{ kind: "none" }} label="Belum ditugaskan" n={nav?.totals.unassigned} />
+      <div className="sec" style={{ marginTop: 0 }}>Inbox</div>
+      <Btn s={{ kind: "all" }} label="Semua percakapan" n={nav?.totals.all} unread={nav?.totals.unread} icon="inbox" />
+      <Btn s={{ kind: "mine" }} label="Ditugaskan ke saya" n={nav?.totals.mine} icon="user" />
+      <Btn s={{ kind: "none" }} label="Belum ditugaskan" n={nav?.totals.unassigned} icon="users" />
       <div className="sec">Channel</div>
       {nav?.channels.map((c) => (
         <div key={c.id}>
-          <Btn s={{ kind: "channel", id: c.id }} label={c.name} n={c.count} unread={c.unread} />
-          <div className="small" style={{ margin: "0 0 .35rem .6rem" }}>{connBadge(c.connection)}{paused.has(c.id) && <> <Badge kind="bad">Otomatisasi dijeda</Badge></>}</div>
+          <Btn s={{ kind: "channel", id: c.id }} label={c.name} n={c.count} unread={c.unread} icon="whatsapp" />
+          <div className="small chan-meta">{connBadge(c.connection)}{paused.has(c.id) && <Badge kind="bad">Otomatisasi dijeda</Badge>}</div>
         </div>
       ))}
       {nav && nav.channels.length === 0 && <p className="small muted">Belum ada percakapan pada channel yang dapat Anda akses.</p>}
       <div className="sec">Tim / antrian</div>
-      {nav?.teams.map((t) => <Btn key={t.id} s={{ kind: "team", id: t.id }} label={t.name} n={t.count} />)}
+      {nav?.teams.map((t) => <Btn key={t.id} s={{ kind: "team", id: t.id }} label={t.name} n={t.count} icon="team" />)}
       {nav && nav.teams.length === 0 && <p className="small muted">Belum ada percakapan yang masuk antrian tim.</p>}
     </nav>
   );
@@ -238,39 +241,48 @@ function NavPane({ nav, filters, setFilters }: { nav: Nav | null; filters: Filte
 function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, filters, setFilters }: { items: Item[]; total: number; loading: boolean; hasMore: boolean; onMore: () => void; selected: string | null; onSelect: (id: string) => void; filters: Filters; setFilters: (f: Filters) => void }) {
   return (
     <section className="inbox-list card" aria-label="Daftar percakapan">
-      <label className="sr" htmlFor="ib-q">Cari nama atau nomor</label>
-      <input id="ib-q" type="search" placeholder="Cari nama atau nomor…" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
-      <div className="chips" role="group" aria-label="Filter">
-        <Chip on={filters.unread} onClick={() => setFilters({ ...filters, unread: !filters.unread })}>Belum dibaca</Chip>
-        <Chip on={filters.ai === "aktif"} onClick={() => setFilters({ ...filters, ai: filters.ai === "aktif" ? "" : "aktif" })}>AI Aktif</Chip>
-        <Chip on={filters.ai === "off"} onClick={() => setFilters({ ...filters, ai: filters.ai === "off" ? "" : "off" })}>AI Off</Chip>
-        <Chip on={filters.escalated} onClick={() => setFilters({ ...filters, escalated: !filters.escalated })}>Eskalasi</Chip>
-        <Chip on={filters.stray} onClick={() => setFilters({ ...filters, stray: !filters.stray })}>Lead nyasar</Chip>
-        <Chip on={filters.review} onClick={() => setFilters({ ...filters, review: !filters.review })}>Perlu ditinjau</Chip>
+      <div className="list-head">
+        <label className="sr" htmlFor="ib-q">Cari nama atau nomor</label>
+        <div className="searchbox"><Icon name="search" /><input id="ib-q" type="search" placeholder="Cari nama atau nomor…" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></div>
+        <div className="chips" role="group" aria-label="Filter">
+          <Chip on={filters.unread} onClick={() => setFilters({ ...filters, unread: !filters.unread })}>Belum dibaca</Chip>
+          <Chip on={filters.ai === "aktif"} onClick={() => setFilters({ ...filters, ai: filters.ai === "aktif" ? "" : "aktif" })}>AI Aktif</Chip>
+          <Chip on={filters.ai === "off"} onClick={() => setFilters({ ...filters, ai: filters.ai === "off" ? "" : "off" })}>AI Off</Chip>
+          <Chip on={filters.escalated} onClick={() => setFilters({ ...filters, escalated: !filters.escalated })}>Eskalasi</Chip>
+          <Chip on={filters.stray} onClick={() => setFilters({ ...filters, stray: !filters.stray })}>Lead nyasar</Chip>
+          <Chip on={filters.review} onClick={() => setFilters({ ...filters, review: !filters.review })}>Perlu ditinjau</Chip>
+        </div>
       </div>
-      <div className="small muted" style={{ margin: ".3rem 0" }}>{loading ? "Memuat…" : `${total} percakapan`}</div>
-      <ul className="convlist">
-        {items.map((i) => (
-          <li key={i.id}>
-            <button type="button" className={`conv${selected === i.id ? " active" : ""}${i.unread ? " unread" : ""}`} onClick={() => onSelect(i.id)} aria-current={selected === i.id}>
-              <div className="top"><strong>{i.contactName ?? "Tanpa nama"}</strong><span className="small muted">{timeLabel(i.lastMessageAt)}</span></div>
-              <div className="small muted">{i.identity ?? "—"} · {i.channelName}</div>
-              <div className="prev">{i.preview ? <>{i.preview.direction === "keluar" ? "Anda: " : ""}{i.preview.text ?? `[${i.preview.type}]`}</> : <span className="muted">Belum ada pesan</span>}</div>
-              <div className="meta">
-                {i.unread > 0 && <Badge kind="warn">{i.unread} baru</Badge>}
-                <Badge kind={i.aiStatus === "aktif" ? "sample" : "na"}>{i.aiStatus === "aktif" ? "AI Aktif" : "AI Off"}</Badge>
-                {i.escalated && <Badge kind="bad">Eskalasi</Badge>}
-                {i.strayLead && <Badge kind="warn">Lead nyasar</Badge>}
-                {i.reviewFlag && <span title={reviewReasonText(i.reviewFlag)}><Badge kind="warn">Perlu ditinjau</Badge></span>}
-                {i.teamName && <Badge>{i.teamName}</Badge>}
-                {i.assigneeName && <span className="small muted">PIC: {i.assigneeName}</span>}
-              </div>
-            </button>
-          </li>
-        ))}
-        {!loading && items.length === 0 && <li className="muted small" style={{ padding: ".6rem" }}>Tidak ada percakapan yang cocok.</li>}
-      </ul>
-      {hasMore && <button type="button" className="secondary" onClick={onMore} style={{ width: "100%", marginTop: ".5rem" }}>Muat lebih banyak</button>}
+      <div className="list-count">{loading ? "Memuat…" : `${total} percakapan`}</div>
+      <div className="list-scroll">
+        <ul className="convlist">
+          {items.map((i) => (
+            <li key={i.id}>
+              <button type="button" className={`conv${selected === i.id ? " active" : ""}${i.unread ? " unread" : ""}`} onClick={() => onSelect(i.id)} aria-current={selected === i.id}>
+                <Avatar name={i.contactName ?? i.identity} size="lg" />
+                <span style={{ minWidth: 0 }}>
+                  <span className="top"><strong><Icon name="whatsapp" />{i.contactName ?? "Tanpa nama"}</strong><span className="time">{timeLabel(i.lastMessageAt)}</span></span>
+                  <span className="sub" style={{ display: "block" }}>{i.identity ?? "—"} · {i.channelName}</span>
+                  <span className="prev-row">
+                    <span className={`pill ${i.aiStatus === "aktif" ? "ai-on" : "ai-off"}`}>{i.aiStatus === "aktif" ? "AI Aktif" : "AI Off"}</span>
+                    <span className="prev">{i.preview ? <>{i.preview.direction === "keluar" ? "Anda: " : ""}{i.preview.text ?? `[${i.preview.type}]`}</> : <span className="muted">Belum ada pesan</span>}</span>
+                    {i.unread > 0 && <Badge kind="bad">{i.unread} baru</Badge>}
+                  </span>
+                  <span className="meta">
+                    {i.escalated && <Badge kind="bad">Eskalasi</Badge>}
+                    {i.strayLead && <Badge kind="warn">Lead nyasar</Badge>}
+                    {i.reviewFlag && <span title={reviewReasonText(i.reviewFlag)}><Badge kind="warn">Perlu ditinjau</Badge></span>}
+                    {i.teamName && <Badge>{i.teamName}</Badge>}
+                    {i.assigneeName && <span className="small muted">PIC: {i.assigneeName}</span>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {!loading && items.length === 0 && <li className="muted small" style={{ padding: "1.2rem", textAlign: "center" }}>Tidak ada percakapan yang cocok.</li>}
+        </ul>
+        {hasMore && <div className="list-more"><button type="button" className="secondary" onClick={onMore} style={{ width: "100%" }}>Muat lebih banyak</button></div>}
+      </div>
     </section>
   );
 }
@@ -283,11 +295,6 @@ function MessageBubble({ m }: { m: Msg }) {
   const mediaOk = m.mediaId && m.mediaStatus === "tersimpan";
   return (
     <div className={`msg ${out ? "out" : "in"}`}>
-      <div className="small muted" style={{ marginBottom: 2 }}>
-        <Badge kind={srcKind}>{src}</Badge> {timeLabel(m.at)}
-        {out && st && <> · <Badge kind={stKind}>{st}</Badge></>}
-        {m.status === "gagal" && m.errorCategory && <> <span className="small">({m.errorCategory})</span></>}
-      </div>
       {/* Media PRIVAT yang diautentikasi per permintaan (cookie sesi + izin percakapan): bukan aset publik, jadi optimasi next/image tidak berlaku. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {m.type === "image" && mediaOk && <a href={`/api/v1/media/${m.mediaId}`} target="_blank" rel="noopener noreferrer"><img className="media" src={`/api/v1/media/${m.mediaId}`} alt="Gambar dalam percakapan" /></a>}
@@ -295,6 +302,12 @@ function MessageBubble({ m }: { m: Msg }) {
       {(m.type === "image" || m.type === "document" || m.type === "audio" || m.type === "video") && !mediaOk && <div className="small"><Badge kind="warn">Media tidak tersedia{m.mediaStatus ? ` (${m.mediaStatus})` : ""}</Badge></div>}
       {m.type === "unsupported" && <div className="small"><Badge kind="warn">Jenis pesan belum didukung{m.rawType ? ` (${m.rawType})` : ""}</Badge></div>}
       {m.body && <div className="body">{m.body}</div>}
+      <div className="mfoot">
+        <span>{timeLabel(m.at)}</span>
+        <Badge kind={srcKind}>{src}</Badge>
+        {out && st && <Badge kind={stKind}>{st}</Badge>}
+        {m.status === "gagal" && m.errorCategory && <span>({m.errorCategory})</span>}
+      </div>
     </div>
   );
 }
@@ -312,9 +325,19 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
   return (
     <>
       <header className="thread-head">
-        <div><h2 style={{ margin: 0 }}>{c.contactName ?? "Tanpa nama"}</h2><div className="small muted">{c.identity ?? "—"} · {c.channelName}</div></div>
-        <div className="small">{detail.window.open ? <Badge kind="ok">Jendela layanan terbuka{detail.window.closesAt ? ` s.d. ${timeLabel(detail.window.closesAt)}` : ""}</Badge> : <Badge kind="bad">Jendela layanan tertutup</Badge>}</div>
+        <div className="who">
+          <Avatar name={c.contactName ?? c.identity} />
+          <div style={{ minWidth: 0 }}><h2><Icon name="whatsapp" />{c.contactName ?? "Tanpa nama"}</h2><div className="small muted">{c.identity ?? "—"} · {c.channelName}</div></div>
+        </div>
+        <div className="small" style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
+          <span className={`pill ${detail.ai.status === "aktif" ? "ai-on" : "ai-off"}`}>{detail.ai.status === "aktif" ? "AI Aktif" : "AI Off"}</span>
+          {c.teamName && <Badge>{c.teamName}</Badge>}
+        </div>
       </header>
+      <div className={`window-bar ${detail.window.open ? "open" : "closed"}`}>
+        <span className="l"><Icon name={detail.window.open ? "check" : "lock"} />{detail.window.open ? <Badge kind="ok">Jendela layanan terbuka{detail.window.closesAt ? ` s.d. ${timeLabel(detail.window.closesAt)}` : ""}</Badge> : <Badge kind="bad">Jendela layanan tertutup</Badge>}</span>
+        <span className="small">{detail.window.open ? "Pesan bebas boleh dikirim." : "Hanya template yang disetujui."}</span>
+      </div>
       {c.reviewFlag && <Notice kind="warn">{reviewReasonText(c.reviewFlag)} Tinjau lalu tandai selesai. <ReviewButton id={c.id} onDone={onChanged} /></Notice>}
       <div className="thread-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
         {thread.hasMore && <p className="small muted">Menampilkan {thread.messages.length} pesan terbaru.</p>}
@@ -385,7 +408,7 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
         {detail.can.note && <button type="button" role="tab" aria-selected={mode === "catatan"} className={mode === "catatan" ? "tab on" : "tab"} onClick={() => setMode("catatan")}>Catatan internal</button>}
       </div>
       {blockedReason && <Notice kind="warn">{blockedReason}</Notice>}
-      {mode === "catatan" && <p className="small muted" style={{ margin: ".2rem 0" }}>Catatan hanya terlihat oleh tim dan <strong>tidak pernah dikirim</strong> ke pelanggan.</p>}
+      {mode === "catatan" && <p className="small muted" style={{ margin: ".2rem 0 .4rem" }}>Catatan hanya terlihat oleh tim dan <strong>tidak pernah dikirim</strong> ke pelanggan.</p>}
       {mode === "balas" && (
         <div className="row" style={{ alignItems: "center" }}>
           <div><label htmlFor="cp-kind" className="sr">Jenis</label><select id="cp-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="text">Teks</option><option value="image">Gambar</option><option value="document">PDF / dokumen</option></select></div>
@@ -397,7 +420,7 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
       <textarea id="cp-text" rows={3} value={text} maxLength={mode === "catatan" ? 2000 : 4096} onChange={(e) => setText(e.target.value)} placeholder={mode === "catatan" ? "Tulis catatan internal…" : kind === "text" ? "Tulis balasan…" : "Keterangan (opsional)"} />
       {err && <Notice kind="error">{err}</Notice>}
       {info && <Notice kind="info">{info}</Notice>}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".5rem", flexWrap: "wrap" }}>
+      <div className="cfoot">
         <span className="small muted">{mode === "balas" ? "Mengirim balasan mematikan AI pada percakapan ini (tetap Off walau pengiriman gagal)." : ""}</span>
         <button type="submit" disabled={busy || !!blockedReason || (mode === "catatan" ? !text.trim() : kind === "text" ? !text.trim() : !file)}>{busy ? "Mengirim…" : mode === "catatan" ? "Simpan catatan" : "Kirim"}</button>
       </div>
@@ -417,8 +440,11 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
 
   return (
     <aside className="inbox-info card" aria-label="Informasi percakapan">
+      <div className="info-head"><strong><Icon name="log" />Detail</strong></div>
+      <section className="info-sec">
       <h3>Status AI</h3>
-      <p style={{ margin: ".2rem 0" }}><Badge kind={detail.ai.status === "aktif" ? "sample" : "na"}>{detail.ai.label}</Badge> <span className="small muted">v{detail.ai.version}</span></p>
+      <p style={{ margin: ".2rem 0" }}><Badge kind={detail.ai.status === "aktif" ? "ok" : "na"}>{detail.ai.label}</Badge> <span className="small muted">v{detail.ai.version}</span></p>
+      <div className="kv"><div><div className="k">Channel</div><div className="small">{c.channelName}</div></div><div><div className="k">Jendela layanan</div><div className="small">{detail.window.open ? "Terbuka" : "Tertutup"}</div></div></div>
       {detail.ai.status === "aktif" && !detail.ai.connected && <p className="small muted" style={{ margin: ".2rem 0" }}>AI sungguhan belum tersedia (Tahap 4). Pada tahap ini hanya <strong>simulasi</strong> untuk menguji pengambilalihan dan kill switch.</p>}
       {detail.ai.boundaryAt && <p className="small muted" style={{ margin: ".2rem 0" }}>Batas aktivasi ulang: {timeLabel(detail.ai.boundaryAt)} — hanya pesan pelanggan SETELAH batas yang layak diproses.</p>}
       {detail.can.ai ? (
@@ -464,7 +490,10 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
         </details>
       )}
 
-      <h3 style={{ marginTop: "1rem" }}>Tim &amp; PIC chat</h3>
+      </section>
+
+      <section className="info-sec">
+      <h3>Tim &amp; PIC chat</h3>
       <p className="small" style={{ margin: ".2rem 0" }}>Tim: <strong>{c.teamName ?? "Belum ada"}</strong> · PIC chat: <strong>{c.assigneeName ?? "Belum ditugaskan"}</strong> {c.strayLead && <Badge kind="warn">Lead nyasar</Badge>} {c.escalated && <Badge kind="bad">Eskalasi</Badge>}</p>
       {detail.can.assign && (
         <>
@@ -472,7 +501,7 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
           <select id="as-team" value={teamId} onChange={(e) => { setTeamId(e.target.value); setAssigneeId(""); }}><option value="">— tanpa tim —</option>{detail.routing.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           <label htmlFor="as-pic">PIC chat (opsional)</label>
           <select id="as-pic" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}><option value="">— belum ditugaskan —</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-          <button type="button" style={{ marginTop: ".5rem" }} disabled={busy} onClick={() => void run("POST", `/api/v1/conversations/${c.id}/assign`, { teamId: teamId || null, assigneeId: assigneeId || null, expectedVersion: c.assignVersion })}>Simpan penugasan</button>
+          <button type="button" style={{ marginTop: ".5rem", width: "100%" }} disabled={busy} onClick={() => void run("POST", `/api/v1/conversations/${c.id}/assign`, { teamId: teamId || null, assigneeId: assigneeId || null, expectedVersion: c.assignVersion })}>Simpan penugasan</button>
           <p className="small muted" style={{ margin: ".3rem 0 0" }}>Jika pengguna lain mengubahnya lebih dulu, Anda akan diminta memuat ulang (tidak ada penimpaan diam-diam).</p>
         </>
       )}
@@ -492,24 +521,27 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
         <button type="button" className="link small" style={{ marginTop: ".5rem" }} disabled={busy} onClick={() => void run("POST", `/api/v1/conversations/${c.id}/stray-lead`, { value: !c.strayLead })}>{c.strayLead ? "Hapus penanda Lead nyasar" : "Tandai Lead nyasar"}</button>
       )}
       {err && <Notice kind="error">{err}</Notice>}
+      </section>
 
-      <h3 style={{ marginTop: "1rem" }}>Kontak</h3>
+      <section className="info-sec">
+      <h3>Kontak</h3>
       <p className="small" style={{ margin: ".2rem 0" }}><strong>{detail.contact.displayName ?? "Tanpa nama"}</strong> <span className="muted mono">{detail.contact.publicRef}</span></p>
       {detail.contact.identities.map((i) => <div key={`${i.type}:${i.value}`} className="small mono">{i.type}: {i.value}</div>)}
       {detail.leadSources.length > 0 && <div className="small" style={{ marginTop: ".3rem" }}><strong>Sumber lead</strong>{detail.leadSources.map((l, k) => <div key={k}>{l.sourceType ?? "—"}{l.headline ? ` · ${l.headline}` : ""}{l.sourceUrl ? <> · <a href={l.sourceUrl} target="_blank" rel="noopener noreferrer">tautan</a></> : null}</div>)}</div>}
 
+      </section>
       {detail.otherChannels.length > 0 && (
-        <>
-          <h3 style={{ marginTop: "1rem" }}>Riwayat di channel lain</h3>
+        <section className="info-sec">
+          <h3>Riwayat di channel lain</h3>
           <p className="small muted" style={{ margin: ".1rem 0" }}>Hanya channel yang Anda berizin.</p>
           <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>{detail.otherChannels.map((o) => <li key={o.id}><button type="button" className="link" onClick={() => onOpen(o.id)}>{o.channelName}</button> · {o.preview?.text ?? "—"} <span className="muted">{timeLabel(o.lastMessageAt)}</span></li>)}</ul>
-        </>
+        </section>
       )}
       {detail.activity.length > 0 && (
-        <>
-          <h3 style={{ marginTop: "1rem" }}>Aktivitas penting</h3>
+        <section className="info-sec">
+          <h3>Aktivitas penting</h3>
           <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>{detail.activity.map((a, k) => <li key={k}>{a.action.replace("conversation.", "")} · {a.actor ?? "sistem"} <span className="muted">{timeLabel(a.at)}</span></li>)}</ul>
-        </>
+        </section>
       )}
     </aside>
   );

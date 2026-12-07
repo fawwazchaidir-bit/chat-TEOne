@@ -1,7 +1,8 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ESCALATION_REASONS, REASON_LABEL, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents/config";
-import { Badge } from "./ui";
+import { Badge, NotAvailable } from "./ui";
+import { Icon } from "./icons";
 import { Feedback, Notice, useAction, useApi } from "./client";
 
 type Item = { id: string; name: string; status: string; isSample: boolean; publishedVersionNo: number | null; draftVersionNo: number | null; configKind: string; channels: { id: string; name: string }[] };
@@ -70,11 +71,14 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
       <Feedback error={a.error} ok={a.ok} />
       {canManage && (
         <div className="card">
-          <h2 style={{ marginTop: 0 }}>Buat agent</h2>
           <form onSubmit={create} aria-label="Buat agent">
-            <div className="row"><div><label htmlFor="ag-name">Nama agent (data; dapat diganti)</label><input id="ag-name" required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></div></div>
-            <button type="submit" disabled={a.pending}>Buat sebagai draft</button>{" "}
-            <button type="button" className="secondary" disabled={a.pending || isProduction} onClick={() => void samples()} title={isProduction ? "Tidak tersedia di production" : undefined}>Buat 3 agent CONTOH</button>
+            <div className="row">
+              <div><label htmlFor="ag-name" style={{ marginTop: 0 }}>Nama agent (data; dapat diganti)</label><input id="ag-name" required value={name} maxLength={80} placeholder="mis. Agent Admisi" onChange={(e) => setName(e.target.value)} /></div>
+              <div className="auto" style={{ display: "flex", gap: ".5rem" }}>
+                <button type="submit" disabled={a.pending}><Icon name="plus" />Buat sebagai draft</button>
+                <button type="button" className="secondary" disabled={a.pending || isProduction} onClick={() => void samples()} title={isProduction ? "Tidak tersedia di production" : undefined}>Buat 3 agent CONTOH</button>
+              </div>
+            </div>
           </form>
         </div>
       )}
@@ -86,9 +90,9 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
             <tbody>
               {items.length === 0 && <tr><td colSpan={6} className="muted">Belum ada agent.</td></tr>}
               {items.map((it) => (
-                <tr key={it.id}>
-                  <td><strong>{it.name}</strong> {it.isSample && <Badge kind="sample">CONTOH</Badge>}</td>
-                  <td><Badge kind={it.status === "aktif" ? "ok" : "na"}>{it.status === "aktif" ? "Aktif" : "Nonaktif"}</Badge></td>
+                <tr key={it.id} className={detail?.agent.id === it.id ? "selected" : undefined}>
+                  <td><span style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", flexWrap: "wrap" }}><span className="row-glyph"><Icon name="bot" /></span><strong>{it.name}</strong>{it.isSample && <Badge kind="sample">CONTOH</Badge>}</span></td>
+                  <td><Badge dot kind={it.status === "aktif" ? "ok" : "na"}>{it.status === "aktif" ? "Aktif" : "Nonaktif"}</Badge></td>
                   <td className="small">{it.publishedVersionNo ? `terbit v${it.publishedVersionNo}` : "belum terbit"} {it.draftVersionNo && <span className="muted">· draft v{it.draftVersionNo}</span>}</td>
                   <td className="small">{it.channels.map((c) => c.name).join(", ") || "—"}</td>
                   <td className="small">{it.configKind === "legacy" ? <Badge kind="warn">Teks impor (lengkapi form)</Badge> : it.configKind === "v1" ? "Terstruktur" : <Badge kind="warn">Belum diisi</Badge>}</td>
@@ -105,67 +109,103 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
       )}
 
       {detail && (
-        <div className="card" aria-label={`Agent ${detail.agent.name}`}>
-          <h2 style={{ marginTop: 0 }}>{detail.agent.name} {detail.agent.isSample && <Badge kind="sample">CONTOH</Badge>} {canManage && <button type="button" className="secondary" onClick={() => void rename()}>Ganti nama</button>}</h2>
-          <p className="small">Riwayat: {detail.versions.map((v) => `v${v.versionNo} ${v.status}`).join(" · ")} · Channel: {detail.placements.map((p) => p.channelName).join(", ") || "—"}</p>
+        <div className="card" aria-label={`Agent ${detail.agent.name}`} style={{ background: "transparent", border: 0, boxShadow: "none", padding: 0 }}>
+          <div className="agent-top">
+            <div className="who">
+              <span className="agent-glyph glyph"><Icon name="bot" /></span>
+              <div>
+                <h2 style={{ margin: 0, display: "flex", gap: ".45rem", alignItems: "center", flexWrap: "wrap" }}>{detail.agent.name} {detail.agent.isSample && <Badge kind="sample">CONTOH</Badge>} <Badge kind={detail.agent.status === "aktif" ? "ok" : "na"}>{detail.agent.status === "aktif" ? "Aktif" : "Nonaktif"}</Badge></h2>
+                <p className="small muted" style={{ margin: ".15rem 0 0" }}>Riwayat: {detail.versions.map((v) => `v${v.versionNo} ${v.status}`).join(" · ")} · Channel: {detail.placements.map((p) => p.channelName).join(", ") || "—"}</p>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <span className="seg" aria-label="Versi yang ditampilkan"><span className={detail.draft ? "on" : ""}>{detail.draft ? `Draft v${detail.draft.versionNo}` : "Tanpa draft"}</span><span className={!detail.draft && detail.published ? "on" : ""}>{detail.published ? `Terbit v${detail.published.versionNo}` : "Belum terbit"}</span></span>
+              {canManage && <button type="button" className="secondary" onClick={() => void rename()}>Ganti nama</button>}
+              <button type="button" className="ghost" onClick={() => setDetail(null)} aria-label="Tutup editor agent">Tutup</button>
+            </div>
+          </div>
           {detail.draft?.kind === "legacy" && <Notice kind="warn"><strong>Konfigurasi masih teks hasil impor (Agent Spec).</strong> Isi form di bawah; teks mentah tidak pernah dikirim ke model. <details><summary>Lihat teks sumber (hanya baca)</summary><pre className="mono small" style={{ whiteSpace: "pre-wrap" }}>{detail.draft.legacy?.agentSpecMd}</pre></details></Notice>}
           {detail.publishProblems.length > 0 && <Notice kind="warn"><strong>Draft belum dapat diterbitkan:</strong><ul>{detail.publishProblems.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
           {detail.publishWarnings.length > 0 && <Notice kind="info"><strong>Catatan:</strong><ul>{detail.publishWarnings.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
 
-          {form && canManage ? (
-            <form onSubmit={saveDraft} aria-label="Konfigurasi agent">
-              <p className="small muted">{detail.draft ? `Mengubah draft v${detail.draft.versionNo}.` : `Menyimpan membuat draft baru dari versi terbit v${detail.published?.versionNo}; versi terbit tidak pernah diubah langsung.`}</p>
-              <div className="row">
-                <div><label htmlFor="cf-peran">Peran</label><input id="cf-peran" value={form.peran} maxLength={600} onChange={(e) => setF("peran", e.target.value)} /></div>
-                <div><label htmlFor="cf-identitas">Identitas</label><input id="cf-identitas" value={form.identitas} maxLength={600} onChange={(e) => setF("identitas", e.target.value)} /></div>
-              </div>
-              <div className="row">
-                <div><label htmlFor="cf-bahasa">Bahasa</label><input id="cf-bahasa" value={form.bahasa} maxLength={60} onChange={(e) => setF("bahasa", e.target.value)} /></div>
-                <div><label htmlFor="cf-nada">Gaya / nada</label><input id="cf-nada" value={form.nada} maxLength={400} onChange={(e) => setF("nada", e.target.value)} /></div>
-                <div><label htmlFor="cf-sapaan">Sapaan</label><input id="cf-sapaan" value={form.sapaan} maxLength={200} onChange={(e) => setF("sapaan", e.target.value)} /></div>
-              </div>
-              <div className="row">
-                <div><label htmlFor="cf-model">Model (opsional; kosong = bawaan lingkungan)</label><input id="cf-model" value={form.model} maxLength={120} placeholder="vendor/nama-model" onChange={(e) => setF("model", e.target.value)} /></div>
-              </div>
-              <div className="row">
-                <div><label htmlFor="cf-emoji-mode">Emoji</label><select id="cf-emoji-mode" value={form.emoji.mode} onChange={(e) => setF("emoji", { ...form.emoji, mode: e.target.value as "tidak" | "terbatas" })}><option value="terbatas">Terbatas pada daftar</option><option value="tidak">Tidak memakai emoji</option></select></div>
-                <div><label htmlFor="cf-emoji">Emoji yang diizinkan (pisahkan spasi)</label><input id="cf-emoji" value={form.emojiText} onChange={(e) => setF("emojiText", e.target.value)} /></div>
-              </div>
-              <div className="row">
-                <div><label htmlFor="cf-kal">Maks kalimat</label><input id="cf-kal" type="number" min={1} max={20} value={form.batasGaya.maksKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKalimat: Number(e.target.value) })} /></div>
-                <div><label htmlFor="cf-kata">Maks kata / kalimat</label><input id="cf-kata" type="number" min={3} max={100} value={form.batasGaya.maksKataPerKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKataPerKalimat: Number(e.target.value) })} /></div>
-                <div><label htmlFor="cf-tanya">Maks pertanyaan</label><input id="cf-tanya" type="number" min={0} max={5} value={form.batasGaya.maksPertanyaan} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksPertanyaan: Number(e.target.value) })} /></div>
-              </div>
-              <label htmlFor="cf-alamat">Alamat kantor resmi (opsional)</label>
-              <input id="cf-alamat" value={form.alamatKantor} maxLength={300} placeholder="Kosong = alamat tidak diberikan, pertanyaan alamat dieskalasi" onChange={(e) => setF("alamatKantor", e.target.value)} />
-              <p className="small muted">Disisipkan <strong>sistem</strong> persis seperti ditulis di sini saat pelanggan menanyakan alamat; model tidak menerima atau menulis alamat. Tanpa URL, email, atau nominal Rp.</p>
-              <label htmlFor="cf-instruksi">Instruksi</label>
-              <textarea id="cf-instruksi" rows={10} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />
-              <p className="small muted">Agent <strong>tidak boleh</strong> diinstruksikan menyangkal bahwa ia AI atau mengaku manusia (D-10); pertanyaan langsung "ini bot?" → eskalasi <code className="mono">tanya_identitas</code>.</p>
-              <fieldset>
-                <legend>Tim tujuan eskalasi per alasan</legend>
-                {ESCALATION_REASONS.map((r: EscalationReason) => (
-                  <div key={r} className="row"><div><label htmlFor={`es-${r}`}>{REASON_LABEL[r]}</label>
-                    <select id={`es-${r}`} value={form.team[r] ?? ""} onChange={(e) => setF("team", { ...form.team, [r]: e.target.value })}><option value="">{r === "default" ? "— pilih tim (wajib) —" : "— memakai bawaan —"}</option>{options.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
-                ))}
-              </fieldset>
-                <button type="submit" disabled={a.pending}>Simpan draft</button>
-            </form>
-          ) : <p className="muted">Tidak ada konfigurasi untuk ditampilkan.</p>}
+          <div className="editor">
+            <EditorNav items={[
+              { id: "ag-pengaturan", label: "Pengaturan", icon: "settings", show: !!form && canManage },
+              { id: "ag-spec", label: "Agent Spec", icon: "file", show: !!form && canManage },
+              { id: "ag-eskalasi", label: "Eskalasi", icon: "route", show: !!form && canManage },
+              { id: "ag-sumber", label: "Knowledge & Kartu", icon: "book", show: !!detail.draft && canManage },
+              { id: "ag-terbit", label: "Terbitkan & riwayat", icon: "history", show: true },
+            ]} future={[{ label: "Label otomatis", stage: 5 }, { label: "Auto Follow-up", stage: 6 }]} />
+            <div style={{ minWidth: 0 }}>
+              {form && canManage ? (
+                <form onSubmit={saveDraft} aria-label="Konfigurasi agent">
+                  <Section id="ag-pengaturan" icon="settings" title="Identitas & gaya" sub={detail.draft ? `Mengubah draft v${detail.draft.versionNo}.` : `Menyimpan membuat draft baru dari versi terbit v${detail.published?.versionNo}; versi terbit tidak pernah diubah langsung.`}>
+                    <div className="row">
+                      <div><label htmlFor="cf-peran">Peran</label><input id="cf-peran" value={form.peran} maxLength={600} onChange={(e) => setF("peran", e.target.value)} /></div>
+                      <div><label htmlFor="cf-identitas">Identitas</label><input id="cf-identitas" value={form.identitas} maxLength={600} onChange={(e) => setF("identitas", e.target.value)} /></div>
+                    </div>
+                    <div className="row">
+                      <div><label htmlFor="cf-bahasa">Bahasa</label><input id="cf-bahasa" value={form.bahasa} maxLength={60} onChange={(e) => setF("bahasa", e.target.value)} /></div>
+                      <div><label htmlFor="cf-nada">Gaya / nada</label><input id="cf-nada" value={form.nada} maxLength={400} onChange={(e) => setF("nada", e.target.value)} /></div>
+                      <div><label htmlFor="cf-sapaan">Sapaan</label><input id="cf-sapaan" value={form.sapaan} maxLength={200} onChange={(e) => setF("sapaan", e.target.value)} /></div>
+                    </div>
+                    <div className="row">
+                      <div><label htmlFor="cf-model">Model (opsional; kosong = bawaan lingkungan)</label><input id="cf-model" value={form.model} maxLength={120} placeholder="vendor/nama-model" onChange={(e) => setF("model", e.target.value)} /></div>
+                    </div>
+                    <div className="row">
+                      <div><label htmlFor="cf-emoji-mode">Emoji</label><select id="cf-emoji-mode" value={form.emoji.mode} onChange={(e) => setF("emoji", { ...form.emoji, mode: e.target.value as "tidak" | "terbatas" })}><option value="terbatas">Terbatas pada daftar</option><option value="tidak">Tidak memakai emoji</option></select></div>
+                      <div><label htmlFor="cf-emoji">Emoji yang diizinkan (pisahkan spasi)</label><input id="cf-emoji" value={form.emojiText} onChange={(e) => setF("emojiText", e.target.value)} /></div>
+                    </div>
+                    <div className="row">
+                      <div><label htmlFor="cf-kal">Maks kalimat</label><input id="cf-kal" type="number" min={1} max={20} value={form.batasGaya.maksKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKalimat: Number(e.target.value) })} /></div>
+                      <div><label htmlFor="cf-kata">Maks kata / kalimat</label><input id="cf-kata" type="number" min={3} max={100} value={form.batasGaya.maksKataPerKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKataPerKalimat: Number(e.target.value) })} /></div>
+                      <div><label htmlFor="cf-tanya">Maks pertanyaan</label><input id="cf-tanya" type="number" min={0} max={5} value={form.batasGaya.maksPertanyaan} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksPertanyaan: Number(e.target.value) })} /></div>
+                    </div>
+                    <label htmlFor="cf-alamat">Alamat kantor resmi (opsional)</label>
+                    <input id="cf-alamat" value={form.alamatKantor} maxLength={300} placeholder="Kosong = alamat tidak diberikan, pertanyaan alamat dieskalasi" onChange={(e) => setF("alamatKantor", e.target.value)} />
+                    <p className="small muted">Disisipkan <strong>sistem</strong> persis seperti ditulis di sini saat pelanggan menanyakan alamat; model tidak menerima atau menulis alamat. Tanpa URL, email, atau nominal Rp.</p>
+                  </Section>
+                  <Section id="ag-spec" icon="file" title="Agent Spec" sub="Instruksi perilaku agent. Fakta program (harga, jadwal, link) tidak ditulis di sini — hanya dari Kartu Program/Jadwal Aktif.">
+                    <label htmlFor="cf-instruksi">Instruksi</label>
+                    <textarea id="cf-instruksi" rows={14} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />
+                    <p className="small muted">Agent <strong>tidak boleh</strong> diinstruksikan menyangkal bahwa ia AI atau mengaku manusia (D-10); pertanyaan langsung &quot;ini bot?&quot; → eskalasi <code className="mono">tanya_identitas</code>.</p>
+                  </Section>
+                  <Section id="ag-eskalasi" icon="route" title="Handover & eskalasi" sub="Tim tujuan eskalasi per alasan. Ragu, gagal, atau ambigu → tidak mengirim, eskalasi ke admin.">
+                    <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                      <legend className="sr">Tim tujuan eskalasi per alasan</legend>
+                      {ESCALATION_REASONS.map((r: EscalationReason) => (
+                        <div key={r} className="row"><div><label htmlFor={`es-${r}`}>{REASON_LABEL[r]}</label>
+                          <select id={`es-${r}`} value={form.team[r] ?? ""} onChange={(e) => setF("team", { ...form.team, [r]: e.target.value })}><option value="">{r === "default" ? "— pilih tim (wajib) —" : "— memakai bawaan —"}</option>{options.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
+                      ))}
+                    </fieldset>
+                  </Section>
+                  <div className="savebar">
+                    <span className="small muted">Perubahan Pengaturan, Agent Spec, dan Eskalasi disimpan bersama sebagai draft.</span>
+                    <button type="submit" disabled={a.pending}>Simpan draft</button>
+                  </div>
+                </form>
+              ) : <div className="section"><div className="sb"><p className="muted">Tidak ada konfigurasi untuk ditampilkan.</p></div></div>}
 
-          {detail.draft && canManage && (
-            <fieldset style={{ marginTop: ".75rem" }}>
-              <legend>Sumber yang dipilih agent ini (draft v{detail.draft.versionNo})</legend>
-              <p className="small muted">Dibaca hanya bila sumber juga <em>mengizinkan</em> agent ini (diatur di Kartu Program / Knowledge) dan sumbernya aktif. Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.</p>
-              <strong>Kartu Program</strong>
-              {options.cards.map((c) => { const s = detail.draft!.sources.find((x) => x.id === c.id); return <label key={c.id} style={{ display: "block" }}><input type="checkbox" checked={selCards.includes(c.id)} onChange={(e) => setSelCards(e.target.checked ? [...selCards, c.id] : selCards.filter((i) => i !== c.id))} /> {c.code}{c.status !== "aktif" && <span className="muted"> (belum aktif)</span>}{s && (s.usable ? <Badge kind="ok">dapat dipakai</Badge> : <Badge kind="warn">belum dapat dipakai</Badge>)}</label>; })}
-              <strong>Knowledge</strong>
-              {options.knowledge.filter((k) => k.scope === "shared" || k.ownerAgentId === detail.agent.id).map((k) => { const s = detail.draft!.sources.find((x) => x.id === k.id); return <label key={k.id} style={{ display: "block" }}><input type="checkbox" checked={selKn.includes(k.id)} onChange={(e) => setSelKn(e.target.checked ? [...selKn, k.id] : selKn.filter((i) => i !== k.id))} /> {k.title}{k.scope === "agent" && <span className="muted"> (khusus agent ini)</span>}{k.status !== "aktif" && <span className="muted"> (belum aktif)</span>}{s && (s.usable ? <Badge kind="ok">dapat dipakai</Badge> : <Badge kind="warn">belum dapat dipakai</Badge>)}</label>; })}
-              <button type="button" disabled={a.pending} onClick={() => void saveSources()}>Simpan pilihan sumber</button>
-            </fieldset>
-          )}
-          {canPublish && detail.draft && <p><button type="button" disabled={a.pending || detail.publishProblems.length > 0} onClick={() => void publish()}>Terbitkan v{detail.draft.versionNo}</button></p>}
-          {detail.placementHistory.length > 0 && <details><summary>Riwayat penempatan</summary><ul className="small">{detail.placementHistory.map((h) => <li key={h.assignedAt + h.channelName}>{h.channelName}: {fmt(h.assignedAt)} → {h.endedAt ? fmt(h.endedAt) : "sekarang"}</li>)}</ul></details>}
+              {detail.draft && canManage && (
+                <Section id="ag-sumber" icon="book" title={`Sumber yang dipilih agent ini (draft v${detail.draft.versionNo})`} sub="Dibaca hanya bila sumber juga mengizinkan agent ini (diatur di Kartu Program / Knowledge) dan sumbernya aktif. Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.">
+                  <h3 style={{ marginTop: ".6rem" }}>Kartu Program</h3>
+                  <div className="src-list">
+                    {options.cards.length === 0 && <p className="small muted">Belum ada Kartu Program.</p>}
+                    {options.cards.map((c) => { const s = detail.draft!.sources.find((x) => x.id === c.id); return <label key={c.id} className="src-item"><input type="checkbox" checked={selCards.includes(c.id)} onChange={(e) => setSelCards(e.target.checked ? [...selCards, c.id] : selCards.filter((i) => i !== c.id))} /> <Icon name="card" /><span className="nm">{c.code}{c.status !== "aktif" && <span className="muted"> (belum aktif)</span>}</span>{s && (s.usable ? <Badge kind="ok">dapat dipakai</Badge> : <Badge kind="warn">belum dapat dipakai</Badge>)}</label>; })}
+                  </div>
+                  <h3 style={{ marginTop: ".9rem" }}>Knowledge</h3>
+                  <div className="src-list">
+                    {options.knowledge.filter((k) => k.scope === "shared" || k.ownerAgentId === detail.agent.id).map((k) => { const s = detail.draft!.sources.find((x) => x.id === k.id); return <label key={k.id} className="src-item"><input type="checkbox" checked={selKn.includes(k.id)} onChange={(e) => setSelKn(e.target.checked ? [...selKn, k.id] : selKn.filter((i) => i !== k.id))} /> <Icon name="book" /><span className="nm">{k.title}{k.scope === "agent" && <span className="muted"> (khusus agent ini)</span>}{k.status !== "aktif" && <span className="muted"> (belum aktif)</span>}</span>{s && (s.usable ? <Badge kind="ok">dapat dipakai</Badge> : <Badge kind="warn">belum dapat dipakai</Badge>)}</label>; })}
+                  </div>
+                  <div style={{ marginTop: ".8rem" }}><button type="button" disabled={a.pending} onClick={() => void saveSources()}>Simpan pilihan sumber</button></div>
+                </Section>
+              )}
+              <Section id="ag-terbit" icon="history" title="Terbitkan & riwayat" sub="Versi terbit beku; perubahan selalu lewat draft baru.">
+                {canPublish && detail.draft ? <p><button type="button" disabled={a.pending || detail.publishProblems.length > 0} onClick={() => void publish()}>Terbitkan v{detail.draft.versionNo}</button></p> : <p className="small muted">{detail.draft ? "Anda tidak berizin menerbitkan." : "Tidak ada draft untuk diterbitkan."}</p>}
+                {detail.placementHistory.length > 0 ? <details><summary>Riwayat penempatan</summary><ul className="small">{detail.placementHistory.map((h) => <li key={h.assignedAt + h.channelName}>{h.channelName}: {fmt(h.assignedAt)} → {h.endedAt ? fmt(h.endedAt) : "sekarang"}</li>)}</ul></details> : <p className="small muted">Belum pernah ditempatkan di channel.</p>}
+              </Section>
+            </div>
+          </div>
         </div>
       )}
 
@@ -197,5 +237,34 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
         </div>
       )}
     </>
+  );
+}
+
+function Section({ id, icon, title, sub, children }: { id: string; icon: string; title: string; sub?: string; children: ReactNode }) {
+  return (
+    <section className="section" id={id} aria-labelledby={`${id}-t`}>
+      <div className="sh"><span className="glyph"><Icon name={icon} /></span><div><strong id={`${id}-t`}>{title}</strong>{sub && <span>{sub}</span>}</div></div>
+      <div className="sb">{children}</div>
+    </section>
+  );
+}
+
+/** Sub-navigasi editor: tautan ke bagian di halaman yang sama (semua bagian tetap ter-render), menyorot bagian yang sedang terlihat. */
+function EditorNav({ items, future }: { items: { id: string; label: string; icon: string; show: boolean }[]; future: { label: string; stage: number }[] }) {
+  const shown = items.filter((i) => i.show);
+  const [on, setOn] = useState(shown[0]?.id ?? "");
+  const key = shown.map((i) => i.id).join(",");
+  useEffect(() => {
+    const els = key.split(",").map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+    if (els.length === 0 || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => { const v = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (v) setOn(v.target.id); }, { rootMargin: "-80px 0px -60% 0px" });
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [key]);
+  return (
+    <nav className="editor-nav" aria-label="Bagian editor agent">
+      {shown.map((i) => <a key={i.id} href={`#${i.id}`} className={on === i.id ? "on" : undefined} onClick={() => setOn(i.id)}><Icon name={i.icon} />{i.label}</a>)}
+      {future.map((f) => <span key={f.label} className="na">{f.label} <NotAvailable stage={f.stage} /></span>)}
+    </nav>
   );
 }
