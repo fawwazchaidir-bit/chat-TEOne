@@ -16,7 +16,7 @@
 | Data | Usulan | Status Tahap 1 |
 |---|---|---|
 | Payload webhook mentah | ≤ 30 hari | **Dibuat (Tahap 2), terbukti simulasi**: dibuang saat tidak diperlukan; sisanya dibersihkan **worker** setelah 30 hari (**D-18 Diputuskan**; tidak berjalan tanpa worker, S-10) |
-| Isi chat & media | usulan 2 tahun, lalu arsip/hapus | Data kini **disimpan** (Tahap 2); **pembersih/arsip belum ada**; media di filesystem privat **tanpa backup** (T2-F11) |
+| Isi chat & media | usulan 2 tahun, lalu arsip/hapus | Data kini **disimpan** (Tahap 2); **pembersih/arsip belum ada**; media di filesystem privat **ikut backup harian terenkripsi** (`backup-rotate`, 7 set, salinan di luar VPS; bukti `docs/gates/gate-3.md`); uji volume nyata belum ada (T2-F11 sebagian teratasi) |
 | Log teknis | ≤ 90 hari, tanpa isi chat (**keputusan: staging ≤ 30 hari, production 90**) | Log akses Caddy: tanpa header/body, dipangkas 720 jam (`deploy/Caddyfile`); log kontainer dibatasi **ukuran**, belum umur (butir berikutnya); log aplikasi hanya pesan error + ID korelasi |
 | `login_attempts` | ikut log teknis ≤ 90 hari | **Belum ada pembersih** (T1-F06) |
 | Sesi kedaluwarsa | segera | Dibersihkan *lazy* (saat dipakai / login berikutnya); pembersih terjadwal belum ada |
@@ -26,8 +26,8 @@
 ## 3. Pihak ketiga & lokasi (dicatat sesuai D-18/D-19)
 | Pihak | Data yang akan dikirim | Status |
 |---|---|---|
-| Meta (WhatsApp Cloud API) | pesan, media, nomor penerima, nama profil, ID kontak | **Kode siap (Tahap 2); belum ada koneksi nyata**. Nomor penerima dikirim **hanya** ke nomor di daftar uji |
-| Provider AI (D-09) | konteks percakapan minimum **tanpa nomor telepon**, tanpa rahasia | **D-09 belum diputuskan**; belum ada |
+| Meta (WhatsApp Cloud API) | pesan, media, nomor penerima, nama profil, ID kontak | **Kode siap (Tahap 2); belum ada koneksi ke nomor operasional**; staging terhubung ke satu nomor uji (pernyataan pemilik 25 Nov 2026). Nomor penerima dikirim **hanya** ke nomor di daftar uji |
+| Provider AI (D-09) | konteks percakapan minimum **tanpa nomor telepon**, tanpa rahasia | **D-09 Diputuskan 28 Nov 2026 (OpenRouter tanpa penguncian penyedia)**; adapter dan pipeline ada, **belum melayani pelanggan nyata**; nama dan kota yang diketik pelanggan ikut terkirim (D-38) |
 | Hosting (D-19) | seluruh data | VPS tersendiri; **lokasi dicatat saat staging/production dibuat** (belum ada) |
 
 ## 4. Kontrol yang sudah ada di Tahap 1
