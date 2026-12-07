@@ -128,6 +128,12 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     finalText = `${finalText}\nLink pendaftaran: ${url.value}`;
     link = { kode: pick.kode, kodeBatch: pick.batchCode };
   }
+  // Alamat kantor resmi (ADR-0030): disisipkan KODE dari konfigurasi agent; model tidak pernah menulis/menerimanya. Tanpa alamat terkonfigurasi ⇒ tahan (eskalasi).
+  if (decision.sertakanAlamat) {
+    const alamat = rt.config.alamatKantor.trim();
+    if (!alamat) return hold("alamat:belum_diatur");
+    finalText = `${finalText}\nAlamat kantor: ${alamat}`;
+  }
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
