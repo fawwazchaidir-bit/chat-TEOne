@@ -101,7 +101,7 @@ async function main() {
   writeFileSync(path.join(outDir, "ringkasan.json"), JSON.stringify({ ringkasan: sum, agregat: aggs, label, dataJadwalNyata: sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data jadwal aktif bukan CONTOH ada" }, null, 1));
   await writeAudit(getDb(), { actorLabel: ACTOR, action: "ai_testset.finished", objectType: "ai_agent", objectId: a.agent, metadata: { sheetSha256: sheet.sha256, stopped: sum.stopped, dijalankan: sum.dijalankan, dilewatiResume: sum.dilewatiResume, expected: sum.expected, spentUsd: sum.spentUsd, unknownCostCalls: sum.unknownCostCalls, galatProvider: sum.galatProvider } });
 
-  console.log(`\nSelesai: ${sum.stopped} · dijalankan ${sum.dijalankan} · dilewati (resume) ${sum.dilewatiResume} · diharapkan ${sum.expected} · biaya harness ≈ USD ${sum.spentUsd.toFixed(4)} (panggilan biaya tidak diketahui: ${sum.unknownCostCalls}) · galat provider tidak disimpan: ${sum.galatProvider}`);
+  console.log(`\nSelesai: ${sum.stopped} · dijalankan ${sum.dijalankan} · dilewati (resume) ${sum.dilewatiResume} · diharapkan ${sum.expected} · biaya harness ≈ USD ${sum.spentUsd.toFixed(4)} (panggilan biaya tidak diketahui: ${sum.unknownCostCalls}) · galat provider tidak disimpan: ${sum.galatProvider} (ditagih penyedia: ${sum.galatBerbiaya} panggilan, USD ${sum.galatBiayaUsd.toFixed(6)}; sudah termasuk dalam biaya harness proses ini)`);
   console.log(`Status hasil: ${label} · jadwal NYATA: ${sum.belumDataNyata ? "belum data nyata (CONTOH/kosong)" : "data aktif ada"} (${sum.nyataBarisTerbuka} baris terbuka)`);
   for (const n of sum.scheduleNotes) console.log(`  catatan jadwal FIKTIF: ${n}`);
   console.log(renderSummary(aggs));

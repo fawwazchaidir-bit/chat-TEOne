@@ -82,6 +82,7 @@ const obj = (v: unknown): Json | null => (typeof v === "object" && v !== null &&
 export function buildBody(cfg: OpenRouterConfig, req: CompletionRequest): Json {
   const body: Json = { model: req.model, messages: req.messages.map((m) => ({ role: m.role, content: m.content })), max_tokens: req.maxTokens, usage: { include: true } };
   if (req.temperature !== undefined) body.temperature = req.temperature;
+  if (req.reasoningEffort !== undefined) body.reasoning = { effort: req.reasoningEffort }; // parameter terpadu OpenRouter; model tanpa penalaran mengabaikannya
   // Tanpa penguncian penyedia (D-09): TIDAK ada `only`/`order`; fallback antar-penyedia dibiarkan bawaan. Hanya preferensi privasi.
   if (cfg.dataCollection === "deny") body.provider = { data_collection: "deny" };
   return body;
@@ -94,7 +95,7 @@ export function createOpenRouterProvider(opts: { config?: OpenRouterConfig; fetc
       const t0 = Date.now();
       const done = <T extends object>(r: T) => ({ ...r, latencyMs: Date.now() - t0 });
       const cfg = opts.config ?? getOpenRouterConfig();
-      const fail = (category: ProviderErrorCategory, detail: string, httpStatus: number | null = null) => done({ ok: false as const, category, httpStatus, detail: safeDetail(detail, cfg.apiKey) });
+      const fail = (category: ProviderErrorCategory, detail: string, httpStatus: number | null = null, extra: Partial<Pick<Extract<CompletionResult, { ok: false }>, "usage" | "finishReason" | "servedModel" | "servedProvider" | "requestRef">> = {}) => done({ ok: false as const, category, httpStatus, detail: safeDetail(detail, cfg.apiKey), ...extra });
       if (!cfg.apiKey) return fail("konfigurasi", "OPENROUTER_API_KEY belum diisi");
       try { assertSafeBaseUrl(cfg); } catch (e) { return fail("konfigurasi", (e as Error).message); }
       if (!MODEL_ID_RE.test(req.model) || req.model.length > 120) return fail("konfigurasi", "ID model tidak sah");
@@ -131,9 +132,12 @@ export function createOpenRouterProvider(opts: { config?: OpenRouterConfig; fetc
       const content = obj(choice?.message)?.content;
       const finishReason = str(choice?.finish_reason, 40);
       if (finishReason === "error") return fail("server", "Penyedia mengakhiri dengan galat", res.status);
-      if (typeof content !== "string" || content.trim().length === 0) return fail("tanpa_isi", "Respons tanpa isi jawaban", res.status);
       const u = obj(b.usage);
       const usage: Usage = { promptTokens: nonNegInt(u?.prompt_tokens), completionTokens: nonNegInt(u?.completion_tokens), totalTokens: nonNegInt(u?.total_tokens), costUsd: nonNegNum(u?.cost) };
+      // Jawaban kosong dengan HTTP 200 = penyedia sudah memproses (dan menagih): pemakaiannya tetap dikembalikan agar tercatat (mis. finish_reason "length" = batas token habis sebelum teks tampil).
+      if (typeof content !== "string" || content.trim().length === 0) {
+        return fail("tanpa_isi", `Respons tanpa isi jawaban (finish_reason=${finishReason ?? "tidak dilaporkan"})`, res.status, { usage, finishReason, servedModel: str(b.model, 160), servedProvider: str(b.provider, 120), requestRef: str(b.id, 200) });
+      }
       return done({ ok: true as const, text: content, finishReason, servedModel: str(b.model, 160), servedProvider: str(b.provider, 120), requestRef: str(b.id, 200), usage, httpStatus: res.status });
     },
   };

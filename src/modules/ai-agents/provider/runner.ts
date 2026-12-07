@@ -65,7 +65,15 @@ export async function runCompletion(input: RunInput): Promise<RunOutcome> {
         costUsd: result.usage.costUsd === null ? null : result.usage.costUsd.toFixed(6), responseChars: result.text.length,
       }).where(and(eq(aiRuns.id, runId), eq(aiRuns.status, "berjalan")));
     } else {
-      await db.update(aiRuns).set({ ...base, status: "gagal", errorCategory: result.category, httpStatus: result.httpStatus }).where(and(eq(aiRuns.id, runId), eq(aiRuns.status, "berjalan")));
+      // Jawaban kosong dari penyedia (`tanpa_isi`) tetap ditagih: pakai pemakaian yang dilaporkan agar token/biaya tercatat (bukan hilang diam-diam).
+      const u = result.usage;
+      await db.update(aiRuns).set({
+        ...base, status: "gagal", errorCategory: result.category, httpStatus: result.httpStatus,
+        ...(u ? {
+          servedModel: result.servedModel ?? null, servedProvider: result.servedProvider ?? null, requestRef: result.requestRef ?? null,
+          promptTokens: u.promptTokens, completionTokens: u.completionTokens, totalTokens: u.totalTokens, costUsd: u.costUsd === null ? null : u.costUsd.toFixed(6), responseChars: 0,
+        } : {}),
+      }).where(and(eq(aiRuns.id, runId), eq(aiRuns.status, "berjalan")));
     }
   } catch {
     // Baris tetap `berjalan` (konservatif untuk biaya). Hasil tetap dikembalikan agar jawaban yang sudah dibayar tidak hilang; pemanggil melihat runId untuk telusur.
