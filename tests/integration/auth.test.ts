@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { closeDb, getDb } from "@/db/client";
 import { recoveryCodes, sessions, users } from "@/db/schema";
@@ -300,3 +300,96 @@ describe("@tahap-1 autentikasi: CSRF, Origin, ganti sandi", () => {
   });
 });
 
+
+const H = 3600_000;
+const maxAge = (setCookie: string | null) => Number(/Max-Age=(\d+)/.exec(setCookie ?? "")?.[1] ?? NaN);
+const tokenOf = (setCookie: string | null) => /^[^=]+=([^;]*)/.exec(setCookie ?? "")?.[1] ?? "";
+const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+describe("@tahap-1 umur sesi dan cookie (ADR-0032: 2FA 72 jam, non-2FA 24 jam)", () => {
+  it("tanpa 2FA: cookie dan sesi di database berumur 24 jam; masih berlaku pada 23 jam (termasuk idle > 4 jam), berakhir setelah 24 jam", async () => {
+    const u = await makeUser();
+    const c = new Client();
+    const r = await c.post("/api/v1/auth/login", { email: u.email, password: u.password });
+    expect(maxAge(r.headers.get("set-cookie"))).toBe(24 * 3600);
+    const [s] = await getDb().select().from(sessions).where(eq(sessions.userId, u.id));
+    expect(Math.abs(s!.expiresAt.getTime() - Date.now() - 24 * H)).toBeLessThan(5_000);
+    await c.refresh();
+    advance(23 * H);
+    expect((await c.get("/api/v1/auth/me")).status).toBe(200); // tidak dikeluarkan karena idle (dulu batas idle 4 jam)
+    advance(1 * H + 1000);
+    expect((await c.get("/api/v1/auth/me")).status).toBe(401);
+  });
+
+  it("dengan 2FA: login memberi cookie pending 10 menit; setelah kode TOTP benar cookie DIPERBARUI (token sama) menjadi 72 jam, sesi di database 72 jam; berakhir tepat setelah 72 jam", async () => {
+    const { client, user, secret } = await makeSuperAdminSession();
+    await client.post("/api/v1/auth/logout");
+    const c = new Client();
+    const login = await c.post("/api/v1/auth/login", { email: user.email, password: user.password });
+    expect(maxAge(login.headers.get("set-cookie"))).toBe(600);
+    await c.refresh();
+    const v = await c.post("/api/v1/auth/totp/verify", { code: freshTotp(secret) });
+    expect(v.status).toBe(200);
+    const renewed = v.headers.get("set-cookie");
+    expect(maxAge(renewed)).toBe(72 * 3600); // bug lama: tidak ada Set-Cookie di sini ⇒ browser membuang cookie setelah 10 menit
+    expect(tokenOf(renewed)).toBe(tokenOf(login.headers.get("set-cookie")));
+    expect(renewed).toMatch(/HttpOnly/);
+    expect(renewed).toMatch(/SameSite=Lax/);
+    expect(renewed).toMatch(/Path=\//);
+    const [s] = await getDb().select().from(sessions).where(eq(sessions.userId, user.id));
+    expect(Math.abs(s!.expiresAt.getTime() - Date.now() - 72 * H)).toBeLessThan(5_000);
+
+    advance(71 * H);
+    expect((await c.get("/api/v1/auth/me")).status).toBe(200);
+    advance(1 * H + 5_000);
+    expect((await c.get("/api/v1/auth/me")).status).toBe(401);
+  });
+
+  it("kode pemulihan juga memperbarui cookie menjadi 72 jam", async () => {
+    const { client, user, recoveryCodes: codes } = await makeSuperAdminSession();
+    await client.post("/api/v1/auth/logout");
+    const c = new Client();
+    const login = await c.post("/api/v1/auth/login", { email: user.email, password: user.password });
+    await c.refresh();
+    const r = await c.post("/api/v1/auth/recovery", { code: codes[0] });
+    expect(r.status).toBe(200);
+    expect(r.body.remaining).toBe(9);
+    expect(r.body.maxAgeSeconds).toBeUndefined(); // detail internal tidak bocor ke isi respons
+    expect(maxAge(r.headers.get("set-cookie"))).toBe(72 * 3600);
+    expect(tokenOf(r.headers.get("set-cookie"))).toBe(tokenOf(login.headers.get("set-cookie")));
+  });
+
+  it("penyiapan 2FA (Super Admin baru): sebelum 2FA cookie 24 jam; setelah konfirmasi cookie diperbarui menjadi 72 jam dan isi respons tetap memuat kode pemulihan", async () => {
+    const u = await makeUser({ superAdmin: true });
+    const c = new Client();
+    const login = await c.post("/api/v1/auth/login", { email: u.email, password: u.password });
+    expect(maxAge(login.headers.get("set-cookie"))).toBe(24 * 3600);
+    await c.refresh();
+    const setup = await c.post("/api/v1/auth/totp/setup");
+    const confirm = await c.post("/api/v1/auth/totp/confirm", { code: freshTotp(setup.body.secret) });
+    expect(confirm.status).toBe(200);
+    expect(confirm.body.recoveryCodes).toHaveLength(10);
+    expect(confirm.body.maxAgeSeconds).toBeUndefined();
+    expect(maxAge(confirm.headers.get("set-cookie"))).toBe(72 * 3600);
+    expect(tokenOf(confirm.headers.get("set-cookie"))).toBe(tokenOf(login.headers.get("set-cookie")));
+    const [s] = await getDb().select().from(sessions).where(eq(sessions.userId, u.id));
+    expect(Math.abs(s!.expiresAt.getTime() - Date.now() - 72 * H)).toBeLessThan(5_000);
+  });
+
+  it("sesi pending (password lolos, 2FA belum) tetap 10 menit: kedaluwarsa tanpa verifikasi", async () => {
+    const { client, user } = await makeSuperAdminSession();
+    await client.post("/api/v1/auth/logout");
+    const { client: pending } = await loginRaw(user.email, user.password);
+    advance(10 * 60_000 + 1000);
+    expect((await pending.get("/api/v1/auth/me")).status).toBe(401);
+  });
+
+  it("kode TOTP salah tidak memperpanjang apa pun (tidak ada Set-Cookie)", async () => {
+    const { client, user } = await makeSuperAdminSession();
+    await client.post("/api/v1/auth/logout");
+    const { client: c } = await loginRaw(user.email, user.password);
+    const bad = await c.post("/api/v1/auth/totp/verify", { code: "000000" });
+    expect(bad.status).toBe(401);
+    expect(bad.headers.get("set-cookie")).toBeNull();
+  });
+});
