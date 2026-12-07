@@ -107,6 +107,38 @@ describe("@tahap-4 ai_runs: kegagalan dicatat dengan kategori, tanpa percobaan u
       await ownerQuery("truncate ai_budget_trips"); // butir 8: 402 (kredit_habis) kini membuka catatan batas biaya yang memblokir panggilan berikutnya; perilaku itu diuji di tahap4-budget.test.ts
     }
   });
+  it("jawaban kosong karena batas token habis (HTTP 200, finish_reason 'length'): baris tetap GAGAL/tanpa_isi, tetapi token + biaya yang ditagih penyedia TERCATAT dan masuk ringkasan biaya (ADR-0032)", async () => {
+    handler = (_r, res) => reply(res, 200, {
+      id: "gen-kosong", model: "anthropic/claude-haiku-5-5-20261007", provider: "Claude Platform on AWS",
+      choices: [{ message: { role: "assistant", content: "" }, finish_reason: "length" }], usage: { prompt_tokens: 9680, completion_tokens: 400, total_tokens: 10080, cost: 0.00117 },
+    });
+    const from = new Date(Date.now() - 60_000);
+    const { runId, result } = await runCompletion({ purpose: "set_uji", request: request({ maxTokens: 400 }) });
+    expect(result).toMatchObject({ ok: false, category: "tanpa_isi", finishReason: "length" });
+    const row = (await q("select * from ai_runs where id = $1", [runId]))[0];
+    expect(row).toMatchObject({
+      status: "gagal", error_category: "tanpa_isi", http_status: 200, served_model: "anthropic/claude-haiku-5-5-20261007", served_provider: "Claude Platform on AWS",
+      request_ref: "gen-kosong", prompt_tokens: 9680, completion_tokens: 400, total_tokens: 10080, response_chars: 0, finished_at: expect.anything(),
+    });
+    expect(Number(row.cost_usd)).toBeCloseTo(0.00117, 6);
+    expect(JSON.stringify(row)).not.toContain("PROMPT-RAHASIA-UJI");
+    // Biaya panggilan gagal-tetapi-ditagih kini terhitung (bukan "tidak diketahui") di ringkasan dan penjaga biaya.
+    const sum = await summarizeRuns(from, new Date(Date.now() + 60_000));
+    expect(sum).toMatchObject({ total: 1, gagal: 1, completionTokens: 400 });
+    expect(sum.costUsdKnown).toBeCloseTo(0.00117, 6);
+    expect(sum.costUnknownRuns).toBe(0);
+    // Tanpa data pemakaian dari penyedia: biaya tetap NULL (belum diketahui) dan dihitung konservatif oleh penjaga biaya.
+    handler = (_r, res) => reply(res, 200, { choices: [{ message: { content: "" }, finish_reason: "length" }] });
+    const bare = await runCompletion({ purpose: "set_uji", request: request() });
+    expect((await q("select * from ai_runs where id = $1", [bare.runId]))[0]).toMatchObject({ status: "gagal", error_category: "tanpa_isi", cost_usd: null, prompt_tokens: null });
+    // ... dan TERLIHAT di ringkasan sebagai biaya belum diketahui (gagal-setelah-terkirim), tidak lagi hilang; galat murni jaringan/HTTP tetap tidak dihitung.
+    const sum2 = await summarizeRuns(from, new Date(Date.now() + 60_000));
+    expect(sum2).toMatchObject({ total: 2, gagal: 2, costUnknownRuns: 1 });
+    expect(sum2.costUsdKnown).toBeCloseTo(0.00117, 6);
+    handler = (_r, res) => reply(res, 500, { error: { code: 500, message: "rusak" } });
+    await runCompletion({ purpose: "set_uji", request: request() });
+    expect((await summarizeRuns(from, new Date(Date.now() + 60_000))).costUnknownRuns).toBe(1); // 500 murni bukan 'mungkin ditagih'
+  });
   it("timeout → gagal 'timeout'", async () => {
     process.env.OPENROUTER_TIMEOUT_MS = "500"; resetEnvCacheForTests();
     handler = async (_r, res) => { await new Promise((r) => setTimeout(r, 1200)); reply(res, 200, okBody()); };

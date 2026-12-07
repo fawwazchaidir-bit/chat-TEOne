@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MODEL_ID_RE, resetEnvCacheForTests } from "@/lib/env";
+import { MODEL_ID_RE, REASONING_EFFORTS, getEnv, resetEnvCacheForTests } from "@/lib/env";
 import { agentConfigV1, defaultConfig, parseConfig } from "@/modules/ai-agents";
 import { createMockProvider, getProvider, resolveModel } from "@/modules/ai-agents/provider";
 import { assertSafeBaseUrl, buildBody, categorizeHttp, createOpenRouterProvider, type OpenRouterConfig } from "@/modules/ai-agents/provider/openrouter";
@@ -81,6 +81,29 @@ describe("@tahap-4 provider: pembacaan respons", () => {
     expect((await run(() => json({ choices: [{ message: { content: "   " } }] }))).res).toMatchObject({ ok: false, category: "tanpa_isi" });
     expect((await run(() => json({ choices: [{ message: { content: null } }] }))).res).toMatchObject({ ok: false, category: "tanpa_isi" });
     expect((await run(() => json({ choices: [{ message: { content: "sebagian" }, finish_reason: "error" }] }))).res).toMatchObject({ ok: false, category: "server" });
+  });
+  it("jawaban kosong karena batas token habis (finish_reason 'length', HTTP 200): tetap GALAT tanpa_isi, tetapi membawa pemakaian/biaya yang ditagih penyedia dan alasan selesai (ADR-0032)", async () => {
+    const { res } = await run(() => json({
+      id: "gen-kosong", model: "anthropic/claude-haiku-5-5-20261007", provider: "Claude Platform on AWS",
+      choices: [{ message: { role: "assistant", content: "" }, finish_reason: "length" }],
+      usage: { prompt_tokens: 9680, completion_tokens: 400, total_tokens: 10080, cost: 0.00117 },
+    }));
+    expect(res).toMatchObject({
+      ok: false, category: "tanpa_isi", httpStatus: 200, finishReason: "length", servedModel: "anthropic/claude-haiku-5-5-20261007", servedProvider: "Claude Platform on AWS", requestRef: "gen-kosong",
+      usage: { promptTokens: 9680, completionTokens: 400, totalTokens: 10080, costUsd: 0.00117 },
+    });
+    expect(res.ok ? "" : res.detail).toContain("finish_reason=length"); // tanpa isi prompt/jawaban
+    // tanpa data pemakaian dari penyedia: tetap galat; nilai pemakaian = "belum diketahui" (null), BUKAN nol
+    const bare = (await run(() => json({ choices: [{ message: { content: null }, finish_reason: "length" }] }))).res;
+    expect(bare).toMatchObject({ ok: false, category: "tanpa_isi", usage: { promptTokens: null, completionTokens: null, costUsd: null } });
+    // galat lain (mis. 500 / galat dalam badan) TIDAK membawa pemakaian: tidak ada yang ditagih/diklaim
+    expect((await run(() => json({ error: { code: 500, message: "rusak" } }, 500))).res).not.toHaveProperty("usage");
+  });
+  it("parameter reasoning.effort HANYA dikirim bila diminta; tanpa itu badan permintaan sama seperti sebelumnya (ADR-0032)", async () => {
+    const a = await run(() => ok(), cfg(), req());
+    expect(JSON.parse(String(a.calls[0]!.init.body))).not.toHaveProperty("reasoning");
+    const b = await run(() => ok(), cfg(), req({ reasoningEffort: "low" }));
+    expect(JSON.parse(String(b.calls[0]!.init.body))).toMatchObject({ reasoning: { effort: "low" }, max_tokens: 64 });
   });
   it("galat DALAM badan dengan HTTP 200 diperlakukan sebagai galat (bukan jawaban)", async () => {
     expect((await run(() => json({ error: { code: 429, message: "Terlalu banyak" } }))).res).toMatchObject({ ok: false, category: "rate_limit", httpStatus: 200 });
@@ -172,6 +195,20 @@ describe("@tahap-4 provider: provider tiruan, pemilihan provider dan model", () 
     expect(a).toMatchObject({ ok: true, servedProvider: "mock", usage: { costUsd: 0 } });
     const custom = createMockProvider(() => ({ ok: false, category: "timeout", httpStatus: null, detail: "x", latencyMs: 1 }));
     expect(await custom.complete(req())).toMatchObject({ ok: false, category: "timeout" });
+  });
+  it("env batas token keluaran dan penalaran (ADR-0032): bawaan 1500 / tidak diatur; baris KOSONG atau spasi = bawaan (tidak mematikan aplikasi); nilai di luar batas atau tidak sah ditolak", () => {
+    const set = (e: Record<string, string | undefined>) => { for (const k of ["AI_MAX_OUTPUT_TOKENS", "AI_REASONING_EFFORT"]) delete process.env[k]; Object.assign(process.env, Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined))); resetEnvCacheForTests(); };
+    set({});
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    set({ AI_MAX_OUTPUT_TOKENS: "", AI_REASONING_EFFORT: "" });
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    set({ AI_MAX_OUTPUT_TOKENS: "  ", AI_REASONING_EFFORT: "  " });
+    expect(getEnv().AI_MAX_OUTPUT_TOKENS).toBe(1500); expect(getEnv().AI_REASONING_EFFORT).toBeUndefined();
+    for (const e of REASONING_EFFORTS) { set({ AI_MAX_OUTPUT_TOKENS: "900", AI_REASONING_EFFORT: e }); expect(getEnv()).toMatchObject({ AI_MAX_OUTPUT_TOKENS: 900, AI_REASONING_EFFORT: e }); }
+    for (const bad of [{ AI_MAX_OUTPUT_TOKENS: "99" }, { AI_MAX_OUTPUT_TOKENS: "8193" }, { AI_MAX_OUTPUT_TOKENS: "1500.5" }, { AI_MAX_OUTPUT_TOKENS: "banyak" }, { AI_REASONING_EFFORT: "ekstrem" }, { AI_REASONING_EFFORT: "High" }]) {
+      set(bad);
+      expect(() => getEnv(), JSON.stringify(bad)).toThrow();
+    }
   });
   it("getProvider: bawaan mock; openrouter bila dipilih; mock DITOLAK di production (gagal-tertutup)", () => {
     process.env.AI_PROVIDER = "mock"; process.env.APP_ENV = "test"; resetEnvCacheForTests();

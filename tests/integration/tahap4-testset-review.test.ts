@@ -17,12 +17,17 @@ import { addBatch, world, type World } from "../helpers/ai-world";
 const prev = { ...process.env };
 beforeAll(() => { process.env.AI_REPLY_DELAY_MS = "300000"; });
 afterAll(async () => { process.env = { ...prev }; resetEnvCacheForTests(); await closeDb(); });
-beforeEach(async () => { await resetDb(); resetAccessCacheForTests(); delete process.env.AI_MONTHLY_BUDGET_USD; delete process.env.AI_UNKNOWN_RUN_COST_USD; resetEnvCacheForTests(); });
+beforeEach(async () => { await resetDb(); resetAccessCacheForTests(); delete process.env.AI_MONTHLY_BUDGET_USD; delete process.env.AI_UNKNOWN_RUN_COST_USD; delete process.env.AI_MAX_OUTPUT_TOKENS; delete process.env.AI_REASONING_EFFORT; resetEnvCacheForTests(); });
 
 const SIM_NOW = new Date("2026-11-26T10:00:00+07:00");
 const ok = (text: string, costUsd: number | null = 0.001, usage: Partial<{ promptTokens: number; completionTokens: number }> = {}, latencyMs = 5): CompletionResult =>
   ({ ok: true, text, finishReason: "stop", servedModel: "mock/model", servedProvider: "mock", requestRef: "r", usage: { promptTokens: usage.promptTokens ?? 11, completionTokens: usage.completionTokens ?? 7, totalTokens: 18, costUsd }, httpStatus: 200, latencyMs } as CompletionResult);
 const jawab = (teks: string, costUsd: number | null = 0.001, o: Record<string, unknown> = {}, usage = {}, lat = 5) => ok(JSON.stringify({ keputusan: "jawab", teks, program: null, kode_batch: null, sertakan_tautan: false, ...o }), costUsd, usage, lat);
+/** Jawaban kosong HTTP 200 yang sudah diproses/ditagih penyedia (mis. batas token habis); `costUsd` null = penyedia tidak melaporkan biaya. */
+const kosongDitagih = (costUsd: number | null): CompletionResult => ({
+  ok: false, category: "tanpa_isi", httpStatus: 200, detail: "Respons tanpa isi jawaban (finish_reason=length)", latencyMs: 9, finishReason: "length", servedModel: "mock/model", servedProvider: "mock", requestRef: "r",
+  usage: { promptTokens: 5000, completionTokens: 400, totalTokens: 5400, costUsd },
+});
 const galat = (): CompletionResult => ({ ok: false, category: "timeout", message: "t", httpStatus: null, latencyMs: 1 } as unknown as CompletionResult);
 function prov(respond: (req: CompletionRequest, n: number) => CompletionResult, name: "mock" | "openrouter" = "mock") {
   const seen: CompletionRequest[] = [];
@@ -103,6 +108,77 @@ describe("@tahap-4 galat provider bukan hasil model (review butir 14: anggaran/f
     const good = prov(() => jawab("Baik."), "openrouter");
     const s2 = await runTestset(cfgOf(x, three(), { provider: good.provider }), { store, headroom: roomy });
     expect(s2).toMatchObject({ stopped: "selesai", dijalankan: 3, dilewatiResume: 0 });
+  });
+  it("jawaban KOSONG yang sudah ditagih penyedia (batas token habis): tetap tidak disimpan sebagai hasil, tetapi BIAYANYA dihitung ke --max-usd dan dilaporkan (ADR-0032)", async () => {
+    const x = await world();
+    const kosongBerbiaya = (): CompletionResult => kosongDitagih(0.002);
+    const kosongTanpaData = (): CompletionResult => ({ ok: false, category: "tanpa_isi", httpStatus: 200, detail: "Respons tanpa isi jawaban", latencyMs: 9 });
+    // 3 galat beruntun: 2 dengan pemakaian dilaporkan (USD 0,002 tiap), 1 tanpa data (tidak dibebani: tidak ada bukti ditagih)
+    const p = prov((_r, n) => (n === 3 ? kosongTanpaData() : kosongBerbiaya()), "openrouter");
+    const logs: string[] = [];
+    const store = memoryStore();
+    const s = await runTestset(cfgOf(x, three(), { provider: p.provider }), { store, headroom: roomy, log: (m) => logs.push(m) });
+    expect(s.stopped).toBe("galat_provider");
+    expect(store.all()).toHaveLength(0); // bukan hasil model
+    expect(s).toMatchObject({ galatProvider: 3, galatBerbiaya: 2 });
+    expect(s.galatBiayaUsd).toBeCloseTo(0.004, 6);
+    expect(s.spentUsd).toBeCloseTo(0.004, 6); // masuk hitungan batas --max-usd proses ini
+    expect(logs.filter((l) => l.includes("Ditagih penyedia: USD 0.002000"))).toHaveLength(2);
+    expect(logs.every((l) => !l.includes("PROMPT"))).toBe(true);
+    // biaya galat ikut menghentikan jalannya bila melewati batas. Perkiraan per panggilan dibuat kecil (0,001) supaya gerbang awal tidak langsung menutup:
+    // panggilan 1 (0+0,001 ≤ 0,003) → terpakai 0,002; panggilan 2 (0,002+0,001 ≤ 0,003) → terpakai 0,004; panggilan 3 ditolak gerbang ('maks_usd').
+    process.env.AI_UNKNOWN_RUN_COST_USD = "0.001"; resetEnvCacheForTests();
+    const p2 = prov(() => kosongBerbiaya(), "openrouter");
+    const s2 = await runTestset(cfgOf(x, three(), { provider: p2.provider, maxUsd: 0.003, reserveUsd: 0 }), { store: memoryStore(), headroom: roomy });
+    expect(s2.stopped).toBe("maks_usd");
+    expect(p2.seen).toHaveLength(2);
+    expect(s2.spentUsd).toBeCloseTo(0.004, 6);
+  });
+  it("batas token keluaran dan tingkat penalaran berasal dari konfigurasi (ADR-0032): bawaan 1500 tanpa reasoning; dapat diatur lewat env; berlaku juga untuk panggilan perbaikan gaya", async () => {
+    const x = await world();
+    const p = prov(() => jawab("Baik."), "openrouter");
+    await runTestset(cfgOf(x, sheetOf([C("A", "FIKTIF", "(chat baru)", "Halo", 3)]), { provider: p.provider }), { store: memoryStore(), headroom: roomy });
+    expect(p.seen[0]).toMatchObject({ maxTokens: 1500 });
+    expect(p.seen[0]).not.toHaveProperty("reasoningEffort"); // tidak diatur ⇒ tidak dikirim
+    process.env.AI_MAX_OUTPUT_TOKENS = "900"; process.env.AI_REASONING_EFFORT = "low"; resetEnvCacheForTests();
+    const q = prov(() => jawab("Baik."), "openrouter");
+    await runTestset(cfgOf(x, sheetOf([C("A", "FIKTIF", "(chat baru)", "Halo", 3)]), { provider: q.provider }), { store: memoryStore(), headroom: roomy });
+    expect(q.seen[0]).toMatchObject({ maxTokens: 900, reasoningEffort: "low" });
+    delete process.env.AI_MAX_OUTPUT_TOKENS; delete process.env.AI_REASONING_EFFORT; resetEnvCacheForTests();
+  });
+  it("panggilan PERBAIKAN gaya yang kosong tetapi ditagih: biaya nyata dipakai (bukan perkiraan 0,05) dan batas token yang sama dipakai juga pada panggilan perbaikan (ADR-0032)", async () => {
+    const x = await world();
+    process.env.AI_MAX_OUTPUT_TOKENS = "900"; resetEnvCacheForTests();
+    const p = prov((_r, n) => (n === 1 ? jawab(panjang, 0.01) : kosongDitagih(0.002)), "openrouter");
+    const store = memoryStore();
+    const s = await runTestset(cfgOf(x, sheetOf([C("A", "FIKTIF", "(chat baru)", "Halo", 3)]), { provider: p.provider }), { store, headroom: roomy });
+    expect(p.seen).toHaveLength(2);
+    expect(p.seen.map((r) => r.maxTokens)).toEqual([900, 900]); // jawaban DAN perbaikan memakai batas dari konfigurasi
+    expect(store.all()[0]).toMatchObject({ aksi: "TAHAN_SISTEM" });
+    expect(store.all()[0]!.costUsd).toBeCloseTo(0.012, 6);
+    expect(s.spentUsd).toBeCloseTo(0.012, 6);
+    expect(s.unknownCostCalls).toBe(0);
+  });
+  it("jawaban kosong ber-usage tetapi biaya TIDAK dilaporkan: dibebani perkiraan dan ditandai '(perkiraan; biaya tidak dilaporkan)'; tetap bukan hasil model", async () => {
+    const x = await world();
+    process.env.AI_UNKNOWN_RUN_COST_USD = "0.01"; resetEnvCacheForTests();
+    const logs: string[] = [];
+    const p = prov(() => kosongDitagih(null), "openrouter");
+    const store = memoryStore();
+    const s = await runTestset(cfgOf(x, three(), { provider: p.provider }), { store, headroom: roomy, log: (m) => logs.push(m) });
+    expect(store.all()).toHaveLength(0);
+    expect(s).toMatchObject({ galatProvider: 3, galatBerbiaya: 3 });
+    expect(s.galatBiayaUsd).toBeCloseTo(0.03, 6);
+    expect(logs.some((l) => l.includes("perkiraan; biaya tidak dilaporkan") && l.includes("token 5000+400"))).toBe(true);
+  });
+  it("biaya galat dari proses sebelumnya (priorFailedUsd, dicatat skrip di meta.json) ikut batas --max-usd: resume tidak membuka jatah baru", async () => {
+    const x = await world();
+    process.env.AI_UNKNOWN_RUN_COST_USD = "0.001"; resetEnvCacheForTests();
+    const p = prov(() => jawab("Baik."), "openrouter");
+    const s = await runTestset(cfgOf(x, three(), { provider: p.provider, maxUsd: 0.003, reserveUsd: 0, priorFailedUsd: 0.0025 }), { store: memoryStore(), headroom: roomy });
+    expect(s.stopped).toBe("maks_usd"); // 0,0025 + perkiraan 0,001 > 0,003 sebelum panggilan pertama
+    expect(p.seen).toHaveLength(0);
+    expect(s.spentUsd).toBeCloseTo(0.0025, 6);
   });
   it("galat sesekali (tidak beruntun) dilewati tanpa disimpan; soal lain tetap tersimpan", async () => {
     const x = await world();

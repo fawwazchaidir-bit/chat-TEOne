@@ -40,6 +40,8 @@ export type RunConfig = {
   /** Batasi ke ID tertentu (uji coba kecil). */
   only?: readonly string[];
   provider?: AiProvider;
+  /** Biaya panggilan gagal-tetapi-ditagih dari proses SEBELUMNYA pada folder hasil yang sama (tidak ada di hasil tersimpan; dicatat skrip di meta.json) agar `maxUsd` tetap kumulatif lintas resume. */
+  priorFailedUsd?: number;
 };
 export type RunDeps = { store: ResultStore; headroom?: () => Promise<Headroom>; log?: (m: string) => void; onProgress?: (done: number, total: number) => void };
 export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga_terbuka" | "batas_biaya" | "galat_provider";
@@ -47,7 +49,7 @@ export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga
 export const MAX_CONSECUTIVE_PROVIDER_ERRORS = 3;
 export type RunSummary = {
   stopped: StopReason; expected: number; dilewatiResume: number; dijalankan: number; spentUsd: number; unknownCostCalls: number;
-  galatProvider: number; scheduleNotes: string[]; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
+  galatProvider: number; /** Dari galatProvider: panggilan yang SUDAH diproses/ditagih penyedia (jawaban kosong) dan jumlah biayanya (termasuk dalam spentUsd). Hanya untuk proses ini, bukan akumulasi resume. */ galatBerbiaya: number; galatBiayaUsd: number; scheduleNotes: string[]; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
 };
 
 const NEW_CHAT = /^\s*\(?\s*chat\s+baru\s*\)?\s*$/i;
@@ -111,7 +113,7 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
   const sum: RunSummary = {
     stopped: "selesai", expected: cases.length * cfg.models.length * cfg.repeats, dilewatiResume: 0, dijalankan: 0,
     // maxUsd KUMULATIF per folder hasil: jalankan ulang setelah berhenti "maks_usd" tidak membuka jatah baru.
-    spentUsd: deps.store.all().reduce((n, r) => n + (r.chargedUsd ?? 0), 0), unknownCostCalls: 0, galatProvider: 0,
+    spentUsd: deps.store.all().reduce((n, r) => n + (r.chargedUsd ?? 0), 0) + Math.max(0, cfg.priorFailedUsd ?? 0), unknownCostCalls: 0, galatProvider: 0, galatBerbiaya: 0, galatBiayaUsd: 0,
     scheduleNotes: fiktif.notes, nyataBarisTerbuka: nyataRows.length, belumDataNyata: nyataRows.length === 0 || nyataRows.every((r) => r.isSample), kasusTanpaJadwalFiktif,
   };
   const gate = async (): Promise<StopReason | null> => {
@@ -135,14 +137,22 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
     // Galat provider/jaringan BUKAN hasil model: tidak disimpan (resume mengulang soal ini), tidak dibebani biaya perkiraan; beruntun ⇒ berhenti.
     if (d.kind === "tahan" && d.reason.startsWith("galat_model:") && d.served === null) {
       sum.galatProvider++; consecutiveErrors++;
-      log(`Galat provider (${d.reason}) pada soal ${c.id}: tidak disimpan; akan diulang pada resume.`);
+      // Jawaban kosong dari penyedia tetap ditagih (mis. batas token habis): biayanya dihitung ke batas --max-usd proses ini, bukan diabaikan.
+      let tagih = "";
+      if (d.failed && !free) {
+        const usd = d.failed.costUsd ?? unknownCost;
+        sum.galatBerbiaya++; sum.galatBiayaUsd += usd; sum.spentUsd += usd;
+        tagih = ` Ditagih penyedia: USD ${usd.toFixed(6)}${d.failed.costUsd === null ? " (perkiraan; biaya tidak dilaporkan)" : ""}, token ${d.failed.promptTokens ?? "?"}+${d.failed.completionTokens ?? "?"}.`;
+      }
+      log(`Galat provider (${d.reason}) pada soal ${c.id}: tidak disimpan; akan diulang pada resume.${tagih}`);
       if (consecutiveErrors >= MAX_CONSECUTIVE_PROVIDER_ERRORS) { sum.stopped = "galat_provider"; log(`Berhenti: ${consecutiveErrors} galat provider berturut-turut.`); return sum; }
       continue;
     }
     consecutiveErrors = 0;
     const m = mapDecision(d);
     // Biaya keputusan = panggilan jawaban + (bila ada) panggilan perbaikan gaya; tak diketahui ⇒ null dan dibebani perkiraan.
-    const calls = [d.served, ...(d.repair !== undefined && d.repair !== null ? [d.repair.served] : [])];
+    // Panggilan perbaikan yang gagal-kosong tetapi ditagih membawa pemakaian nyata (`repair.failed`): dipakai menggantikan perkiraan.
+    const calls = [d.served, ...(d.repair !== undefined && d.repair !== null ? [d.repair.served ?? d.repair.failed ?? null] : [])];
     const repairRunId = d.repair?.runId ?? (d.kind === "jawab" ? d.repairRunId : null);
     const knownAll = calls.every((x) => x?.costUsd !== null && x?.costUsd !== undefined);
     const cost = knownAll ? calls.reduce((n, x) => n + (x?.costUsd ?? 0), 0) : null;

@@ -3,6 +3,9 @@ import { z } from "zod";
 /** ID model penyedia (mis. `vendor/nama-model:varian`). Bukan rahasia; dibatasi karakternya agar tidak dapat menyelundupkan apa pun ke URL/badan permintaan. */
 export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*(\/[A-Za-z0-9][A-Za-z0-9._:-]*){0,2}$/;
 
+/** Tingkat penalaran yang boleh diminta ke penyedia (OpenRouter `reasoning.effort`); SATU sumber untuk env dan tipe permintaan (ADR-0032). */
+export const REASONING_EFFORTS = ["minimal", "low", "medium", "high"] as const;
+
 const schema = z.object({
   APP_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
@@ -43,6 +46,13 @@ const schema = z.object({
   /** ASUMSI awal D-09 (`claude-haiku-5-5`); format ID penyedia BELUM diverifikasi ke katalog resmi — dapat diganti tanpa kode, dan per agent. */
   // ── Tahap 4 butir 9: minimisasi data. Jumlah pesan non-sistem terakhir yang boleh dikirim ke model (D-09 §4 "maks. N giliran terakhir"; ASUMSI N=10).
   AI_MAX_CONTEXT_TURNS: z.coerce.number().int().min(1).max(50).default(10),
+  /**
+   * Batas token KELUARAN satu panggilan jawaban (ADR-0032). Token penalaran model dihitung di dalamnya: batas terlalu kecil membuat jawaban terpotong sebelum teks tampil
+   * (jawaban kosong, `finish_reason=length`; bukti nyata 7 Des 2026 pada batas lama 400). ASUMSI 1500 sampai diuji ulang (S2); biaya tetap dijaga penjaga biaya.
+   */
+  AI_MAX_OUTPUT_TOKENS: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.coerce.number().int().min(100).max(8192).default(1500)),
+  /** Tingkat penalaran yang diminta ke penyedia (OpenRouter `reasoning.effort`). Kosong/tidak diatur = tidak dikirim (bawaan model). Diubah hanya setelah diuji (S2). */
+  AI_REASONING_EFFORT: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.enum(REASONING_EFFORTS).optional()),
   // ── Tahap 4 butir 8 (ADR-0019): penjaga biaya. Batas GABUNGAN staging+production (USD 20) dijaga di akun OpenRouter (keputusan pemilik 30 Nov); aplikasi
   // menegakkan batas yang SAMA untuk lingkungan ini dari `ai_runs` (lapis kedua) dan menganggap penolakan kredit penyedia (402) sebagai batas tercapai.
   AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(1000).default(20),

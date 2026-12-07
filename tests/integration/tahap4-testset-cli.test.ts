@@ -4,7 +4,7 @@
  * audit `cli:set-uji` tanpa isi chat, lembar terisi dapat dibaca ulang.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
@@ -115,5 +115,46 @@ describe("@tahap-4 skrip ai-testset: provider NYATA wajib --max-usd; folder hasi
     expect(JSON.parse(readFileSync(path.join(OUT, "meta.json"), "utf8"))).toMatchObject({ provider: "mock", target: "terbit" });
     const ring = JSON.parse(readFileSync(path.join(OUT, "ringkasan.json"), "utf8"));
     expect(ring.label).toMatch(/^SIMULASI/);
+  });
+});
+
+describe("@tahap-4 skrip ai-testset: konfigurasi token/penalaran tercatat dan resume menolak perubahan (ADR-0032)", () => {
+  it("lembar terisi memuat batas token dan penalaran yang BENAR-BENAR dipakai (bukan angka tetap) dan meta.json mencatatnya", async () => {
+    const x = await world();
+    const r = spawnSync("node", ["--import", "tsx", "scripts/ai-testset.ts", "--agent", x.agent.id, "--sheet", SHEET, "--model", "a/b:free", "--only", "U-001", "--out", OUT, "--yes"], {
+      cwd: root, env: { ...env, AI_MAX_OUTPUT_TOKENS: "900", AI_REASONING_EFFORT: "low" } as NodeJS.ProcessEnv, encoding: "utf8", timeout: 120_000,
+    });
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const out = readdirSync(OUT).find((f) => f.endsWith(".u1.xlsx"))!;
+    const re = parseBlindSheet(new Uint8Array(readFileSync(path.join(OUT, out))), out);
+    expect(re.meta.pengaturan).toMatch(/maxTokens 900; penalaran low/);
+    expect(re.meta.pengaturan).not.toMatch(/maxTokens 400/);
+    expect(JSON.parse(readFileSync(path.join(OUT, "meta.json"), "utf8"))).toMatchObject({ maxOutputTokens: 900, reasoningEffort: "low", galatBiayaUsd: 0 });
+    // bawaan (tanpa env): 1500 dan "tidak diatur"
+    rmSync(OUT, { recursive: true, force: true });
+    expect(run(["--agent", x.agent.id, "--sheet", SHEET, "--model", "a/b:free", "--only", "U-001", "--out", OUT, "--yes"]).status).toBe(0);
+    const out2 = readdirSync(OUT).find((f) => f.endsWith(".u1.xlsx"))!;
+    expect(parseBlindSheet(new Uint8Array(readFileSync(path.join(OUT, out2))), out2).meta.pengaturan).toMatch(/maxTokens 1500; penalaran tidak diatur/);
+  });
+  it("resume pada folder yang sama dengan batas token atau penalaran BERBEDA ditolak (jawaban dua konfigurasi tidak boleh tercampur); folder lama tanpa catatan dianggap 400 tanpa penalaran", async () => {
+    const x = await world();
+    const base = ["--agent", x.agent.id, "--sheet", SHEET, "--model", "a/b:free", "--only", "U-001", "--out", OUT, "--yes"];
+    const withEnv = (e: Record<string, string>) => spawnSync("node", ["--import", "tsx", "scripts/ai-testset.ts", ...base], { cwd: root, env: { ...env, ...e } as NodeJS.ProcessEnv, encoding: "utf8", timeout: 120_000 });
+    expect(withEnv({ AI_MAX_OUTPUT_TOKENS: "900" }).status).toBe(0);
+    expect(withEnv({ AI_MAX_OUTPUT_TOKENS: "900" }).status).toBe(0); // konfigurasi sama ⇒ resume sah
+    const beda = withEnv({ AI_MAX_OUTPUT_TOKENS: "1500" });
+    expect(beda.status).toBe(1);
+    expect(beda.stderr).toMatch(/batas token 900.*sekarang 1500.*--out baru/);
+    const penalaran = withEnv({ AI_MAX_OUTPUT_TOKENS: "900", AI_REASONING_EFFORT: "high" });
+    expect(penalaran.status).toBe(1);
+    expect(penalaran.stderr).toMatch(/penalaran tidak diatur.*sekarang 900 dan high/);
+    // folder dari sebelum ADR-0032: meta.json tanpa kunci token ⇒ dianggap 400 / tanpa penalaran, jadi ditolak oleh konfigurasi bawaan baru (1500)
+    const metaFile = path.join(OUT, "meta.json");
+    const m = JSON.parse(readFileSync(metaFile, "utf8")) as Record<string, unknown>;
+    delete m.maxOutputTokens; delete m.reasoningEffort; delete m.galatBiayaUsd;
+    writeFileSync(metaFile, JSON.stringify(m));
+    const lama = withEnv({});
+    expect(lama.status).toBe(1);
+    expect(lama.stderr).toMatch(/batas token 400/);
   });
 });

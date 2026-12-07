@@ -1,6 +1,9 @@
+import { REASONING_EFFORTS } from "@/lib/env";
 /** Kontrak adapter provider AI (ADR-0018). Hanya berkas di folder ini yang boleh tahu cara berbicara dengan penyedia; modul lain memakai `runCompletion`. */
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-export type CompletionRequest = { model: string; messages: ChatMessage[]; maxTokens: number; temperature?: number };
+/** Tingkat penalaran yang diminta ke penyedia (parameter `reasoning.effort` OpenRouter). TIDAK dikirim bila tidak diatur (bawaan model). */
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+export type CompletionRequest = { model: string; messages: ChatMessage[]; maxTokens: number; temperature?: number; reasoningEffort?: ReasoningEffort };
 
 /** `null` = BELUM DIKETAHUI (penyedia tidak melaporkannya) — bukan nol. */
 export type Usage = { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null; costUsd: number | null };
@@ -11,7 +14,14 @@ export type ProviderErrorCategory = (typeof PROVIDER_ERRORS)[number];
 
 export type CompletionResult =
   | { ok: true; text: string; finishReason: string | null; servedModel: string | null; servedProvider: string | null; requestRef: string | null; usage: Usage; httpStatus: number; latencyMs: number }
-  | { ok: false; category: ProviderErrorCategory; httpStatus: number | null; /** Singkat, tanpa rahasia, tanpa isi prompt. */ detail: string; latencyMs: number };
+  | {
+      ok: false; category: ProviderErrorCategory; httpStatus: number | null; /** Singkat, tanpa rahasia, tanpa isi prompt. */ detail: string; latencyMs: number;
+      /**
+       * Hanya bila penyedia SUDAH memproses permintaan lalu mengembalikan jawaban kosong (`tanpa_isi`, mis. batas token habis oleh penalaran): pemakaian yang dilaporkan penyedia.
+       * Panggilan seperti ini ditagih, jadi pemakaiannya wajib tercatat (biaya tidak boleh tak terlihat). Tidak ada isi jawaban/prompt di sini.
+       */
+      usage?: Usage; finishReason?: string | null; servedModel?: string | null; servedProvider?: string | null; requestRef?: string | null;
+    };
 
 export interface AiProvider {
   readonly name: "openrouter" | "mock";
