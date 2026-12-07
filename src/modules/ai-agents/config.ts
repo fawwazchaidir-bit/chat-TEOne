@@ -74,6 +74,11 @@ export const agentConfigV1 = z.object({
   /** ID model penyedia untuk agent ini (D-09: tanpa penguncian penyedia; UAT membandingkan model). Kosong = bawaan lingkungan (`AI_DEFAULT_MODEL`). */
   model: z.string().trim().max(120).refine((v) => v === "" || MODEL_ID_RE.test(v), "ID model tidak sah.").default(""),
   instruksi: z.string().max(20_000).default(""),
+  /**
+   * Alamat kantor resmi (ADR-0030). Model TIDAK pernah menulis atau menerima alamat ini: bila pelanggan menanyakannya, model hanya memilih `sertakan_alamat` dan KODE menyisipkan teks ini persis
+   * (pola yang sama dengan tautan pendaftaran). Kosong = alamat tidak dapat diberikan ⇒ eskalasi. Tidak boleh memuat URL, email, atau nominal Rp.
+   */
+  alamatKantor: z.string().trim().max(300).refine((v) => !/https?:\/\/|www\.|@|\bRp\b/i.test(v) && !/[\r\n]/.test(v), "Alamat tidak boleh memuat URL, email, nominal Rp, atau baris baru.").default(""),
   eskalasi: z.array(z.object({ alasan: z.enum(ESCALATION_REASONS), timId: z.uuid().nullable(), pesan: z.string().trim().min(1).max(300).optional() }).strict()).max(ESCALATION_REASONS.length).default([])
     .refine((a) => new Set(a.map((x) => x.alasan)).size === a.length, "Alasan eskalasi tidak boleh ganda."),
   rujukan: z.object({ berkas: z.string().max(200), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict().optional(),

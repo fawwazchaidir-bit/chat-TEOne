@@ -61,11 +61,13 @@ Gunakan istilah berikut secara konsisten:
 | Status | Arti |
 |---|---|
 | **Terbukti nyata** | Diuji dengan Meta/provider AI sungguhan dan buktinya tersedia |
+| **Terbukti nyata sebagian** | Sebagian perilaku/CCP diuji dengan Meta/provider AI sungguhan dan buktinya tersedia; sisanya baru simulasi atau belum diuji. **Wajib** disertai rincian: bagian mana yang nyata (dengan rujukan bukti) dan bagian mana yang belum nyata. Tanpa rincian itu, istilah ini tidak boleh dipakai |
 | **Terbukti simulasi** | Diuji dengan mock, fixture, atau simulasi waktu |
 | **Dibuat, belum diuji** | Kode ada, belum ada pengujian yang lolos |
 | **Belum dibuat** | Belum ada implementasi |
 | **Di luar lingkup** | Tidak termasuk tahap ini (sebutkan rujukannya) |
 
+- **Terbukti nyata sebagian** tidak sama dengan **Terbukti nyata** dan tidak boleh diringkas menjadi "terbukti nyata", "lulus", atau "aktif" di laporan, gate, maupun UI.
 - Fitur yang belum tersedia di UI wajib diberi penanda **"Belum tersedia"**.
 - Data contoh wajib diberi penanda **"CONTOH"**.
 - Lingkungan non-production menampilkan penanda lingkungan yang jelas (mis. pita "STAGING").

@@ -18,7 +18,7 @@ import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-sum
 export const MAX_ANSWER_CHARS = 1000;
 
 export type ModelDecision =
-  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; skema: string | null }
+  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null }
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
@@ -30,6 +30,7 @@ const answerSchema = z.object({
   skema: z.string().max(60).nullable().optional(),
   sertakan_tautan: z.boolean().optional(),
   kirim_brief: z.boolean().optional(),
+  sertakan_alamat: z.boolean().optional(),
 });
 const dataField = z.string().max(400).nullish();
 /** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
@@ -52,7 +53,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, skema: ans.data.skema?.trim() || null };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {

@@ -161,6 +161,9 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                       <div><label htmlFor="cf-kata">Maks kata / kalimat</label><input id="cf-kata" type="number" min={3} max={100} value={form.batasGaya.maksKataPerKalimat} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksKataPerKalimat: Number(e.target.value) })} /></div>
                       <div><label htmlFor="cf-tanya">Maks pertanyaan</label><input id="cf-tanya" type="number" min={0} max={5} value={form.batasGaya.maksPertanyaan} onChange={(e) => setF("batasGaya", { ...form.batasGaya, maksPertanyaan: Number(e.target.value) })} /></div>
                     </div>
+                    <label htmlFor="cf-alamat">Alamat kantor resmi (opsional)</label>
+                    <input id="cf-alamat" value={form.alamatKantor} maxLength={300} placeholder="Kosong = alamat tidak diberikan, pertanyaan alamat dieskalasi" onChange={(e) => setF("alamatKantor", e.target.value)} />
+                    <p className="small muted">Disisipkan <strong>sistem</strong> persis seperti ditulis di sini saat pelanggan menanyakan alamat; model tidak menerima atau menulis alamat. Tanpa URL, email, atau nominal Rp.</p>
                   </Section>
                   <Section id="ag-spec" icon="file" title="Agent Spec" sub="Instruksi perilaku agent. Fakta program (harga, jadwal, link) tidak ditulis di sini — hanya dari Kartu Program/Jadwal Aktif.">
                     <label htmlFor="cf-instruksi">Instruksi</label>
