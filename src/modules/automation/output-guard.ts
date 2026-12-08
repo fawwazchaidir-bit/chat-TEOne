@@ -11,7 +11,7 @@
  * membahas program yang sama dengan pelanggan, atau bahwa syarat GERBANG SYARAT sudah dipenuhi — itu diukur di set uji (butir 14).
  */
 import type { AgentConfigV1 } from "@/modules/ai-agents";
-import { validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
+import { checkSapaanNama, validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
 
 export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null };
 export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean };
@@ -53,10 +53,12 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
 }
 
 /** Teks dari model: nilai sah dimasker, lalu seluruh aturan isi + gaya. */
-export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope): ValidationResult {
+export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope, opts: { nama?: string | null } = {}): ValidationResult {
   const m = maskAllowed(text, scope);
   if (!m.ok) return m;
-  return validateAnswerText(m.text, cfg);
+  const r = validateAnswerText(m.text, cfg);
+  if (!r.ok) return r;
+  return checkSapaanNama(m.text, opts.nama); // D-38: nama pelanggan selalu didahului Pak/Bu
 }
 
 /** Teks yang disusun KODE dari template kartu pemilik (brief): dikecualikan dari batas gaya dan dari kata biasa "internal"; penanda internal khusus, nilai "persis sama", janji waktu, promo, dan data pribadi tetap diblokir. */
