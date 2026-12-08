@@ -12,7 +12,7 @@ import { escalateFromJob, notifyTeamOfEscalation, runAutomationJob, sendIntro, s
 import { dispatchOutbox, resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
-import { PHONE_HOT, convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
+import { CUSTOMER2, PHONE_HOT, convId, enableFlag, inbound, inboxWorld, makeTeam } from "../helpers/inbox";
 import { CUSTOMER, secAgo } from "../helpers/whatsapp";
 
 const mock = new MockGraph();
@@ -1346,6 +1346,88 @@ describe("@tahap-4 D-42 audit #38: pengirim non-operasional (N-1), kill switch c
     await configureNotify(y); // bawaan: komersial TIDAK diberitahukan
     await turn(y, () => eskalasiData("komersial"), "tanya cicilan");
     expect(templates()).toHaveLength(0);
+  });
+});
+
+// ───────────── U17-09 (uji nyata Gate 4): eskalasi oleh AI harus tampil di filter/penanda "Eskalasi" inbox ─────────────
+// Sebelumnya hanya tombol eskalasi manual yang mengisi `conversations.escalated_at`; jalur AI (pipeline jawab, batas balasan D-29, batas biaya) tidak,
+// sehingga admin tidak melihat pelanggan yang minta bicara dengan manusia. Sekarang SEMUA jalur lewat setAiState (UPDATE atomik yang sama).
+describe("@tahap-4 U17-09: eskalasi AI tampil di filter dan penanda Eskalasi inbox", () => {
+  type C = { get: (p: string) => Promise<{ status: number; body: any }>; post: (p: string, b?: unknown) => Promise<{ status: number; body: any }> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const escAt = async (conv: string) => (await q("select escalated_at from conversations where id=$1", [conv]))[0].escalated_at as Date | null;
+  /** Yang dilihat Admin Admisi: isi filter "Eskalasi", penanda per item, dan angka di navigasi. */
+  async function seen(x: World) {
+    const c = (await x.w.login(x.w.adminA)) as unknown as C;
+    const l = await c.get("/api/v1/inbox/conversations?escalated=1");
+    const all = await c.get("/api/v1/inbox/conversations");
+    const nav = await c.get("/api/v1/inbox/nav");
+    expect([l.status, all.status, nav.status]).toEqual([200, 200, 200]);
+    return { ids: l.body.items.map((i: { id: string }) => i.id) as string[], total: l.body.total as number, marked: all.body.items.filter((i: { escalated: boolean }) => i.escalated).map((i: { id: string }) => i.id) as string[], navCount: nav.body.totals.escalated as number, c };
+  }
+
+  it("pipeline: model memutuskan eskalasi (keluhan) → escalated_at terisi; percakapan muncul di filter, bertanda, dan terhitung di navigasi; percakapan lain tidak", async () => {
+    const x = await world();
+    await inbound({ from: CUSTOMER2, text: "halo, tanya program" }); // pembanding: tidak dieskalasi
+    const other = await convId(x.w.chA.id, CUSTOMER2);
+    const { conv, job } = await ask(x, "Saya mau bicara dengan manusia, ada keluhan.");
+    expect(await escAt(conv)).toBeNull();
+    expect(await seen(x)).toMatchObject({ ids: [], total: 0, navCount: 0 });
+    await fast(job!);
+    expect(await run(job!, prov(() => eskalasi("keluhan")).provider)).toMatchObject({ status: "ditahan" });
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect(await escAt(conv)).toBeInstanceOf(Date);
+    expect(await escAt(other)).toBeNull();
+    expect(await seen(x)).toMatchObject({ ids: [conv], total: 1, marked: [conv], navCount: 1 });
+  });
+  it("eskalasi AI yang gagal dirutekan (tim tujuan nonaktif) tetap tampil — justru kasus yang paling mudah terlewat", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "Saya komplain.");
+    await ownerQuery("update teams set is_active = false where id = $1", [x.team]);
+    await fast(job!);
+    expect(await run(job!, prov(() => eskalasi("keluhan")).provider)).toMatchObject({ status: "ditahan" });
+    expect((await q("select routed from ai_escalations where conversation_id=$1", [conv]))[0].routed).toBe(false);
+    expect(await escAt(conv)).toBeInstanceOf(Date);
+    expect((await seen(x)).ids).toEqual([conv]);
+  });
+  it("batas balasan AI per jam (D-29) → AI Off 'eskalasi' → tampil di filter Eskalasi", async () => {
+    const x = await world();
+    await ownerQuery("update org_settings set ai_reply_limit_per_hour = 1");
+    const { conv, job } = await ask(x, "halo");
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status, received_at) select $1, channel_id, 'keluar','ai','text','balasan sebelumnya','terkirim', now() - interval '5 minutes' from conversations where id=$1", [conv]);
+    await ownerQuery("update messages set received_at = now() - interval '10 minutes' where conversation_id=$1 and direction='masuk'", [conv]);
+    await fast(job!);
+    await ownerQuery("update messages set received_at = now() - interval '20 minutes' where conversation_id=$1 and direction='keluar'", [conv]); // pola tes D-29 di atas: balasan lama bukan "sudah dijawab"
+    expect(await run(job!, prov(() => jawab("Baik.")).provider)).toMatchObject({ status: "ditahan", reason: "batas_balasan_ai" });
+    expect(await escAt(conv)).toBeInstanceOf(Date);
+    expect(await seen(x)).toMatchObject({ ids: [conv], navCount: 1 });
+  });
+  it("batas biaya AI tercapai → percakapan aktif dalam jendela dieskalasi ke admin → tampil di filter Eskalasi", async () => {
+    const x = await world();
+    const { conv } = await ask(x, "halo");
+    const { tripBudget } = await import("@/modules/ai-agents");
+    expect((await tripBudget("batas_bulanan")).escalated).toBe(1);
+    expect(await aiState(conv)).toMatchObject({ ai_status: "off", ai_off_reason: "eskalasi" });
+    expect(await seen(x)).toMatchObject({ ids: [conv], navCount: 1 });
+  });
+  it("hanya alasan 'eskalasi' yang menandai: ambil alih/matikan tidak; eskalasi manual SETELAH ambil alih (status tidak berubah) tetap menandai; waktu eskalasi pertama dipertahankan", async () => {
+    const x = await world();
+    const { conv } = await ask(x, "halo");
+    const { c } = await seen(x);
+    const ai = (action: string) => c.post(`/api/v1/conversations/${conv}/ai`, { action });
+    expect((await ai("ambil_alih")).body).toMatchObject({ changed: true });
+    expect(await escAt(conv)).toBeNull();
+    expect((await seen(x)).ids).toEqual([]);
+    await ai("aktifkan");
+    await ai("matikan");
+    expect(await escAt(conv)).toBeNull();
+    expect((await ai("eskalasi")).body).toMatchObject({ changed: false }); // sudah Off (manual): status tidak berubah, penanda tetap terisi (perilaku lama dipertahankan)
+    const first = await escAt(conv);
+    expect(first).toBeInstanceOf(Date);
+    await ownerQuery("update conversations set escalated_at = '2026-01-02T03:04:05Z' where id=$1", [conv]);
+    await ai("aktifkan");
+    expect((await ai("eskalasi")).body).toMatchObject({ changed: true }); // Aktif → Off 'eskalasi' lewat setAiState: waktu lama TIDAK ditimpa
+    expect((await escAt(conv))!.toISOString()).toBe("2026-01-02T03:04:05.000Z");
+    expect((await seen(x)).ids).toEqual([conv]);
   });
 });
 
