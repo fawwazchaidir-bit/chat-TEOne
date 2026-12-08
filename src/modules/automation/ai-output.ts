@@ -18,7 +18,7 @@ import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-sum
 export const MAX_ANSWER_CHARS = 1000;
 
 export type ModelDecision =
-  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null }
+  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string }
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
@@ -31,6 +31,7 @@ const answerSchema = z.object({
   sertakan_tautan: z.boolean().optional(),
   kirim_brief: z.boolean().optional(),
   sertakan_alamat: z.boolean().optional(),
+  nama_pelanggan: z.string().max(80).nullable().optional(),
 });
 const dataField = z.string().max(400).nullish();
 /** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
@@ -53,7 +54,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}) };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
@@ -131,8 +132,40 @@ const EMOJI_RE = /\p{Extended_Pictographic}/gu;
 
 export type ValidationResult = { ok: true } | { ok: false; rule: string };
 
-/** Aturan GAYA yang boleh diperbaiki SEKALI oleh model (butir 11); pelanggaran lain (isi: URL/harga/internal/janji/promo/data pribadi) langsung eskalasi. */
-export const FIXABLE_RULES: ReadonlySet<string> = new Set(["terlalu_panjang", "emoji_tidak_diizinkan", "terlalu_banyak_kalimat", "kalimat_terlalu_panjang", "terlalu_banyak_pertanyaan"]);
+/** Aturan GAYA yang boleh diperbaiki SEKALI oleh model (butir 11); pelanggaran lain (isi: URL/harga/internal/janji/promo/data pribadi) langsung eskalasi. `sapaan_nama` = D-38 (penegasan 8 Des 2026). */
+export const FIXABLE_RULES: ReadonlySet<string> = new Set(["terlalu_panjang", "emoji_tidak_diizinkan", "terlalu_banyak_kalimat", "kalimat_terlalu_panjang", "terlalu_banyak_pertanyaan", "sapaan_nama"]);
+
+// ── Sapaan D-38 (penegasan 8 Des 2026; temuan U17-08): nama pelanggan HARUS selalu didahului "Pak"/"Bu" (atau "Bapak/Ibu" bila jenis kelamin tidak jelas). Ditegakkan KODE (AGENTS §8), bukan hanya prompt. ──
+const GELAR = new Set(["pak", "bu", "bapak", "ibu"]);
+const WORD_RE = /\p{L}[\p{L}'’-]*/gu;
+/** Nama yang sah (D-38): huruf saja, 1–4 kata (tanpa angka, emoji, atau tanda baca selain ' ’ . -). */
+const NAMA_SAH_RE = /^\p{L}[\p{L}'’.-]{0,29}(?:\s+\p{L}[\p{L}'’.-]{0,29}){0,3}$/u;
+export const isValidCustomerName = (nama: string): boolean => NAMA_SAH_RE.test(nama.trim());
+/** Kata-kata nama (huruf kecil, ≥ 2 huruf, bukan gelar). */
+function nameTokens(nama: string): Set<string> {
+  return new Set([...nama.matchAll(WORD_RE)].map((m) => m[0].toLowerCase()).filter((w) => w.length >= 2 && !GELAR.has(w)));
+}
+/** Nama yang dinyatakan model harus benar-benar DIKETIK pelanggan (bukan tebakan dari nomor/profil): setiap kata nama muncul pada pesan pelanggan. */
+export function nameInCustomerText(nama: string, customerTexts: readonly string[]): boolean {
+  const toks = nameTokens(nama);
+  if (toks.size === 0) return false;
+  const seen = new Set(customerTexts.flatMap((t) => [...t.matchAll(WORD_RE)].map((m) => m[0].toLowerCase())));
+  return [...toks].every((t) => seen.has(t));
+}
+/** Setiap kemunculan nama pelanggan pada jawaban harus didahului gelar (Pak/Bu/Bapak/Ibu, satu spasi). Nama tidak muncul ⇒ lolos. */
+export function checkSapaanNama(text: string, nama: string | null | undefined): ValidationResult {
+  if (!nama) return { ok: true };
+  const toks = nameTokens(nama);
+  if (toks.size === 0) return { ok: true };
+  const ws = [...text.matchAll(WORD_RE)].map((m) => ({ w: m[0].toLowerCase(), start: m.index!, end: m.index! + m[0].length }));
+  for (let i = 0; i < ws.length; i++) {
+    if (!toks.has(ws[i]!.w)) continue;
+    if (i > 0 && toks.has(ws[i - 1]!.w) && /^[ \t]{1,3}$/.test(text.slice(ws[i - 1]!.end, ws[i]!.start))) continue; // lanjutan dari nama yang sama ("Pak Andi Pratama")
+    const prev = ws[i - 1];
+    if (!prev || !GELAR.has(prev.w) || !/^[ \t]{1,3}$/.test(text.slice(prev.end, ws[i]!.start))) return { ok: false, rule: "sapaan_nama" };
+  }
+  return { ok: true };
+}
 
 /** Aturan ISI saja (tanpa gaya) — untuk teks yang disusun kode (brief dari template kartu) yang dikecualikan dari batas gaya. */
 export function validateContentOnly(text: string, o: { trustedTemplate?: boolean } = {}): ValidationResult {

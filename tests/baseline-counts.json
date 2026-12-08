@@ -1,6 +1,6 @@
 {
   "@tahap-1": {
-    "vitest": 192,
+    "vitest": 196,
     "playwright": 3
   },
   "@tahap-2": {
@@ -12,7 +12,7 @@
     "playwright": 3
   },
   "@tahap-4": {
-    "vitest": 779,
+    "vitest": 807,
     "playwright": 4
   }
 }

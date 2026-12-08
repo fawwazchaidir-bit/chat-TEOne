@@ -1,6 +1,6 @@
 # ADR-0034 — Penanda dan filter "Eskalasi" inbox diisi oleh mesin status AI (U17-09)
 
-- **Status:** Diusulkan (perbaikan temuan U17-09, uji nyata Gate 4; menunggu persetujuan auditor)
+- **Status:** Diterima oleh pemilik untuk butir penanda (8 Des 2026); menunggu audit (perbaikan temuan U17-09, uji nyata Gate 4)
 - **Pemicu:** uji nyata U17 (8 Des 2026): percakapan yang dieskalasi AI tidak muncul di inbox filter "Eskalasi"; angka eskalasi di navigasi 0 padahal ada 8 eskalasi AI. Menyentuh kriteria U4 ("tampil di inbox filter Eskalasi").
 - **Mengubah kontrak yang dibekukan (§6 AGENTS.md):** tidak mengubah perilaku kontrak #4 (status AI berversi, atomik, teraudit). Yang ditambah: UPDATE atomik yang sama pada `setAiState` juga mengisi penanda tampilan `conversations.escalated_at`. ADR ini dibuat karena fungsi tersebut adalah bagian kontrak #4.
 
@@ -14,5 +14,5 @@ Filter, penanda per item, dan angka navigasi "Eskalasi" membaca `conversations.e
 4. **Tidak** menandai: catatan `tidak_ada_respon` (D-31; P3, AI tetap Aktif, tanpa pesan) dan Off dengan alasan lain (ambil alih, manual, kill switch, balasan dari HP).
 
 ## 3. Batas yang diketahui
-- Penanda tidak pernah dikosongkan otomatis (sama seperti eskalasi manual sebelumnya): percakapan yang sudah ditangani dan AI-nya diaktifkan kembali tetap muncul di filter Eskalasi. Perlu keputusan pemilik bila ingin penanda hilang saat ditangani/AI diaktifkan kembali.
+- **Keputusan pemilik (8 Des 2026):** penanda **tidak perlu hilang otomatis**; dibiarkan seperti sekarang. Percakapan yang sudah ditangani dan AI-nya diaktifkan kembali tetap muncul di filter Eskalasi (sama seperti eskalasi manual sebelumnya).
 - Batas biaya (`tripBudget`) mengeskalasi **semua** percakapan aktif dalam jendela layanan sekaligus, sehingga filter Eskalasi dapat berisi banyak percakapan setelah kejadian itu.

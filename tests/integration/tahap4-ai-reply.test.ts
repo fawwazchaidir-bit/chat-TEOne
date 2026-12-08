@@ -1430,3 +1430,46 @@ describe("@tahap-4 U17-09: eskalasi AI tampil di filter dan penanda Eskalasi inb
     expect((await seen(x)).ids).toEqual([conv]);
   });
 });
+
+describe("@tahap-4 sapaan D-38 (penegasan 8 Des 2026, temuan U17-08): nama pelanggan selalu didahului Pak/Bu", () => {
+  const SAPA = "Nama saya Andi, dari Bandung. Siapa yang menjabat sekarang?";
+  it("jawaban pertama sudah memakai 'Pak Andi' → terkirim apa adanya, SATU panggilan model (tanpa perbaikan)", async () => {
+    const t = await turn(await world(), () => jawab("Saat ini, Pak Andi, jabatan itu dipegang tim kami.", { nama_pelanggan: "Andi" }), SAPA);
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(t.p.seen).toHaveLength(1);
+    expect(sentBody()).toBe("Saat ini, Pak Andi, jabatan itu dipegang tim kami.");
+  });
+  it("kasus U17-08: jawaban menyebut 'Andi' tanpa gelar → SATU perbaikan (koreksi sistem menyebut Pak/Bu) → jawaban baru 'Pak Andi' terkirim; dua run tercatat", async () => {
+    const t = await turn(await world(), (n) => (n === 1 ? jawab("Saat ini, Andi menjabat sebagai kepala.", { nama_pelanggan: "Andi" }) : jawab("Saat ini, Pak Andi menjabat sebagai kepala.", { nama_pelanggan: "Andi" })), SAPA);
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(t.p.seen).toHaveLength(2);
+    expect(sentBody()).toBe("Saat ini, Pak Andi menjabat sebagai kepala.");
+    const koreksi = t.p.seen[1]!.messages.at(-1)!.content;
+    expect(koreksi).toContain("KOREKSI SISTEM");
+    expect(koreksi).toContain('"Pak" atau "Bu"');
+    expect((await q("select purpose from ai_runs order by created_at")).map((r) => r.purpose)).toEqual(["jawab", "jawab"]);
+  });
+  it("perbaikan masih tanpa gelar → eskalasi validasi:sapaan_nama (tepat 2 panggilan, 0 pesan jawaban ke pelanggan)", async () => {
+    const t = await turn(await world(), () => jawab("Saat ini, Andi menjabat sebagai kepala.", { nama_pelanggan: "Andi" }), SAPA);
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "validasi:sapaan_nama" });
+    expect(t.p.seen).toHaveLength(2);
+    expect(answerSends()).toHaveLength(0);
+  });
+  it("nama yang dinyatakan model TIDAK pernah diketik pelanggan (tebakan dari nomor/profil) → ditahan sapaan:nama_bukan_dari_pelanggan, tanpa perbaikan", async () => {
+    const t = await turn(await world(), () => jawab("Halo Pak Budi.", { nama_pelanggan: "Budi" }), SAPA);
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "sapaan:nama_bukan_dari_pelanggan" });
+    expect(t.p.seen).toHaveLength(1);
+    expect(answerSends()).toHaveLength(0);
+  });
+  it("nama tidak sah (angka/emoji/kalimat) → ditahan sapaan:nama_tidak_sah, tanpa perbaikan", async () => {
+    const t = await turn(await world(), () => jawab("Halo.", { nama_pelanggan: "Andi123" }), SAPA);
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "sapaan:nama_tidak_sah" });
+    expect(t.p.seen).toHaveLength(1);
+    expect(answerSends()).toHaveLength(0);
+  });
+  it("tanpa nama_pelanggan (nama belum disebut; sapaan bawaan Bapak/Ibu) → perilaku lama: terkirim", async () => {
+    const t = await turn(await world(), () => jawab("Baik Bapak/Ibu, boleh tahu nama dan kota asal Anda?"), "info program");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(t.p.seen).toHaveLength(1);
+  });
+});

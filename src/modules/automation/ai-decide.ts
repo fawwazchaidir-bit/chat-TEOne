@@ -10,7 +10,7 @@ import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
 import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
 import type { AgentRuntime, BuiltContext } from "./ai-context";
-import { FIXABLE_RULES, parseModelOutput } from "./ai-output";
+import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 
@@ -86,14 +86,22 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
   const noPrice = card?.priceRule === "TANPA_HARGA";
   const scope = buildScope(narrowed, !!card && !noPrice);
+  // Sapaan D-38: nama yang dinyatakan model harus sah dan benar-benar diketik pelanggan; bila tidak ⇒ tahan (jangan menebak nama dari nomor/profil).
+  const nama = decision.namaPelanggan ?? null;
+  if (nama) {
+    if (!isValidCustomerName(nama)) return hold("sapaan:nama_tidak_sah");
+    if (!nameInCustomerText(nama, ctx.turns.filter((t) => t.role === "user").map((t) => t.content))) return hold("sapaan:nama_bukan_dari_pelanggan");
+  }
   let teks = decision.teks;
-  let v = teks ? guardAnswer(teks, rt.config, scope) : ({ ok: true } as const);
+  let v = teks ? guardAnswer(teks, rt.config, scope, { nama }) : ({ ok: true } as const);
   let repairRunId: string | null = null;
   if (!v.ok && FIXABLE_RULES.has(v.rule)) {
     // Perbaikan SATU kali untuk pelanggaran gaya: satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
     const fix = await run([
       { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
-      { role: "system", content: `KOREKSI SISTEM: jawaban di atas melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
+      { role: "system", content: `KOREKSI SISTEM: jawaban di atas ${v.rule === "sapaan_nama"
+        ? `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}")`
+        : `melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya`}; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
     ]);
     repairRunId = fix.runId;
     repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };
@@ -102,7 +110,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (fix.result.ok) {
       const d2 = parseModelOutput(fix.result.text);
       if (d2.kind === "jawab" && d2.teks) {
-        const v2 = guardAnswer(d2.teks, rt.config, scope);
+        const v2 = guardAnswer(d2.teks, rt.config, scope, { nama }); // nama TERVERIFIKASI dari jawaban pertama tetap ditegakkan pada perbaikan
         if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
       }
     }
