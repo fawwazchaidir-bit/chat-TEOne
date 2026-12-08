@@ -5,7 +5,7 @@
  * saat tab tersembunyi, backoff bila galat, pulih penuh (resync) setelah koneksi kembali. Isi pesan/nama berkas dirender sebagai TEKS
  * (React meng-escape) — tidak ada innerHTML. Penanda jujur: AI belum terhubung (Tahap 4); hasil kirim "belum pasti" tidak disembunyikan.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Badge } from "./ui";
 import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
@@ -17,6 +17,7 @@ export type Item = {
   unread: number; aiStatus: "aktif" | "off"; aiOffReason: string | null; aiLabel: string; aiVersion: number;
   teamId: string | null; teamName: string | null; assigneeId: string | null; assigneeName: string | null; assignVersion: number;
   escalated: boolean; strayLead: boolean; reviewFlag: string | null; windowOpen: boolean; changeAt: string;
+  pinned: boolean; markedUnread: boolean; match: string | null; // per pengguna (ADR-0035)
 };
 type Nav = {
   totals: { all: number; mine: number; unassigned: number; unread: number; escalated: number; strayLead: number; review: number };
@@ -26,7 +27,9 @@ type Nav = {
 };
 type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null };
 type Note = { id: string; body: string; authorId: string; at: string };
-type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; before: string | null };
+type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; hasNewer?: boolean; around?: string | null; before: string | null };
+type Match = { id: string; at: string; direction: string; snippet: string };
+type MatchResult = { query: string; total: number; matches: Match[] };
 type Detail = {
   conversation: Item;
   contact: { id: string; publicRef: string; displayName: string | null; identities: { type: string; value: string }[] };
@@ -116,8 +119,10 @@ export function InboxApp() {
   };
 
   const threadRef = useRef<HTMLElement>(null);
+  const aroundRef = useRef<string | null>(null); // hasil pencarian pesan yang sedang dilompati: polling memuat ulang jendela yang SAMA, bukan pesan terbaru
   const loadConversation = useCallback(async (id: string) => {
-    const [d, t] = await Promise.all([api<Detail>("GET", `/api/v1/conversations/${id}`), api<Thread>("GET", `/api/v1/conversations/${id}/messages?limit=100`)]);
+    const around = aroundRef.current;
+    const [d, t] = await Promise.all([api<Detail>("GET", `/api/v1/conversations/${id}`), api<Thread>("GET", `/api/v1/conversations/${id}/messages?limit=100${around ? `&around=${encodeURIComponent(around)}` : ""}`)]);
     if (selectedRef.current !== id) return;
     if (d.ok && t.ok) { setDetail(d.data); setThread(t.data); } else { setDetail(null); setThread(null); setError(!d.ok ? describeError(d.error) : !t.ok ? describeError(t.error) : null); }
   }, [api]);
@@ -130,7 +135,7 @@ export function InboxApp() {
   // muat ulang saat filter berubah (dengan debounce untuk pencarian)
   useEffect(() => { setLoading(true); const t = setTimeout(() => void loadList(false), filters.q ? 300 : 0); return () => clearTimeout(t); }, [filters, loadList]);
   useEffect(() => { void loadNav(); }, [loadNav]);
-  useEffect(() => { if (selected) { setDetail(null); setThread(null); void loadConversation(selected); void markRead(selected).then(() => { void loadList(true); void loadNav(); }); } else { setDetail(null); setThread(null); } }, [selected, loadConversation, markRead, loadList, loadNav]);
+  useEffect(() => { aroundRef.current = null; if (selected) { setDetail(null); setThread(null); void loadConversation(selected); void markRead(selected).then(() => { void loadList(true); void loadNav(); }); } else { setDetail(null); setThread(null); } }, [selected, loadConversation, markRead, loadList, loadNav]);
 
   // ── Polling (ADR-0009) ──
   useEffect(() => {
@@ -168,6 +173,15 @@ export function InboxApp() {
     return () => { stop = true; if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("online", onOnline); };
   }, [api, loadList, loadNav, loadConversation, markRead]);
 
+  /** Lompat ke pesan hasil pencarian (id) atau kembali ke pesan terbaru (null) tanpa menampilkan layar kosong. */
+  const jumpTo = useCallback((messageId: string | null) => { aroundRef.current = messageId; if (selectedRef.current) void loadConversation(selectedRef.current); }, [loadConversation]);
+  /** "Tandai belum dibaca": percakapan ditutup agar pembacaan otomatis tidak langsung menghapus penandanya. */
+  const markUnread = useCallback(async (id: string) => {
+    const r = await api("POST", `/api/v1/conversations/${id}/unread`, {});
+    if (!r.ok) { setError(describeError(r.error)); return; }
+    setSelected(null); void loadList(true); void loadNav();
+  }, [api, loadList, loadNav]);
+
   const refreshAll = useCallback(() => { void loadList(true); void loadNav(); if (selectedRef.current) void loadConversation(selectedRef.current); }, [loadList, loadNav, loadConversation]);
 
   return (
@@ -181,7 +195,7 @@ export function InboxApp() {
         <section className="inbox-thread card" aria-label="Isi percakapan" ref={threadRef}>
           {!selected && <div className="thread-empty"><div><div className="glyph"><Icon name="chat" /></div><strong>Pilih percakapan untuk mulai</strong><p className="small muted" style={{ margin: ".25rem 0 0" }}>Pesan dan detail pelanggan akan tampil di sini.</p></div></div>}
           {selected && !detail && <div className="thread-empty"><p className="muted">Memuat percakapan…</p></div>}
-          {selected && detail && thread && <ThreadPane detail={detail} thread={thread} onChanged={refreshAll} />}
+          {selected && detail && thread && <ThreadPane detail={detail} thread={thread} onChanged={refreshAll} onJump={jumpTo} onMarkUnread={() => void markUnread(selected)} />}
         </section>
         {selected && detail && <InfoPane detail={detail} onChanged={refreshAll} onOpen={setSelected} />}
       </div>
@@ -242,8 +256,8 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
   return (
     <section className="inbox-list card" aria-label="Daftar percakapan">
       <div className="list-head">
-        <label className="sr" htmlFor="ib-q">Cari nama atau nomor</label>
-        <div className="searchbox"><Icon name="search" /><input id="ib-q" type="search" placeholder="Cari nama atau nomor…" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></div>
+        <label className="sr" htmlFor="ib-q">Cari nama, nomor, atau isi pesan</label>
+        <div className="searchbox"><Icon name="search" /><input id="ib-q" type="search" placeholder="Cari nama, nomor, atau isi pesan…" title="Isi pesan dicari mulai 3 karakter" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></div>
         <div className="chips" role="group" aria-label="Filter">
           <Chip on={filters.unread} onClick={() => setFilters({ ...filters, unread: !filters.unread })}>Belum dibaca</Chip>
           <Chip on={filters.ai === "aktif"} onClick={() => setFilters({ ...filters, ai: filters.ai === "aktif" ? "" : "aktif" })}>AI Aktif</Chip>
@@ -258,16 +272,17 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
         <ul className="convlist">
           {items.map((i) => (
             <li key={i.id}>
-              <button type="button" className={`conv${selected === i.id ? " active" : ""}${i.unread ? " unread" : ""}`} onClick={() => onSelect(i.id)} aria-current={selected === i.id}>
+              <button type="button" className={`conv${selected === i.id ? " active" : ""}${i.unread || i.markedUnread ? " unread" : ""}`} onClick={() => onSelect(i.id)} aria-current={selected === i.id}>
                 <Avatar name={i.contactName ?? i.identity} size="lg" />
                 <span style={{ minWidth: 0 }}>
-                  <span className="top"><strong><Icon name="whatsapp" />{i.contactName ?? "Tanpa nama"}</strong><span className="time">{timeLabel(i.lastMessageAt)}</span></span>
+                  <span className="top"><strong><Icon name="whatsapp" />{i.contactName ?? "Tanpa nama"}{i.pinned && <span title="Disematkan"><Icon name="pin" className="pin-ic" /></span>}</strong><span className="time">{timeLabel(i.lastMessageAt)}</span></span>
                   <span className="sub" style={{ display: "block" }}>{i.identity ?? "—"} · {i.channelName}</span>
                   <span className="prev-row">
                     <span className={`pill ${i.aiStatus === "aktif" ? "ai-on" : "ai-off"}`}>{i.aiStatus === "aktif" ? "AI Aktif" : "AI Off"}</span>
                     <span className="prev">{i.preview ? <>{i.preview.direction === "keluar" ? "Anda: " : ""}{i.preview.text ?? `[${i.preview.type}]`}</> : <span className="muted">Belum ada pesan</span>}</span>
-                    {i.unread > 0 && <Badge kind="bad">{i.unread} baru</Badge>}
+                    {i.unread > 0 ? <Badge kind="bad">{i.unread} baru</Badge> : i.markedUnread ? <Badge kind="bad">Belum dibaca</Badge> : null}
                   </span>
+                  {i.match && <span className="match"><span className="lbl">Cocok di pesan:</span> <Hl text={i.match} term={filters.q} /></span>}
                   <span className="meta">
                     {i.escalated && <Badge kind="bad">Eskalasi</Badge>}
                     {i.strayLead && <Badge kind="warn">Lead nyasar</Badge>}
@@ -288,20 +303,31 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
 }
 const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) => <button type="button" className={`chip${on ? " on" : ""}`} aria-pressed={on} onClick={onClick}>{children}</button>;
 
-function MessageBubble({ m }: { m: Msg }) {
+/** Menyorot kemunculan kata kunci sebagai elemen React (tanpa innerHTML; pencocokan teks biasa, bukan regex). */
+function Hl({ text, term }: { text: string; term: string }) {
+  const t = term.trim();
+  const lo = text.toLowerCase();
+  if (t.length < 2 || lo.length !== text.length) return <>{text}</>;
+  const lt = t.toLowerCase(); const out: ReactNode[] = []; let i = 0; let k = 0;
+  for (;;) { const j = lo.indexOf(lt, i); if (j < 0) break; if (j > i) out.push(text.slice(i, j)); out.push(<mark key={k++} className="hl">{text.slice(j, j + lt.length)}</mark>); i = j + lt.length; }
+  out.push(text.slice(i));
+  return <>{out}</>;
+}
+
+function MessageBubble({ m, term, focus }: { m: Msg; term?: string; focus?: boolean }) {
   const [src, srcKind] = SOURCE[m.isHistory ? "history" : m.source] ?? [m.source, undefined];
   const [st, stKind] = m.status ? (STATUS[m.status] ?? [m.status, undefined]) : [null, undefined];
   const out = m.direction === "keluar";
   const mediaOk = m.mediaId && m.mediaStatus === "tersimpan";
   return (
-    <div className={`msg ${out ? "out" : "in"}`}>
+    <div id={`msg-${m.id}`} className={`msg ${out ? "out" : "in"}${focus ? " focus" : ""}`}>
       {/* Media PRIVAT yang diautentikasi per permintaan (cookie sesi + izin percakapan): bukan aset publik, jadi optimasi next/image tidak berlaku. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {m.type === "image" && mediaOk && <a href={`/api/v1/media/${m.mediaId}`} target="_blank" rel="noopener noreferrer"><img className="media" src={`/api/v1/media/${m.mediaId}`} alt="Gambar dalam percakapan" /></a>}
       {m.type === "document" && mediaOk && <a href={`/api/v1/media/${m.mediaId}`} target="_blank" rel="noopener noreferrer">Buka dokumen</a>}
       {(m.type === "image" || m.type === "document" || m.type === "audio" || m.type === "video") && !mediaOk && <div className="small"><Badge kind="warn">Media tidak tersedia{m.mediaStatus ? ` (${m.mediaStatus})` : ""}</Badge></div>}
       {m.type === "unsupported" && <div className="small"><Badge kind="warn">Jenis pesan belum didukung{m.rawType ? ` (${m.rawType})` : ""}</Badge></div>}
-      {m.body && <div className="body">{m.body}</div>}
+      {m.body && <div className="body">{term ? <Hl text={m.body} term={term} /> : m.body}</div>}
       <div className="mfoot">
         <span>{timeLabel(m.at)}</span>
         <Badge kind={srcKind}>{src}</Badge>
@@ -312,7 +338,8 @@ function MessageBubble({ m }: { m: Msg }) {
   );
 }
 
-function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thread; onChanged: () => void }) {
+function ThreadPane({ detail, thread, onChanged, onJump, onMarkUnread }: { detail: Detail; thread: Thread; onChanged: () => void; onJump: (messageId: string | null) => void; onMarkUnread: () => void }) {
+  const api = useApi();
   const c = detail.conversation;
   const merged = useMemo(() => {
     const all = [...thread.messages.map((m) => ({ t: m.at, kind: "m" as const, m })), ...thread.notes.map((n) => ({ t: n.at, kind: "n" as const, n }))];
@@ -320,8 +347,47 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
   }, [thread]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const lastId = merged.at(-1)?.kind === "m" ? (merged.at(-1) as { m: Msg }).m.id : (merged.at(-1) as { n: Note } | undefined)?.n.id;
-  // Gulir KONTAINER pesan ke yang terbaru (bukan scrollIntoView, yang dapat menggeser seluruh halaman).
-  useEffect(() => { const el = bodyRef.current; if (el) el.scrollTop = el.scrollHeight; }, [lastId, c.id]);
+  // Gulir KONTAINER pesan ke yang terbaru (bukan scrollIntoView, yang dapat menggeser seluruh halaman). Saat melompat ke hasil pencarian, jangan ke bawah.
+  useEffect(() => { const el = bodyRef.current; if (el && !thread.around) el.scrollTop = el.scrollHeight; }, [lastId, c.id, thread.around]);
+
+  // ── Cari pesan di percakapan ini (ADR-0035) ──
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sq, setSq] = useState("");
+  const [res, setRes] = useState<MatchResult | null>(null);
+  const [idx, setIdx] = useState(0);
+  const [sErr, setSErr] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const seq = useRef(0);
+  const [pinBusy, setPinBusy] = useState(false);
+  const resetSearch = useCallback(() => { seq.current++; setSearchOpen(false); setSq(""); setRes(null); setIdx(0); setSErr(null); setFocusId(null); }, []);
+  useEffect(() => { resetSearch(); }, [c.id, resetSearch]);
+  useEffect(() => {
+    const term = sq.trim();
+    if (term.length < 2) { seq.current++; setRes(null); setSErr(null); setFocusId(null); return; }
+    const my = ++seq.current;
+    const t = setTimeout(async () => {
+      const r = await api<MatchResult>("GET", `/api/v1/conversations/${c.id}/messages/search?q=${encodeURIComponent(term)}`);
+      if (my !== seq.current) return; // jawaban usang diabaikan
+      if (r.ok) { setRes(r.data); setIdx(0); setSErr(null); } else if (r.status !== 0) { setRes(null); setSErr(describeError(r.error)); }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [sq, c.id, api]);
+  const target = res && res.matches.length > 0 ? res.matches[Math.min(idx, res.matches.length - 1)] : null;
+  const loadedIds = useMemo(() => new Set(thread.messages.map((m) => m.id)), [thread.messages]);
+  useEffect(() => {
+    if (!target) { setFocusId(null); return; }
+    setFocusId(target.id);
+    if (!loadedIds.has(target.id)) onJump(target.id); // pesan di luar 100 pesan yang dimuat: ambil jendela di sekitarnya
+  }, [target?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focusId || !loadedIds.has(focusId)) return;
+    const body = bodyRef.current; const el = body?.querySelector<HTMLElement>(`#msg-${CSS.escape(focusId)}`);
+    if (body && el) { const cr = body.getBoundingClientRect(); const er = el.getBoundingClientRect(); body.scrollTop += (er.top - cr.top) - (cr.height - er.height) / 2; }
+  }, [focusId, loadedIds, thread.around]);
+  const closeSearch = () => { const wasJump = !!thread.around; resetSearch(); if (wasJump) onJump(null); };
+  const step = (d: 1 | -1) => { if (res && res.matches.length > 0) setIdx((i) => (i + d + res.matches.length) % res.matches.length); };
+  const togglePin = async () => { if (pinBusy) return; setPinBusy(true); await api("POST", `/api/v1/conversations/${c.id}/pin`, { pinned: !c.pinned }); setPinBusy(false); onChanged(); };
+  const hlTerm = res?.query ?? "";
   return (
     <>
       <header className="thread-head">
@@ -329,20 +395,38 @@ function ThreadPane({ detail, thread, onChanged }: { detail: Detail; thread: Thr
           <Avatar name={c.contactName ?? c.identity} />
           <div style={{ minWidth: 0 }}><h2><Icon name="whatsapp" />{c.contactName ?? "Tanpa nama"}</h2><div className="small muted">{c.identity ?? "—"} · {c.channelName}</div></div>
         </div>
-        <div className="small" style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
+        <div className="small" style={{ display: "flex", gap: ".35rem", flexWrap: "wrap", alignItems: "center" }}>
           <span className={`pill ${detail.ai.status === "aktif" ? "ai-on" : "ai-off"}`}>{detail.ai.status === "aktif" ? "AI Aktif" : "AI Off"}</span>
           {c.teamName && <Badge>{c.teamName}</Badge>}
+          <span className="thread-tools" role="toolbar" aria-label="Alat percakapan">
+            <button type="button" className="iconbtn" aria-pressed={searchOpen} title="Cari pesan di percakapan ini" aria-label="Cari pesan di percakapan ini" onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}><Icon name="search" /></button>
+            <button type="button" className="iconbtn" aria-pressed={c.pinned} disabled={pinBusy} title={c.pinned ? "Lepas sematan" : "Sematkan percakapan (hanya untuk Anda)"} aria-label={c.pinned ? "Lepas sematan percakapan" : "Sematkan percakapan"} onClick={() => void togglePin()}><Icon name="pin" /></button>
+            <button type="button" className="iconbtn" title="Tandai belum dibaca (hanya untuk Anda)" aria-label="Tandai belum dibaca" onClick={onMarkUnread}><Icon name="mailunread" /></button>
+          </span>
         </div>
       </header>
+      {searchOpen && (
+        <div className="msgsearch" role="search" aria-label="Cari pesan">
+          <div className="searchbox"><Icon name="search" /><input type="search" autoFocus aria-label="Kata kunci pesan" placeholder="Cari pesan di percakapan ini…" value={sq} maxLength={100}
+            onChange={(e) => setSq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") closeSearch(); }} /></div>
+          <span className="count" aria-live="polite">{sErr ? "Gagal mencari" : sq.trim().length < 2 ? "Min. 2 karakter" : !res ? "Mencari…" : res.total === 0 ? "Tidak ada hasil" : `${Math.min(idx, res.matches.length - 1) + 1} dari ${res.total}`}</span>
+          <button type="button" className="iconbtn" title="Hasil sebelumnya (lebih baru)" aria-label="Hasil sebelumnya" disabled={!res || res.matches.length < 2} onClick={() => step(-1)}><Icon name="chevup" /></button>
+          <button type="button" className="iconbtn" title="Hasil berikutnya (lebih lama)" aria-label="Hasil berikutnya" disabled={!res || res.matches.length < 2} onClick={() => step(1)}><Icon name="chevdown" /></button>
+          <button type="button" className="iconbtn" title="Tutup pencarian" aria-label="Tutup pencarian" onClick={closeSearch}><Icon name="close" /></button>
+        </div>
+      )}
+      {sErr && searchOpen && <Notice kind="error">{sErr}</Notice>}
+      {searchOpen && res && res.total > res.matches.length && <p className="small muted" style={{ margin: ".3rem 1rem 0" }}>Menampilkan {res.matches.length} hasil terbaru dari {res.total}.</p>}
       <div className={`window-bar ${detail.window.open ? "open" : "closed"}`}>
         <span className="l"><Icon name={detail.window.open ? "check" : "lock"} />{detail.window.open ? <Badge kind="ok">Jendela layanan terbuka{detail.window.closesAt ? ` s.d. ${timeLabel(detail.window.closesAt)}` : ""}</Badge> : <Badge kind="bad">Jendela layanan tertutup</Badge>}</span>
         <span className="small">{detail.window.open ? "Pesan bebas boleh dikirim." : "Hanya template yang disetujui."}</span>
       </div>
       {c.reviewFlag && <Notice kind="warn">{reviewReasonText(c.reviewFlag)} Tinjau lalu tandai selesai. <ReviewButton id={c.id} onDone={onChanged} /></Notice>}
+      {thread.around && thread.hasNewer && <div className="jumpbar" role="status"><span>Menampilkan pesan di sekitar hasil pencarian.</span><button type="button" className="secondary" onClick={closeSearch}>Kembali ke pesan terbaru</button></div>}
       <div className="thread-body" role="log" aria-live="polite" aria-label="Pesan" ref={bodyRef}>
-        {thread.hasMore && <p className="small muted">Menampilkan {thread.messages.length} pesan terbaru.</p>}
+        {thread.hasMore && !thread.around && <p className="small muted">Menampilkan {thread.messages.length} pesan terbaru.</p>}
         {merged.length === 0 && <p className="muted">Belum ada pesan.</p>}
-        {merged.map((x) => x.kind === "m" ? <MessageBubble key={x.m.id} m={x.m} /> : (
+        {merged.map((x) => x.kind === "m" ? <MessageBubble key={x.m.id} m={x.m} term={hlTerm} focus={x.m.id === focusId} /> : (
           <div key={x.n.id} className="msg note"><div className="small"><Badge kind="warn">Catatan internal — tidak dikirim ke pelanggan</Badge> {timeLabel(x.n.at)}</div><div className="body">{x.n.body}</div></div>
         ))}
       </div>

@@ -586,6 +586,19 @@ export const conversationReads = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
     lastReadAt: ts("last_read_at").notNull().defaultNow(),
+    /** Penanda "belum dibaca" manual PER PENGGUNA (ADR-0035): dihapus saat pengguna membuka percakapan (markRead). */
+    markedUnread: boolean("marked_unread").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.conversationId] })],
+);
+
+/** Percakapan yang disematkan PER PENGGUNA (ADR-0035): tampil paling atas di daftar inbox pengguna itu saja. Akses tetap lewat izin percakapan. */
+export const conversationPins = pgTable(
+  "conversation_pins",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    pinnedAt: ts("pinned_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.conversationId] })],
 );
