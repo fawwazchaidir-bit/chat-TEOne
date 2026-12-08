@@ -24,7 +24,7 @@ type Nav = {
   teams: { id: string; name: string; count: number }[];
   killSwitches: { scopeType: string; scopeRef: string; reason: string | null; engagedAt: string | null }[];
 };
-type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null };
+type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; simulated?: boolean; at: string; mediaId: string | null; mediaStatus: string | null };
 type Note = { id: string; body: string; authorId: string; at: string };
 type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; before: string | null };
 type Detail = {
@@ -45,7 +45,7 @@ type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
 type Filters = { scope: Scope; unread: boolean; ai: "" | "aktif" | "off"; escalated: boolean; stray: boolean; review: boolean; q: string };
 
-const SOURCE: Record<string, [string, Badged]> = { pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"], ai: ["AI (simulasi)", "sample"] };
+const SOURCE: Record<string, [string, Badged]> = { pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"] };
 const STATUS: Record<string, [string, Badged]> = {
   diproses: ["Sedang dikirim / belum pasti", "warn"], diterima_api: ["Diterima Meta", undefined], terkirim: ["Terkirim", undefined], diterima: ["Diterima", "ok"], dibaca: ["Dibaca", "ok"], gagal: ["Gagal", "bad"], belum_pasti: ["BELUM PASTI", "warn"],
 };
@@ -289,7 +289,8 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
 const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) => <button type="button" className={`chip${on ? " on" : ""}`} aria-pressed={on} onClick={onClick}>{children}</button>;
 
 function MessageBubble({ m }: { m: Msg }) {
-  const [src, srcKind] = SOURCE[m.isHistory ? "history" : m.source] ?? [m.source, undefined];
+  // Pesan AI hanya berlabel "simulasi" bila memang keluaran job simulasi (`ai_sim`); jawaban/pengantar pipeline nyata berlabel "AI".
+  const [src, srcKind] = m.source === "ai" && !m.isHistory ? (m.simulated ? ["AI (simulasi)", "sample"] as [string, Badged] : ["AI", "ok"] as [string, Badged]) : (SOURCE[m.isHistory ? "history" : m.source] ?? [m.source, undefined]);
   const [st, stKind] = m.status ? (STATUS[m.status] ?? [m.status, undefined]) : [null, undefined];
   const out = m.direction === "keluar";
   const mediaOk = m.mediaId && m.mediaStatus === "tersimpan";

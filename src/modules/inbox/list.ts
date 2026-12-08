@@ -4,10 +4,10 @@
  * (CCP 3.1). Nomor telepon tidak pernah tampil lengkap di daftar (disamarkan); lengkap hanya di panel kontak untuk yang berhak.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { conversationNotes, conversationReads, conversations } from "@/db/schema";
+import { aiChannelAgents, conversationNotes, conversationReads, conversations } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { notFound } from "@/lib/errors";
-import { requireFeature } from "@/modules/feature-flags";
+import { isFeatureEnabled, requireFeature } from "@/modules/feature-flags";
 import { canAccessConversation, conversationAccessSql, permittedChannelIds, evaluateWindow, getConversationForAction, maskIdentity, AI_OFF_LABEL, type AiOffReason } from "@/modules/conversations-messages";
 import { getEngagedKillSwitches } from "@/modules/kill-switch";
 import type { Ctx } from "@/modules/shared/context";
@@ -177,6 +177,9 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     : [];
   const jobs = (await db.execute(sql`SELECT id, kind, status, status_reason, ai_version, created_at, updated_at FROM automation_jobs WHERE conversation_id = ${id}::uuid ORDER BY created_at DESC LIMIT 10`)).rows as Row[];
   const win = evaluateWindow(conv.lastCustomerMessageAt);
+  // "Terhubung" hanya bila pipeline jawab nyata memang dapat berjalan: flag ai_answers menyala DAN ada agent yang ditempatkan di channel ini (bukan klaim tanpa bukti, AGENTS §3.7).
+  const [placed] = await db.select({ id: aiChannelAgents.id }).from(aiChannelAgents).where(and(eq(aiChannelAgents.channelId, conv.channelId), sql`${aiChannelAgents.endedAt} IS NULL`));
+  const aiConnected = !!placed && (await isFeatureEnabled("ai_answers"));
   // Hak aksi untuk percakapan INI (cermin keputusan server; UI memakainya hanya untuk menampilkan tombol — server tetap memeriksa).
   const can = {
     reply: await canAccessConversation(ctx, id, "reply"), note: await canAccessConversation(ctx, id, "note"), ai: await canAccessConversation(ctx, id, "ai"),
@@ -197,7 +200,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     contact: { id: contact?.id, publicRef: contact?.public_ref, displayName: contact?.display_name ?? null, identities: identities.map((i) => ({ type: i.identity_type, value: i.identity_value })) },
     leadSources: leadSources.map((l) => ({ sourceType: l.source_type, sourceId: l.source_id, sourceUrl: l.source_url, headline: l.headline, at: iso(l.created_at) })),
     otherChannels: others.map(toItem),
-    ai: { status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null, label: aiLabel(conv.aiStatus, conv.aiOffReason), connected: false },
+    ai: { status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null, label: aiConnected && conv.aiStatus === "aktif" ? "AI Aktif" : aiLabel(conv.aiStatus, conv.aiOffReason), connected: aiConnected },
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
@@ -215,7 +218,8 @@ export async function listConversationMessages(ctx: Ctx, id: string, o: { before
   const limit = Math.min(Math.max(o.limit ?? 50, 1), 200);
   const before = o.before && !Number.isNaN(new Date(o.before).getTime()) ? new Date(o.before) : null;
   const rows = (await db.execute(sql`SELECT m.id, m.direction, m.source, m.type, m.raw_type, m.body, m.status, m.error_category, m.is_history, m.provider_ts, m.received_at,
-      COALESCE(m.provider_ts, m.received_at) AS t, COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) AS ord, md.id AS media_id, md.status AS media_status, md.mime AS media_mime
+      COALESCE(m.provider_ts, m.received_at) AS t, COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) AS ord, md.id AS media_id, md.status AS media_status, md.mime AS media_mime,
+      EXISTS (SELECT 1 FROM automation_jobs sj WHERE sj.outbound_message_id = m.id AND sj.kind = 'ai_sim') AS simulated
     FROM messages m LEFT JOIN media md ON md.message_id = m.id
     WHERE m.conversation_id = ${id}::uuid ${before ? sql`AND COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) < ${before}` : sql``}
     ORDER BY ord DESC, m.id DESC LIMIT ${limit + 1}`)).rows as Row[];
@@ -230,7 +234,7 @@ export async function listConversationMessages(ctx: Ctx, id: string, o: { before
     messages: page.map((m) => ({
       id: m.id as string, direction: m.direction as string, source: m.source as string, type: m.type as string, rawType: (m.raw_type as string | null) ?? null,
       body: ((m.body as string | null) ?? null)?.slice(0, 4096) ?? null, status: (m.status as string | null) ?? null, errorCategory: (m.error_category as string | null) ?? null,
-      isHistory: !!m.is_history, at: iso(m.t) as string, mediaId: (m.media_id as string | null) ?? null, mediaStatus: (m.media_status as string | null) ?? null,
+      isHistory: !!m.is_history, simulated: !!m.simulated, at: iso(m.t) as string, mediaId: (m.media_id as string | null) ?? null, mediaStatus: (m.media_status as string | null) ?? null,
     })),
     notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })),
   };
