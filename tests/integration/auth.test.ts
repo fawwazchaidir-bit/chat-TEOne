@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { closeDb, getDb } from "@/db/client";
-import { recoveryCodes, sessions, users } from "@/db/schema";
+import { loginAttempts, recoveryCodes, sessions, users } from "@/db/schema";
 import { Client, loginRaw } from "../helpers/api";
 import { installClock, removeClock, freshTotp } from "../helpers/clock";
 import { resetDb } from "../helpers/db";
 import { PASSWORD, loginFull, makeSuperAdminSession, makeUser } from "../helpers/fixtures";
-import { MAX_FAILURES_PER_ACCOUNT, MAX_FAILURES_PER_IP } from "@/modules/auth/rate-limit";
+import { LOGIN_WINDOW_MINUTES, MAX_FAILURES_PER_ACCOUNT, MAX_FAILURES_PER_IP } from "@/modules/auth/rate-limit";
 import { resetEnvCacheForTests } from "@/lib/env";
 
 beforeAll(installClock);
@@ -391,5 +391,41 @@ describe("@tahap-1 umur sesi dan cookie (ADR-0033: 2FA 72 jam, non-2FA 24 jam)",
     const bad = await c.post("/api/v1/auth/totp/verify", { code: "000000" });
     expect(bad.status).toBe(401);
     expect(bad.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("@tahap-1 autentikasi: ambang pembatasan login 50 gagal / 5 menit", () => {
+  // Tes umur sesi di atas memajukan jam palsu berhari-hari; cap kegagalan memakai jam database (nyata), jadi jam palsu harus kembali ke waktu nyata.
+  beforeEach(() => { removeClock(); installClock(); });
+  it("nilai ditetapkan: 50 gagal per akun, 50 per IP, jendela dan Retry-After 5 menit", async () => {
+    expect(MAX_FAILURES_PER_ACCOUNT).toBe(50);
+    expect(MAX_FAILURES_PER_IP).toBe(50);
+    expect(LOGIN_WINDOW_MINUTES).toBe(5);
+    const u = await makeUser();
+    for (let i = 0; i < 50; i++) await loginRaw(u.email, "salah-salah-salah");
+    const locked = await loginRaw(u.email, u.password);
+    expect(locked.res.status).toBe(429);
+    expect(locked.res.headers.get("retry-after")).toBe("300");
+  });
+
+  it("49 kegagalan belum mengunci (sandi benar masih diterima); kegagalan ke-50 mengunci", async () => {
+    const a = await makeUser();
+    for (let i = 0; i < 49; i++) await loginRaw(a.email, "salah-salah-salah");
+    expect((await loginRaw(a.email, a.password)).res.status).toBe(200);
+    const b = await makeUser();
+    for (let i = 0; i < 50; i++) await loginRaw(b.email, "salah-salah-salah");
+    expect((await loginRaw(b.email, b.password)).res.status).toBe(429);
+  });
+
+  it("kunci berakhir setelah 5 menit (bukan 15): 4 mnt 59 dtk setelah kegagalan PERTAMA masih terkunci, 5 mnt 1 dtk setelah kegagalan TERAKHIR sudah bisa masuk", async () => {
+    const u = await makeUser();
+    for (let i = 0; i < 50; i++) await loginRaw(u.email, "salah-salah-salah");
+    // Cap waktu kegagalan berasal dari database (jam nyata), sedangkan jam aplikasi di tes ini palsu: ukur dari cap itu, bukan dari Date.now().
+    const [r] = await getDb().select({ first: sql<Date>`min(${loginAttempts.createdAt})`, last: sql<Date>`max(${loginAttempts.createdAt})` }).from(loginAttempts).where(eq(loginAttempts.identifier, u.email));
+    const first = new Date(r!.first).getTime(), last = new Date(r!.last).getTime();
+    vi.setSystemTime(first + 4 * 60_000 + 59_000);
+    expect((await loginRaw(u.email, u.password)).res.status).toBe(429);
+    vi.setSystemTime(last + 5 * 60_000 + 1_000);
+    expect((await loginRaw(u.email, u.password)).res.status).toBe(200);
   });
 });

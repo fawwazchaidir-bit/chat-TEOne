@@ -3,16 +3,17 @@ import { loginAttempts } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { tooMany } from "@/lib/errors";
 
-export const LOGIN_WINDOW_MINUTES = 15;
-export const MAX_FAILURES_PER_ACCOUNT = 5;
-export const MAX_FAILURES_PER_IP = 30;
+export const LOGIN_WINDOW_MINUTES = 5;
+export const MAX_FAILURES_PER_ACCOUNT = 50;
+export const MAX_FAILURES_PER_IP = 50;
 
 const since = () => new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000);
 
 /**
- * Pembatasan percobaan login (CCP): ≥5 kegagalan/15 menit per akun, atau ≥30 per IP → ditolak sementara.
+ * Pembatasan percobaan login (CCP): ≥50 kegagalan/5 menit per akun, atau ≥50 per IP → ditolak sementara (`Retry-After` 5 menit).
  * Kegagalan password, TOTP, dan kode pemulihan dihitung bersama. Trade-off: penyerang dapat mengunci akun
- * korban sementara (DoS terbatas 15 menit); kami memilih keamanan di atas ketersediaan akun untuk 10 pengguna.
+ * korban sementara (DoS terbatas 5 menit). Nilai ini permintaan pemilik (8 Des 2026; sebelumnya 5 per akun / 30 per IP / 15 menit):
+ * ambang lebih longgar berarti lebih banyak tebakan sandi per jam, yang ditahan oleh kebijakan sandi + Argon2id + 2FA.
  */
 export async function assertNotLocked(identifier: string, ip: string) {
   const db = getDb();
