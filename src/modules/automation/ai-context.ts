@@ -111,7 +111,7 @@ export function pendingCustomerTexts(turns: readonly ChatMessage[]): string[] {
 
 /**
  * Pelanggan LAMA (D-47, tambahan 8 Des 2026): kontak yang sudah punya riwayat pesan (percakapan/channel mana pun, termasuk history sinkronisasi dan pesan keluar)
- * LEBIH TUA dari ambang ini. ASUMSI (D-47): 30 hari; ditentukan KODE dari data, bukan dari ucapan pelanggan. Pelanggan baru yang masih berproses dalam
+ * LEBIH TUA dari ambang ini; usia pesan = yang LEBIH TUA antara `provider_ts` (waktu asli di provider; pesan history disimpan dengan `received_at` = saat sinkronisasi) dan `received_at`. ASUMSI (D-47): 30 hari; ditentukan KODE dari data, bukan dari ucapan pelanggan. Pelanggan baru yang masih berproses dalam
  * ambang ini tetap memakai urutan D-47.
  */
 export const RETURNING_CUSTOMER_DAYS = 30;
@@ -125,7 +125,7 @@ export async function isReturningCustomer(conversationId: string, now: Date): Pr
     SELECT 1 FROM ${conversations} c
     JOIN ${conversations} c2 ON c2.contact_id = c.contact_id
     JOIN ${messages} m ON m.conversation_id = c2.id
-    WHERE c.id = ${conversationId} AND m.received_at < ${cutoff} AND m.status IS DISTINCT FROM 'gagal'
+    WHERE c.id = ${conversationId} AND LEAST(m.provider_ts, m.received_at) < ${cutoff} AND m.status IS DISTINCT FROM 'gagal'
     LIMIT 1`);
   return rows.rows.length > 0;
 }

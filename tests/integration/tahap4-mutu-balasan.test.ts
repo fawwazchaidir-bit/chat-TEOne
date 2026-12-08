@@ -8,7 +8,7 @@ import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { ESCALATION_REASONS, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
 import { runAutomationJob } from "@/modules/automation";
-import { buildContextFromTurns, loadAgentRuntime } from "@/modules/automation/ai-context";
+import { buildContextFromTurns, isReturningCustomer, loadAgentRuntime } from "@/modules/automation/ai-context";
 import { decideReply } from "@/modules/automation/ai-decide";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
@@ -161,6 +161,45 @@ describe("@tahap-4 U19P-01 / D-47: urutan pengumpulan data hanya untuk pelanggan
     expect(sysPrompt(t2.p.seen[0]!)).toContain("PELANGGAN LAMA");
     expect(t2.p.seen).toHaveLength(2);
     expect(koreksi(t2.p.seen[1]!)).toContain("KOREKSI SISTEM");
+  });
+});
+
+describe("@tahap-4 U19P-01 / D-47: isReturningCustomer — sumber riwayat (review: waktu asli, lintas percakapan, pesan gagal, kontak lain)", () => {
+  const msg = (conv: string, ch: string, o: { dir?: "masuk" | "keluar"; source?: string; history?: boolean; status?: string | null; providerAgo?: string | null; receivedAgo?: string } = {}) => ownerQuery(
+    `insert into messages(conversation_id, channel_id, direction, source, type, body, provider_ts, received_at, status, is_history)
+     values($1,$2,$3,$4,'text','pesan lama (CONTOH)', ${o.providerAgo ? `now() - interval '${o.providerAgo}'` : "null"}, now() - interval '${o.receivedAgo ?? "0 seconds"}', $5, $6)`,
+    [conv, ch, o.dir ?? "masuk", o.source ?? (o.history ? "history" : "pelanggan"), o.status ?? null, o.history ?? false]);
+  const other = async (conv: string, ch: string) => (await q("insert into conversations(contact_id, channel_id) select contact_id, $2 from conversations where id=$1 returning id", [conv, ch]))[0].id as string;
+  const setup = async () => { const x = await buildWorld(); await inbound({ text: "Halo kak" }); return { x, conv: await convId(x.w.chA.id) }; };
+
+  it("tanpa riwayat lama → bukan pelanggan lama; pesan baru (< 30 hari) tidak membuat lama", async () => {
+    const { conv } = await setup();
+    expect(await isReturningCustomer(conv, new Date())).toBe(false);
+  });
+  it("history sinkronisasi: provider_ts lama tetapi received_at = saat sinkronisasi (baru) → TETAP dihitung lama; di percakapan channel lain milik kontak yang sama", async () => {
+    const { x, conv } = await setup();
+    const c2 = await other(conv, x.w.chB.id);
+    await msg(c2, x.w.chB.id, { history: true, providerAgo: "200 days", receivedAgo: "1 minute" });
+    expect(await isReturningCustomer(conv, new Date())).toBe(true);
+  });
+  it("pesan keluar lama (TE One) di percakapan sendiri dihitung; usia < 30 hari tidak", async () => {
+    const { x, conv } = await setup();
+    await msg(conv, x.w.chA.id, { dir: "keluar", source: "te_one", status: "terkirim", providerAgo: "10 days", receivedAgo: "10 days" });
+    expect(await isReturningCustomer(conv, new Date())).toBe(false);
+    await msg(conv, x.w.chA.id, { dir: "keluar", source: "te_one", status: "terkirim", providerAgo: "45 days", receivedAgo: "45 days" });
+    expect(await isReturningCustomer(conv, new Date())).toBe(true);
+  });
+  it("pesan lama berstatus 'gagal' tidak dihitung", async () => {
+    const { x, conv } = await setup();
+    await msg(conv, x.w.chA.id, { dir: "keluar", source: "te_one", status: "gagal", providerAgo: "60 days", receivedAgo: "60 days" });
+    expect(await isReturningCustomer(conv, new Date())).toBe(false);
+  });
+  it("riwayat KONTAK LAIN tidak ikut dihitung", async () => {
+    const { x, conv } = await setup();
+    const c = (await q("insert into contacts(display_name) values('Kontak Lain (CONTOH)') returning id"))[0].id as string;
+    const oc = (await q("insert into conversations(contact_id, channel_id) values($1,$2) returning id", [c, x.w.chA.id]))[0].id as string;
+    await msg(oc, x.w.chA.id, { providerAgo: "90 days", receivedAgo: "90 days" });
+    expect(await isReturningCustomer(conv, new Date())).toBe(false);
   });
 });
 
