@@ -54,7 +54,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
     if (!detail || !form) return;
     const { emojiText, team, ...c } = form;
     const eskalasi = ESCALATION_REASONS.filter((r) => team[r] !== undefined && (r === "default" || team[r])).map((r) => ({ alasan: r, timId: team[r] || null }));
-    const config = { ...c, emoji: { mode: c.emoji.mode, diizinkan: emojiText.split(/\s+/).filter(Boolean) }, eskalasi };
+    const config = { ...c, contohBalasan: c.contohBalasan.map((x) => x.trim()).filter(Boolean), emoji: { mode: c.emoji.mode, diizinkan: emojiText.split(/\s+/).filter(Boolean) }, eskalasi };
     await a.run("PUT", `/api/v1/ai-agents/${detail.agent.id}/draft`, { config, baseSha: detail.editBaseSha }, { success: "Konfigurasi disimpan sebagai draft.", onOk: reload(detail.agent.id) });
   };
   const saveSources = async () => { if (detail) await a.run("PUT", `/api/v1/ai-agents/${detail.agent.id}/sources`, { programCardIds: selCards, knowledgeSourceIds: selKn }, { success: "Pilihan sumber disimpan.", onOk: reload(detail.agent.id) }); };
@@ -169,6 +169,16 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                     <label htmlFor="cf-instruksi">Instruksi</label>
                     <textarea id="cf-instruksi" rows={14} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />
                     <p className="small muted">Agent <strong>tidak boleh</strong> diinstruksikan menyangkal bahwa ia AI atau mengaku manusia (D-10); pertanyaan langsung &quot;ini bot?&quot; → eskalasi <code className="mono">tanya_identitas</code>.</p>
+                    <h4 style={{ margin: "1rem 0 .25rem" }}>Contoh balasan ideal (opsional, maks. 5)</h4>
+                    <p className="small muted">Contoh <strong>gaya</strong> dan nada yang Anda inginkan — bukan sumber fakta. Masuk ke prompt dan ikut berversi bersama konfigurasi ini. Tanpa tautan, nominal, nomor telepon/email, atau janji waktu. Kosong = tidak ada contoh.</p>
+                    {form.contohBalasan.map((x, i) => (
+                      <div key={i} className="row" style={{ alignItems: "flex-start" }}>
+                        <div style={{ flex: 1 }}><label htmlFor={`cf-contoh-${i}`}>Contoh {i + 1}</label>
+                          <textarea id={`cf-contoh-${i}`} rows={3} maxLength={400} value={x} onChange={(e) => setF("contohBalasan", form.contohBalasan.map((y, j) => (j === i ? e.target.value : y)))} /></div>
+                        <button type="button" className="secondary" aria-label={`Hapus contoh ${i + 1}`} onClick={() => setF("contohBalasan", form.contohBalasan.filter((_, j) => j !== i))}>Hapus</button>
+                      </div>
+                    ))}
+                    {form.contohBalasan.length < 5 && <button type="button" className="secondary" onClick={() => setF("contohBalasan", [...form.contohBalasan, ""])}>Tambah contoh</button>}
                   </Section>
                   <Section id="ag-eskalasi" icon="route" title="Handover & eskalasi" sub="Tim tujuan eskalasi per alasan. Ragu, gagal, atau ambigu → tidak mengirim, eskalasi ke admin.">
                     <fieldset style={{ border: 0, padding: 0, margin: 0 }}>

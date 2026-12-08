@@ -590,6 +590,26 @@ export const conversationReads = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.conversationId] })],
 );
 
+/**
+ * Memori data pelanggan PER PERCAKAPAN (U19P-01, ADR-0036). Hanya nilai yang DIKETIK pelanggan dan lolos validasi kode (tampil di teks pelanggan); tidak pernah dari nomor,
+ * profil WhatsApp, atau teks AI. Nilai terbaru yang tervalidasi menimpa. Ikut dikirim ke provider AI sebagai blok DATA (AGENTS §9; D-18). Dihapus bersama percakapannya.
+ */
+export const conversationCustomerFacts = pgTable(
+  "conversation_customer_facts",
+  {
+    conversationId: uuid("conversation_id").primaryKey().references(() => conversations.id, { onDelete: "cascade" }),
+    nama: text("nama"),
+    kota: text("kota"),
+    kualifikasi: text("kualifikasi"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("conversation_customer_facts_nama_len", sql`${t.nama} IS NULL OR length(${t.nama}) BETWEEN 1 AND 120`),
+    check("conversation_customer_facts_kota_len", sql`${t.kota} IS NULL OR length(${t.kota}) BETWEEN 1 AND 60`),
+    check("conversation_customer_facts_kualifikasi_len", sql`${t.kualifikasi} IS NULL OR length(${t.kualifikasi}) BETWEEN 1 AND 120`),
+  ],
+);
+
 /** Akses tim tujuan pada percakapan yang DIALIHKAN — hanya percakapan itu, bukan seluruh channel (kontrak inti #1). */
 export const conversationTeamAccess = pgTable(
   "conversation_team_access",

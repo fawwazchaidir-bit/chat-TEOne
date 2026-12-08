@@ -18,7 +18,7 @@ import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-sum
 export const MAX_ANSWER_CHARS = 1000;
 
 export type ModelDecision =
-  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string }
+  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string; /** Kota/kualifikasi yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan sebelum disimpan, ADR-0036). */ kotaPelanggan?: string; kualifikasiPelanggan?: string }
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
@@ -32,6 +32,8 @@ const answerSchema = z.object({
   kirim_brief: z.boolean().optional(),
   sertakan_alamat: z.boolean().optional(),
   nama_pelanggan: z.string().max(80).nullable().optional(),
+  kota_pelanggan: z.string().max(60).nullable().optional(),
+  kualifikasi_pelanggan: z.string().max(120).nullable().optional(),
 });
 const dataField = z.string().max(400).nullish();
 /** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
@@ -54,7 +56,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}) };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(ans.data.kota_pelanggan?.trim() ? { kotaPelanggan: ans.data.kota_pelanggan.trim() } : {}), ...(ans.data.kualifikasi_pelanggan?.trim() ? { kualifikasiPelanggan: ans.data.kualifikasi_pelanggan.trim() } : {}) };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
@@ -132,8 +134,8 @@ const EMOJI_RE = /\p{Extended_Pictographic}/gu;
 
 export type ValidationResult = { ok: true } | { ok: false; rule: string };
 
-/** Aturan GAYA yang boleh diperbaiki SEKALI oleh model (butir 11); pelanggaran lain (isi: URL/harga/internal/janji/promo/data pribadi) langsung eskalasi. `sapaan_nama` = D-38 (penegasan 8 Des 2026). */
-export const FIXABLE_RULES: ReadonlySet<string> = new Set(["terlalu_panjang", "emoji_tidak_diizinkan", "terlalu_banyak_kalimat", "kalimat_terlalu_panjang", "terlalu_banyak_pertanyaan", "sapaan_nama"]);
+/** Aturan GAYA yang boleh diperbaiki SEKALI oleh model (butir 11); pelanggaran lain (isi: URL/harga/internal/janji/promo/data pribadi) langsung eskalasi. `sapaan_nama` = D-38 (penegasan 8 Des 2026); `tanya_ulang`, `pertanyaan_bertumpuk`, `alamat_diumumkan` = U19P-01 (ADR-0036, question-rules.ts). */
+export const FIXABLE_RULES: ReadonlySet<string> = new Set(["terlalu_panjang", "emoji_tidak_diizinkan", "terlalu_banyak_kalimat", "kalimat_terlalu_panjang", "terlalu_banyak_pertanyaan", "sapaan_nama", "tanya_ulang", "pertanyaan_bertumpuk", "alamat_diumumkan"]);
 
 // ── Sapaan D-38 (penegasan 8 Des 2026; temuan U17-08): nama pelanggan HARUS selalu didahului "Pak"/"Bu" (atau "Bapak/Ibu" bila jenis kelamin tidak jelas). Ditegakkan KODE (AGENTS §8), bukan hanya prompt. ──
 const GELAR = new Set(["pak", "bu", "bapak", "ibu"]);

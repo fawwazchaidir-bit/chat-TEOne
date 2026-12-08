@@ -46,6 +46,17 @@ export function introProblem(text: string): string | null {
   return null;
 }
 
+/** Pemeriksaan contoh balasan (BEST-EFFORT; contoh hanya memandu gaya, tetapi tidak boleh mengajari model menulis tautan/harga/janji): sama dengan pesan pengantar, tanpa batas 300 karakter dan tanpa penanda `{tim}`. */
+export function contohProblem(text: string): string | null {
+  const t = text.trim();
+  if (!t) return "Contoh balasan kosong.";
+  if (/https?:\/\/|www\.|\b[a-z0-9-]{1,40}\.(?:com|id|co|net|org|link|me|io|ly|app)\b/i.test(t)) return "Contoh balasan tidak boleh memuat tautan.";
+  if (/\b(?:rp|idr|usd)\.?\s{0,2}\d|\d[\d.,]{0,15}\s{0,2}(?:juta|ribu|rb|jt)\b/i.test(t)) return "Contoh balasan tidak boleh memuat nominal.";
+  if (/@|\+?\d[\d\s().-]{7,}\d/.test(t)) return "Contoh balasan tidak boleh memuat email atau nomor telepon.";
+  if (/jam kerja|maksimal\s{0,2}\d{1,3}\s{0,2}(?:jam|menit|hari)|dalam\s{0,2}\d{1,3}\s{0,2}(?:jam|menit)|segera dihubungi/i.test(t)) return "Contoh balasan tidak boleh menjanjikan waktu (D-15).";
+  return null;
+}
+
 /** Teks pengantar final: pesan agent untuk alasan itu bila sah, jika tidak bawaan D-30. `{tim}` diganti nama tim. */
 export function renderIntro(reason: EscalationReason, teamName: string, custom?: string | null): string {
   const pick = custom && !introProblem(custom) ? custom.trim() : INTRO_DEFAULT[reason];
@@ -79,6 +90,11 @@ export const agentConfigV1 = z.object({
    * (pola yang sama dengan tautan pendaftaran). Kosong = alamat tidak dapat diberikan ⇒ eskalasi. Tidak boleh memuat URL, email, atau nominal Rp.
    */
   alamatKantor: z.string().trim().max(300).refine((v) => !/https?:\/\/|www\.|@|\bRp\b/i.test(v) && !/[\r\n]/.test(v), "Alamat tidak boleh memuat URL, email, nominal Rp, atau baris baru.").default(""),
+  /**
+   * Contoh balasan ideal dari pemilik (U19P-01, ADR-0036): contoh GAYA, bukan sumber fakta; dimasukkan ke prompt dan berversi bersama konfigurasi agent. Maks. 5 contoh, tiap contoh ≤ 400 karakter;
+   * tanpa URL/nominal/telepon/email/janji waktu (diperiksa saat terbit). Kosong = tidak ada contoh. Pemilik yang mengisi — tidak ada contoh bawaan.
+   */
+  contohBalasan: z.array(z.string().trim().min(1).max(400)).max(5).default([]),
   eskalasi: z.array(z.object({ alasan: z.enum(ESCALATION_REASONS), timId: z.uuid().nullable(), pesan: z.string().trim().min(1).max(300).optional() }).strict()).max(ESCALATION_REASONS.length).default([])
     .refine((a) => new Set(a.map((x) => x.alasan)).size === a.length, "Alasan eskalasi tidak boleh ganda."),
   rujukan: z.object({ berkas: z.string().max(200), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict().optional(),
@@ -159,6 +175,7 @@ export function publishChecks(p: ParsedConfig, activeTeamIds: ReadonlySet<string
     if (!c.instruksi.trim()) problems.push("Instruksi wajib diisi.");
     const def = c.eskalasi.find((e) => e.alasan === "default");
     if (!def?.timId) problems.push("Eskalasi bawaan (alasan \"default\") wajib punya tim tujuan.");
+    c.contohBalasan.forEach((x, i) => { const cp = contohProblem(x); if (cp) problems.push(`Contoh balasan ${i + 1}: ${cp}`); });
     for (const e of c.eskalasi) if (e.pesan) { const ip = introProblem(e.pesan); if (ip) problems.push(`Pesan pengantar "${REASON_LABEL[e.alasan]}": ${ip}`); }
     for (const e of c.eskalasi) if (e.timId && !activeTeamIds.has(e.timId)) problems.push(`Tim tujuan untuk "${REASON_LABEL[e.alasan]}" tidak ada atau tidak aktif.`);
     if (c.emoji.mode === "terbatas" && c.emoji.diizinkan.length === 0) warnings.push("Emoji berstatus 'terbatas' tetapi daftar emoji kosong: tidak ada emoji yang boleh dipakai.");

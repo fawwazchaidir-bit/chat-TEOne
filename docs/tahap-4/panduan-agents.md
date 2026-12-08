@@ -23,3 +23,10 @@ Untuk pengguna dengan izin **Lihat/Kelola/Terbitkan agent** (global) dan **Tempa
 - **Nonaktifkan** hanya bila agent tidak lagi ditempatkan. **Hapus** hanya untuk agent yang belum pernah diterbitkan atau ditempatkan dan tidak memiliki knowledge khusus; selebihnya nonaktifkan.
 - Dua orang menyimpan bersamaan: yang kedua mendapat "Konfigurasi sudah diubah pihak lain"; buka ulang lalu ulangi.
 - Audit mencatat siapa, kapan, dan **nama bidang** yang berubah — bukan isi instruksi.
+
+## Contoh balasan ideal (opsional) — U19P-01, ADR-0036
+- Form agent punya bagian **"Contoh balasan ideal"** (maks. 5 contoh, tiap contoh maks. 400 karakter). Contoh masuk ke instruksi model **hanya sebagai panduan gaya/nada**; fakta (harga, jadwal, tautan, alamat) tetap hanya dari sumber, dan model dilarang menyalin angka/tautan dari contoh.
+- Contoh **tidak boleh** memuat tautan, nominal, email/telepon, atau janji waktu — penerbitan versi ditahan dengan keterangan nomor contoh bila ada.
+- Bagian ini **sengaja dikosongkan** sampai pemilik mengisi contoh sendiri. Contoh buatan developer/uji wajib bertanda **CONTOH**; jangan menulis contoh seolah-olah dari pemilik.
+- Perubahan contoh = perubahan konfigurasi berversi (terbit ulang); audit mencatat nama bidang, bukan isinya.
+- **Memori data pelanggan:** nama/kota/kualifikasi yang diketik pelanggan disimpan per percakapan agar tidak ditanyakan ulang; data tidak pernah diambil dari nama profil WhatsApp atau nomor.

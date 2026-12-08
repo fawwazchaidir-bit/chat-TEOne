@@ -17,6 +17,7 @@
 |---|---|---|
 | Payload webhook mentah | ≤ 30 hari | **Dibuat (Tahap 2), terbukti simulasi**: dibuang saat tidak diperlukan; sisanya dibersihkan **worker** setelah 30 hari (**D-18 Diputuskan**; tidak berjalan tanpa worker, S-10) |
 | Isi chat & media | usulan 2 tahun, lalu arsip/hapus | Data kini **disimpan** (Tahap 2); **pembersih/arsip belum ada**; media di filesystem privat **ikut backup harian terenkripsi** (`backup-rotate`, 7 set, salinan di luar VPS; bukti `docs/gates/gate-3.md`); uji volume nyata belum ada (T2-F11 sebagian teratasi) |
+| Data pelanggan per percakapan (nama, kota, kualifikasi yang diketik pelanggan; `conversation_customer_facts`, ADR-0036) | ikut retensi isi chat (D-18) | **Dibuat (U19P-01), terbukti simulasi**: hanya nilai yang tervalidasi muncul di teks pelanggan; terhapus bersama percakapan (`ON DELETE CASCADE`); tidak ditulis ke audit/log; **pembersih retensi & hapus-atas-permintaan belum ada** (sama dengan isi chat) |
 | Log teknis | ≤ 90 hari, tanpa isi chat (**keputusan: staging ≤ 30 hari, production 90**) | Log akses Caddy: tanpa header/body, dipangkas 720 jam (`deploy/Caddyfile`); log kontainer dibatasi **ukuran**, belum umur (butir berikutnya); log aplikasi hanya pesan error + ID korelasi |
 | `login_attempts` | ikut log teknis ≤ 90 hari | **Belum ada pembersih** (T1-F06) |
 | Sesi kedaluwarsa | segera | Dibersihkan *lazy* (saat dipakai / login berikutnya); pembersih terjadwal belum ada |
@@ -27,7 +28,7 @@
 | Pihak | Data yang akan dikirim | Status |
 |---|---|---|
 | Meta (WhatsApp Cloud API) | pesan, media, nomor penerima, nama profil, ID kontak | **Kode siap (Tahap 2); belum ada koneksi ke nomor operasional**; staging terhubung ke satu nomor uji (pernyataan pemilik 25 Nov 2026). Nomor penerima dikirim **hanya** ke nomor di daftar uji |
-| Provider AI (D-09) | konteks percakapan minimum **tanpa nomor telepon**, tanpa rahasia | **D-09 Diputuskan 28 Nov 2026 (OpenRouter tanpa penguncian penyedia)**; adapter dan pipeline ada, **belum melayani pelanggan nyata**; nama dan kota yang diketik pelanggan ikut terkirim (D-38) |
+| Provider AI (D-09) | konteks percakapan minimum **tanpa nomor telepon**, tanpa rahasia | **D-09 Diputuskan 28 Nov 2026 (OpenRouter tanpa penguncian penyedia)**; adapter dan pipeline ada, **belum melayani pelanggan nyata**; nama dan kota yang diketik pelanggan ikut terkirim (D-38); sejak ADR-0036 (U19P-01) nama/kota/kualifikasi yang diketik pelanggan juga disimpan per percakapan (`conversation_customer_facts`) dan dikirim ulang ringkas dalam blok DATA PELANGGAN — **bukan kategori data baru**, tetap tanpa nomor telepon |
 | Hosting (D-19) | seluruh data | VPS tersendiri; **lokasi dicatat saat staging/production dibuat** (belum ada) |
 
 ## 4. Kontrol yang sudah ada di Tahap 1

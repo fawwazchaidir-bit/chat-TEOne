@@ -11,6 +11,7 @@ import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agent
 import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
 import type { AgentRuntime, BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
+import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 
@@ -39,8 +40,8 @@ export type ServedInfo = { model: string | null; provider: string | null; prompt
 /** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
 export type RepairInfo = { runId: string | null; served: ServedInfo; /** Pemakaian panggilan perbaikan yang gagal tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. */ failed?: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null }
-  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null }
+  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts }
+  | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan tervalidasi (bila ada) walau jawaban ditahan: nilai itu tetap diketik pelanggan. */ facts?: CustomerFacts }
   | { kind: "batas_biaya"; runId: string | null };
 
 /** Model untuk keputusan ini: konfigurasi agent (bawaan) atau penimpaan eksplisit khusus `set_uji` (tervalidasi; tidak pernah jatuh diam-diam ke model lain). */
@@ -50,6 +51,15 @@ function pickModel(i: DecideInput): string {
   const m = i.model.trim();
   if (!m || resolveModel(m) !== m) throw new Error("ID model penimpa tidak sah (kosong, terlalu panjang, atau karakter tidak diizinkan)");
   return m;
+}
+
+/** Kalimat koreksi untuk perbaikan SATU kali (ditulis kode; tidak memuat isi pelanggan kecuali nama yang sudah tervalidasi pada sapaan). */
+function correctionFor(rule: string, nama: string | null, known: CustomerFacts): string {
+  if (rule === "sapaan_nama") return `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}")`;
+  if (rule === "tanya_ulang") return `menanyakan kembali data pelanggan yang SUDAH diketahui (${Object.keys(known).join(", ") || "-"}). Tulis ulang SATU objek JSON dengan isi yang sama, tanpa menanyakan data itu lagi; bila perlu bertanya, tanyakan SATU kelompok data lain yang belum diketahui, atau tanpa pertanyaan`;
+  if (rule === "pertanyaan_bertumpuk") return `memuat pertanyaan yang meminta lebih dari satu kelompok data. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi PALING BANYAK SATU pertanyaan yang meminta SATU kelompok data saja (nama + kota asal boleh bersama; jangan menambah jabatan, kualifikasi, tempat kerja, jumlah peserta, dll.)`;
+  if (rule === "alamat_diumumkan") return `menyebut bahwa alamat akan disertakan/dikirim. Tulis ulang SATU objek JSON dengan isi yang sama tanpa menyebut alamat sama sekali (sistem yang menambahkan baris alamat); teks cukup menjawab bagian lain atau berisi satu pertanyaan lanjutan`;
+  return `melanggar aturan gaya "${rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya`;
 }
 
 export async function decideReply(i: DecideInput): Promise<Decided> {
@@ -68,13 +78,16 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     ? { model: out.result.servedModel ?? null, provider: out.result.servedProvider ?? null, promptTokens: out.result.usage.promptTokens, completionTokens: out.result.usage.completionTokens, costUsd: out.result.usage.costUsd, latencyMs: out.result.latencyMs }
     : null;
   let repair: RepairInfo | null = null;
-  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served, failed, repair });
+  const customerTexts = ctx.turns.filter((t) => t.role === "user").map((t) => t.content);
+  let derived: CustomerFacts = {};
+  const hold = (reason: string, extra: Record<string, unknown> = {}, model?: { data?: ModelSummaryData; ringkasan?: string }): Decided => ({ kind: "tahan", reason, extra: { runId: out.runId, ...extra }, model, runId: out.runId, served, failed, repair, facts: derived });
   if (!out.result.ok) {
     if (out.result.category === "anggaran") return { kind: "batas_biaya", runId: out.runId };
     return hold(`galat_model:${out.result.category}`);
   }
   const decision = parseModelOutput(out.result.text);
   if (decision.kind === "tidak_valid") return hold(`keluaran_tidak_valid:${decision.detail}`);
+  if (decision.kind === "eskalasi") derived = deriveCustomerFacts({ nama: decision.data.nama, kota: decision.data.kota, kualifikasi: decision.data.kualifikasi }, customerTexts);
   if (decision.kind === "eskalasi") return hold(`eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
 
   // ── penjaga keluaran: nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
@@ -90,18 +103,21 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const nama = decision.namaPelanggan ?? null;
   if (nama) {
     if (!isValidCustomerName(nama)) return hold("sapaan:nama_tidak_sah");
-    if (!nameInCustomerText(nama, ctx.turns.filter((t) => t.role === "user").map((t) => t.content))) return hold("sapaan:nama_bukan_dari_pelanggan");
+    if (!nameInCustomerText(nama, customerTexts)) return hold("sapaan:nama_bukan_dari_pelanggan");
   }
+  // U19P-01 (ADR-0036): data pelanggan yang diusulkan model disaring KODE (harus tampil di pesan pelanggan); yang sah ikut disimpan pemanggil nyata dan dipakai penjaga `tanya_ulang`.
+  derived = deriveCustomerFacts({ nama, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
+  const known = mergeFacts(ctx.facts, derived);
+  const namaCek = nama ?? ctx.facts.nama ?? null; // nama yang SUDAH tersimpan juga wajib didahului Pak/Bu bila disebut
+  const guardOpts = { nama: namaCek, known, sertakanAlamat: decision.sertakanAlamat };
   let teks = decision.teks;
-  let v = teks ? guardAnswer(teks, rt.config, scope, { nama }) : ({ ok: true } as const);
+  let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;
   if (!v.ok && FIXABLE_RULES.has(v.rule)) {
     // Perbaikan SATU kali untuk pelanggaran gaya: satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
     const fix = await run([
       { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
-      { role: "system", content: `KOREKSI SISTEM: jawaban di atas ${v.rule === "sapaan_nama"
-        ? `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}")`
-        : `melanggar aturan gaya "${v.rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya`}; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
+      { role: "system", content: `KOREKSI SISTEM: jawaban di atas ${correctionFor(v.rule, namaCek, known)}; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
     ]);
     repairRunId = fix.runId;
     repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };
@@ -110,7 +126,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (fix.result.ok) {
       const d2 = parseModelOutput(fix.result.text);
       if (d2.kind === "jawab" && d2.teks) {
-        const v2 = guardAnswer(d2.teks, rt.config, scope, { nama }); // nama TERVERIFIKASI dari jawaban pertama tetap ditegakkan pada perbaikan
+        const v2 = guardAnswer(d2.teks, rt.config, scope, guardOpts); // nama TERVERIFIKASI dari jawaban pertama tetap ditegakkan pada perbaikan
         if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
       }
     }
@@ -149,5 +165,5 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
-  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served, repair };
+  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
 }
