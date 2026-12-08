@@ -111,7 +111,7 @@ export function pendingCustomerTexts(turns: readonly ChatMessage[]): string[] {
 
 /**
  * Pelanggan LAMA (D-47, tambahan 8 Des 2026): kontak yang sudah punya riwayat pesan (percakapan/channel mana pun, termasuk history sinkronisasi dan pesan keluar)
- * LEBIH TUA dari ambang ini; usia pesan = yang LEBIH TUA antara `provider_ts` (waktu asli di provider; pesan history disimpan dengan `received_at` = saat sinkronisasi) dan `received_at`. ASUMSI (D-47): 30 hari; ditentukan KODE dari data, bukan dari ucapan pelanggan. Pelanggan baru yang masih berproses dalam
+ * LEBIH TUA dari ambang ini; usia pesan = yang LEBIH TUA antara `provider_ts` (waktu asli di provider; pesan history disimpan dengan `received_at` = saat sinkronisasi) dan `received_at`. Keputusan pemilik (D-47, 8 Des 2026): 30 hari; ditentukan KODE dari data, bukan dari ucapan pelanggan. Pelanggan baru yang masih berproses dalam
  * ambang ini tetap memakai urutan D-47.
  */
 export const RETURNING_CUSTOMER_DAYS = 30;
