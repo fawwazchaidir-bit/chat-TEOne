@@ -306,7 +306,7 @@ const maxAge = (setCookie: string | null) => Number(/Max-Age=(\d+)/.exec(setCook
 const tokenOf = (setCookie: string | null) => /^[^=]+=([^;]*)/.exec(setCookie ?? "")?.[1] ?? "";
 const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
-describe("@tahap-1 umur sesi dan cookie (ADR-0032: 2FA 72 jam, non-2FA 24 jam)", () => {
+describe("@tahap-1 umur sesi dan cookie (ADR-0033: 2FA 72 jam, non-2FA 24 jam)", () => {
   it("tanpa 2FA: cookie dan sesi di database berumur 24 jam; masih berlaku pada 23 jam (termasuk idle > 4 jam), berakhir setelah 24 jam", async () => {
     const u = await makeUser();
     const c = new Client();

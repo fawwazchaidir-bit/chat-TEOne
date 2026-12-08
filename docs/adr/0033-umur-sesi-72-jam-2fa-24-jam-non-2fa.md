@@ -1,6 +1,6 @@
-# ADR-0032 — Umur sesi: 72 jam dengan 2FA, 24 jam tanpa 2FA; cookie ikut diperbarui
+# ADR-0033 — Umur sesi: 72 jam dengan 2FA, 24 jam tanpa 2FA; cookie ikut diperbarui
 
-- **Status:** Diusulkan (7 Des 2026); permintaan pemilik; menunggu audit independen sebelum merge.
+- **Status:** Diterima — D-46 (pemilik, 7 Des 2026)
 - **Pemicu:** staging terus-menerus mengeluarkan pengguna (logout ±10 menit setelah login). Pemilik meminta sesi dengan 2FA tidak keluar otomatis selama 72 jam, dan sesi tanpa 2FA 24 jam.
 - **Mengubah kontrak yang dibekukan (§6 AGENTS.md):** tidak ada. Kontrak #1 (izin di server) tidak disentuh; yang berubah adalah parameter umur sesi dari Tahap 1 (`docs/keamanan-dan-izin.md`).
 
@@ -19,7 +19,9 @@ Login pengguna ber-2FA membuat sesi "pending" dengan cookie `Max-Age=600`. Setel
 3. Umur **tidak** dipanjangkan otomatis oleh aktivitas (bukan sliding): setelah 24/72 jam pengguna tetap login ulang.
 4. Pencabutan tetap seketika: pengguna dinonaktifkan, reset sandi/2FA, ganti sandi (sesi lain), dan logout menghapus sesi di database.
 
-## 3. Risiko yang diterima pemilik
+## 3. Risiko yang diterima pemilik (D-46)
+Risiko di bawah dicatat dan diterima pemilik pada keputusan **D-46** (`docs/decisions.md`, 7 Des 2026); D-46 ditinjau ulang sebelum go-live production (Tahap 9).
+
 - Cookie yang dicuri tetap berlaku sampai 72 jam walau tidak dipakai (sebelumnya 4 jam idle / 12 jam mutlak). Mitigasi yang tetap berlaku: `HttpOnly`, `Secure` + `__Host-` (staging/production), `SameSite=Lax`, token hanya tersimpan sebagai hash, 2FA wajib untuk Super Admin, pencabutan seketika (butir 2.4).
 - Perangkat bersama: pengguna wajib menekan **Keluar** sebelum meninggalkan perangkat.
 - Bila kelak dibutuhkan, batas idle dapat dipasang kembali tanpa migrasi (hanya konstanta + satu kondisi di `resolveSession`).

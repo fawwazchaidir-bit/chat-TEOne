@@ -5,7 +5,7 @@ import { getEnv, isSecureCookies } from "@/lib/env";
 import { randomToken, sha256Hex } from "@/modules/shared/crypto";
 import type { AuthUser, SessionCtx, SessionStage } from "@/modules/shared/context";
 
-/** ADR-0032: umur sesi (mutlak, dihitung dari login / dari lolos 2FA; tanpa batas idle yang lebih pendek). Pengguna tanpa 2FA: 24 jam. Sesi yang sudah lolos 2FA: 72 jam. */
+/** ADR-0033: umur sesi (mutlak, dihitung dari login / dari lolos 2FA; tanpa batas idle yang lebih pendek). Pengguna tanpa 2FA: 24 jam. Sesi yang sudah lolos 2FA: 72 jam. */
 export const SESSION_TTL_NO_2FA_MS = 24 * 3600_000;
 export const SESSION_TTL_2FA_MS = 72 * 3600_000;
 /** Sesi yang baru lolos password tetapi belum lolos 2FA hanya berlaku singkat. */
@@ -80,7 +80,7 @@ export async function resolveSession(token: string | null, meta: { ip: string | 
     .where(eq(sessions.tokenHash, tokenHash));
   if (!row) return null;
   const now = Date.now();
-  const expired = row.s.expiresAt.getTime() <= now; // ADR-0032: hanya batas mutlak; tidak ada batas idle yang lebih pendek
+  const expired = row.s.expiresAt.getTime() <= now; // ADR-0033: hanya batas mutlak; tidak ada batas idle yang lebih pendek
   if (expired || row.u.status !== "active") {
     await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
     return null;
