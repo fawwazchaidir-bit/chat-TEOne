@@ -22,6 +22,8 @@ export type ModelDecision =
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
+/** Bidang memori dari model: hanya string tidak kosong ≤ 300 karakter yang diteruskan ke penyaring KODE; selain itu diabaikan (bukan alasan menahan jawaban). */
+const textOf = (v: unknown): string | undefined => (typeof v === "string" && v.trim() && v.length <= 300 ? v.trim() : undefined);
 const answerSchema = z.object({
   keputusan: z.literal("jawab"),
   teks: z.string().max(4000),
@@ -32,8 +34,8 @@ const answerSchema = z.object({
   kirim_brief: z.boolean().optional(),
   sertakan_alamat: z.boolean().optional(),
   nama_pelanggan: z.string().max(80).nullable().optional(),
-  kota_pelanggan: z.string().max(60).nullable().optional(),
-  kualifikasi_pelanggan: z.string().max(120).nullable().optional(),
+  kota_pelanggan: z.unknown().optional(), // bidang memori OPSIONAL: nilai buruk (terlalu panjang/bukan teks) tidak boleh menggagalkan jawaban; KODE yang menyaring (customer-facts)
+  kualifikasi_pelanggan: z.unknown().optional(),
 });
 const dataField = z.string().max(400).nullish();
 /** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
@@ -56,7 +58,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(ans.data.kota_pelanggan?.trim() ? { kotaPelanggan: ans.data.kota_pelanggan.trim() } : {}), ...(ans.data.kualifikasi_pelanggan?.trim() ? { kualifikasiPelanggan: ans.data.kualifikasi_pelanggan.trim() } : {}) };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(textOf(ans.data.kota_pelanggan) ? { kotaPelanggan: textOf(ans.data.kota_pelanggan) } : {}), ...(textOf(ans.data.kualifikasi_pelanggan) ? { kualifikasiPelanggan: textOf(ans.data.kualifikasi_pelanggan) } : {}) };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {

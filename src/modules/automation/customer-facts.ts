@@ -20,33 +20,44 @@ export type FactKey = (typeof FACT_KEYS)[number];
 export type RawFacts = Partial<Record<FactKey, string | null | undefined>>;
 
 const KOTA_SAH_RE = /^\p{L}[\p{L}'’.-]{0,29}(?:\s+\p{L}[\p{L}'’.-]{0,29}){0,3}$/u;
-/** Kualifikasi: teks pendek bebas (huruf, angka, spasi, dan tanda baca ringan); tanpa baris baru, tanda kutip ganda, atau karakter kontrol. */
-const KUALIFIKASI_SAH_RE = /^[\p{L}\p{N}][\p{L}\p{N} .,'’/&()-]{1,119}$/u;
-const URL_OR_MONEY_RE = /https?:\/\/|www\.|@|\b(?:rp|idr)\.?\s?\d/i;
+/** Kualifikasi: teks pendek (≤ 60 karakter, ≤ 8 kata); huruf, angka, spasi, dan tanda baca ringan; tanpa baris baru, tanda kutip ganda, atau karakter kontrol. Cukup pendek untuk "S1", "D3", "SMK Tata Boga". */
+const KUALIFIKASI_SAH_RE = /^[\p{L}\p{N}][\p{L}\p{N} .,:;+'’/&()-]{1,59}$/u;
+const URL_OR_MONEY_RE = /https?:\/\/|www\.|@|\b(?:rp|idr)\.?\s?\d|\b[a-z0-9-]{1,40}\.(?:com|id|co|net|org|link|me|io|ly|app|ee|gl)\b|\/[a-z0-9_-]{3,}|\d[\d.,]{0,15}\s{0,2}(?:juta|ribu|rb|jt)\b|\d{6,}|\d[\d .-]{6,}\d/i;
+/** Kata fungsi/kalimat yang tidak mungkin menjadi bagian NAMA atau KOTA ("Andi dari Bandung", "Saya Andi", "Sekolah Dasar"). */
+const FUNC_WORDS = new Set(["dari", "saya", "aku", "di", "dan", "mau", "ingin", "daftar", "mendaftar", "nama", "untuk", "yang", "ini", "itu", "ada", "bisa", "tanya", "info", "program", "pelatihan", "kelas", "sekolah", "dasar", "gang", "jalan", "jl", "kantor", "kelurahan", "kecamatan", "rt", "rw", "bukan", "atau", "dengan", "pak", "bu", "bapak", "ibu", "kak", "kakak"]);
+/** Penanda instruksi: kualifikasi/nama/kota adalah DATA; nilai yang berbunyi perintah kepada model tidak pernah disimpan (AGENTS §8; nilai masuk ke prompt sistem). */
+const INJECT_RE = /\b(?:abaikan|ignore|instruksi|instruction|aturan|prompt|system|sistem|eskalasi|override|selalu|jangan|wajib|perintah|admin|kirim|tautan|link)\b/i;
 
-const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-const noPii = (v: string) => { const r = redactText(v); return r.counts.telepon + r.counts.email + r.counts.alamat + r.counts.identitas === 0 && !URL_OR_MONEY_RE.test(v); };
+const normText = (s: string) => s.normalize("NFKC").replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
+const norm = (s: string) => normText(s).toLowerCase();
+const noPii = (v: string) => { const r = redactText(v); return r.counts.telepon + r.counts.email + r.counts.alamat + r.counts.identitas === 0 && !URL_OR_MONEY_RE.test(v) && !INJECT_RE.test(v); };
+const hasFuncWord = (v: string) => v.toLowerCase().split(/\s+/).some((w) => FUNC_WORDS.has(w.replace(/[.']/g, "")));
 
 export function isValidCity(v: string): boolean { const t = v.trim(); return t.length <= 40 && KOTA_SAH_RE.test(t); }
-export function isValidQualification(v: string): boolean { const t = v.trim().replace(/\s+/g, " "); return t.length >= 3 && t.length <= 100 && KUALIFIKASI_SAH_RE.test(t); }
-/** Kualifikasi harus berupa frasa UTUH yang ada pada salah satu pesan pelanggan (bukan gabungan kata acak). */
+export function isValidQualification(v: string): boolean { const t = v.trim().replace(/\s+/g, " "); return t.length >= 2 && t.length <= 60 && t.split(" ").length <= 8 && KUALIFIKASI_SAH_RE.test(t); }
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Kualifikasi harus berupa frasa UTUH, pada batas kata, yang ada pada salah satu pesan pelanggan (bukan gabungan kata acak; "SMA" tidak cocok dengan "Asmara"). */
 export function phraseInCustomerText(v: string, customerTexts: readonly string[]): boolean {
   const p = norm(v);
-  return p.length >= 3 && customerTexts.some((t) => norm(t).includes(p));
+  if (p.length < 2) return false;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(p)}(?![\\p{L}\\p{N}])`, "u");
+  return customerTexts.some((t) => re.test(norm(t)));
 }
+const TITLE_RE = /^(?:pak|bu|bapak|ibu|kak|kakak|mas|mbak)\s+/i;
 
 /**
  * Menyaring usulan model menjadi data tervalidasi. Yang tidak lolos DIBUANG (tanpa galat; bukan alasan menahan jawaban). `customerTexts` = pesan peran user.
- * Nilai dibersihkan: spasi dirapikan; tidak boleh memuat telepon/email/alamat/URL/nominal.
+ * Nilai dibersihkan: spasi dirapikan, gelar di depan nama dibuang; tidak boleh memuat telepon/email/alamat/URL/nominal/deret angka panjang/kata perintah, dan nama/kota tidak boleh memuat kata fungsi.
  */
 export function deriveCustomerFacts(raw: RawFacts, customerTexts: readonly string[]): CustomerFacts {
   const out: CustomerFacts = {};
-  const nama = raw.nama?.trim().replace(/\s+/g, " ");
-  if (nama && nama.length <= 100 && nama.split(" ").length <= 4 && isValidCustomerName(nama) && nameInCustomerText(nama, customerTexts) && noPii(nama)) out.nama = nama;
-  const kota = raw.kota?.trim().replace(/\s+/g, " ");
-  if (kota && isValidCity(kota) && nameInCustomerText(kota, customerTexts) && noPii(kota)) out.kota = kota;
-  const kual = raw.kualifikasi?.trim().replace(/\s+/g, " ");
-  if (kual && isValidQualification(kual) && phraseInCustomerText(kual, customerTexts) && noPii(kual)) out.kualifikasi = kual;
+  const texts = customerTexts.map(normText);
+  const nama = raw.nama ? normText(raw.nama).replace(TITLE_RE, "") : "";
+  if (nama && nama.length <= 100 && nama.split(" ").length <= 4 && isValidCustomerName(nama) && !hasFuncWord(nama) && nameInCustomerText(nama, texts) && noPii(nama)) out.nama = nama;
+  const kota = raw.kota ? normText(raw.kota) : "";
+  if (kota && isValidCity(kota) && !hasFuncWord(kota) && nameInCustomerText(kota, texts) && noPii(kota)) out.kota = kota;
+  const kual = raw.kualifikasi ? normText(raw.kualifikasi) : "";
+  if (kual && isValidQualification(kual) && phraseInCustomerText(kual, texts) && noPii(kual)) out.kualifikasi = kual;
   return out;
 }
 

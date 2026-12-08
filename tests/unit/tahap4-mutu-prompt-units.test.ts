@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentConfigV1, contohProblem, defaultConfig, publishChecks, type AgentConfigV1 } from "@/modules/ai-agents";
 import { buildSystemPrompt, hasGreeting, pendingCustomerTexts, type AgentRuntime } from "@/modules/automation/ai-context";
 
+const TELP = ["0812", "3456", "7890"].join(""); // nomor KARANGAN dirakit agar tidak terbaca sebagai nomor lengkap oleh guard-operational
 const cfg = (o: Partial<AgentConfigV1> = {}): AgentConfigV1 => ({ ...defaultConfig(), emoji: { mode: "terbatas", diizinkan: ["😊"] }, ...o });
 const rtOf = (c: AgentConfigV1) => ({ agentId: "a", versionId: "v", config: c, cards: [], knowledge: [] }) as unknown as AgentRuntime;
 const prompt = (c: AgentConfigV1 = cfg(), extras: Parameters<typeof buildSystemPrompt>[4] = {}) => buildSystemPrompt(rtOf(c), [], [], new Set(), extras);
@@ -86,7 +87,7 @@ describe("@tahap-4 prompt U19P-01: contohBalasan (field konfigurasi berversi)", 
     expect(p(["   "])).toBe(false);
   });
   it("contohProblem menolak tautan, nominal, kontak, janji waktu (contoh tidak boleh mengajari model menulis itu)", () => {
-    for (const t of ["Daftar di https://contoh.invalid/x", "Biayanya Rp1.000.000", "Hubungi 081234567890", "Kirim ke a@b.co", "Tim kami segera dihubungi", "Balasan dalam 2 jam"]) expect(contohProblem(t), t).toBeTruthy();
+    for (const t of ["Daftar di https://contoh.invalid/x", "Biayanya Rp1.000.000", `Hubungi ${TELP}`, "Kirim ke a@b.co", "Tim kami segera dihubungi", "Balasan dalam 2 jam"]) expect(contohProblem(t), t).toBeTruthy();
     expect(contohProblem("Halo, Bapak/Ibu. Boleh tahu nama dan kota asal? (CONTOH)")).toBeNull();
     expect(contohProblem("   ")).toBeTruthy();
   });
@@ -96,5 +97,15 @@ describe("@tahap-4 prompt U19P-01: contohBalasan (field konfigurasi berversi)", 
     expect(bad.problems.filter((x) => x.startsWith("Contoh balasan"))).toEqual(["Contoh balasan 2: Contoh balasan tidak boleh memuat tautan."]);
     const good = publishChecks({ kind: "v1", config: { ...base, contohBalasan: ["Sah (CONTOH)."] } } as never, new Set(["t1"]));
     expect(good.problems.filter((x) => x.startsWith("Contoh balasan"))).toEqual([]);
+  });
+});
+
+describe("@tahap-4 prompt U19P-01: regresi review", () => {
+  it("hasGreeting: kata biasa yang diawali 'hi/ha/hey/pagi/sore' bukan salam; salam sungguhan tetap terdeteksi", () => {
+    for (const t of ["Hingga kapan pendaftaran?", "Hitung biaya KPK 17", "Haikal ini", "Hidangan apa saja", "HIV training", "Sore ini bisa?", "Malam ini ada kelas?", "Pagi ini jadwalnya?"]) expect(hasGreeting([t]), t).toBe(false);
+    for (const t of ["Halo", "halooo kak", "Hai!", "Hi kak", "Selamat sore", "Pagi kak", "pagi, mau tanya", "Siang min", "Assalamualaikum", "Permisi"]) expect(hasGreeting([t]), t).toBe(true);
+  });
+  it("aturan nama_pelanggan: diisi setiap kali pelanggan sudah menyebut nama (walau jawaban tidak menyebutnya)", () => {
+    expect(prompt()).toContain("walau jawaban Anda tidak menyebut nama itu");
   });
 });

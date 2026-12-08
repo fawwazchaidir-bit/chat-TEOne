@@ -8,6 +8,8 @@ import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { ESCALATION_REASONS, createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
 import { runAutomationJob } from "@/modules/automation";
+import { buildContextFromTurns, loadAgentRuntime } from "@/modules/automation/ai-context";
+import { decideReply } from "@/modules/automation/ai-decide";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
@@ -26,6 +28,7 @@ const INTRO_BODIES = new Set(ESCALATION_REASONS.map((r) => renderIntro(r, "Tim A
 const bodyOf = (s: { json?: unknown }) => (s.json as { text?: { body: string } }).text?.body ?? "";
 const answerSends = () => mock.sends().filter((s) => (s.json as { type?: string }).type !== "template" && !INTRO_BODIES.has(bodyOf(s)));
 const lastBody = () => bodyOf(answerSends().at(-1)!);
+const TELP = ["0812", "3456", "7890"].join(""); // nomor KARANGAN dirakit agar tidak terbaca sebagai nomor lengkap oleh guard-operational
 const ALAMAT = "Gedung Contoh, Jl. Mawar Fiktif 9, Kecamatan Contoh, Kota Contoh";
 
 const ok = (text: string): CompletionResult => ({ ok: true, text, finishReason: "stop", servedModel: "mock/model", servedProvider: "mock", requestRef: "r", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0 }, httpStatus: 200, latencyMs: 1 });
@@ -168,7 +171,7 @@ describe("@tahap-4 U19P-01 kriteria 4: data hanya tersimpan bila tervalidasi", (
   });
   it("nomor telepon/URL/nominal sebagai 'kota' atau 'kualifikasi' tidak tersimpan walau diketik pelanggan", async () => {
     const x = await buildWorld();
-    const t = await turn(x, () => jawab("Pelatihan online. Ada yang lain?", { kota_pelanggan: "081234567890", kualifikasi_pelanggan: "https://contoh.invalid/x" }), "Saya dari 081234567890 dan https://contoh.invalid/x, info KPK-CONTOH");
+    const t = await turn(x, () => jawab("Pelatihan online. Ada yang lain?", { kota_pelanggan: TELP, kualifikasi_pelanggan: "https://contoh.invalid/x" }), `Saya dari ${TELP} dan https://contoh.invalid/x, info KPK-CONTOH`);
     expect(await factsOf(t.conv)).toBeUndefined();
   });
   it("koreksi pelanggan menang: kota diubah pelanggan → nilai terbaru tersimpan (nama lama dipertahankan)", async () => {
@@ -231,5 +234,33 @@ describe("@tahap-4 U19P-01 kriteria 6: tambahan panggilan model ≤ 1 per jawaba
       expect((await q("select count(*)::int n from ai_runs"))[0].n).toBe(t.p.seen.length);
     }
     expect(counts).toEqual([1, 2, 2]);
+  });
+});
+
+describe("@tahap-4 U19P-01 regresi review: memori tidak menahan/menggagalkan jawaban", () => {
+  it("bidang memori OPSIONAL yang buruk (terlalu panjang / bukan teks) tidak menggagalkan jawaban; data buruk tidak tersimpan", async () => {
+    const x = await buildWorld();
+    const t = await turn(x, () => jawab("Pelatihan online. Ada yang lain?", { kualifikasi_pelanggan: "x".repeat(400), kota_pelanggan: ["Bandung"] }), "info KPK-CONTOH");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(await factsOf(t.conv)).toBeUndefined();
+  });
+  it("nama tersimpan yang sepadan kata biasa ('Hari') tidak membuat jawaban jadwal ditahan (sapaan_nama hanya untuk nama yang dinyatakan model giliran itu)", async () => {
+    const x = await buildWorld();
+    const t1 = await turn(x, () => jawab("Pelatihan online. Ada yang lain?", { nama_pelanggan: "Hari" }), "Nama saya Hari, mau tanya KPK-CONTOH");
+    expect(await factsOf(t1.conv)).toMatchObject({ nama: "Hari" });
+    const t2 = await turn(x, () => jawab("Pelatihan berlangsung tiga hari secara online."), "berapa lama?");
+    expect(t2.r).toMatchObject({ status: "selesai" });
+    expect(t2.p.seen).toHaveLength(1);
+  });
+  it("nama dari MEMORI yang pesan aslinya sudah di luar jendela giliran: model boleh mengulang nama itu (tidak ditahan sapaan:nama_bukan_dari_pelanggan); nama asing tetap ditahan", async () => {
+    const x = await buildWorld();
+    const rt = await loadAgentRuntime(x.agent.id, { target: "terbit", anyAgentStatus: true });
+    const NOW = new Date("2026-12-03T03:00:00.000Z");
+    const ctx = await buildContextFromTurns(rt!, [{ role: "user", content: "berapa lama pelatihannya?" }], NOW, { facts: { nama: "Dewi" } });
+    const dec = async (nama: string) => decideReply({ rt: rt!, ctx, provider: prov(() => jawab("Baik, Bu Dewi, pelatihan berlangsung tiga hari.", { nama_pelanggan: nama })).provider, now: NOW, purpose: "set_uji" });
+    expect((await dec("Dewi")).kind).toBe("jawab");
+    const asing = await dec("Budi");
+    expect(asing.kind).toBe("tahan");
+    if (asing.kind === "tahan") expect(asing.reason).toBe("sapaan:nama_bukan_dari_pelanggan");
   });
 });

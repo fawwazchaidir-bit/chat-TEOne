@@ -103,12 +103,12 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const nama = decision.namaPelanggan ?? null;
   if (nama) {
     if (!isValidCustomerName(nama)) return hold("sapaan:nama_tidak_sah");
-    if (!nameInCustomerText(nama, customerTexts)) return hold("sapaan:nama_bukan_dari_pelanggan");
+    if (!nameInCustomerText(nama, customerTexts) && nama.toLowerCase() !== (ctx.facts.nama ?? "").toLowerCase()) return hold("sapaan:nama_bukan_dari_pelanggan"); // nama dari memori (sudah tervalidasi di giliran lalu) sah walau pesan aslinya lewat dari batas giliran
   }
   // U19P-01 (ADR-0036): data pelanggan yang diusulkan model disaring KODE (harus tampil di pesan pelanggan); yang sah ikut disimpan pemanggil nyata dan dipakai penjaga `tanya_ulang`.
   derived = deriveCustomerFacts({ nama, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
   const known = mergeFacts(ctx.facts, derived);
-  const namaCek = nama ?? ctx.facts.nama ?? null; // nama yang SUDAH tersimpan juga wajib didahului Pak/Bu bila disebut
+  const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
   const guardOpts = { nama: namaCek, known, sertakanAlamat: decision.sertakanAlamat };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
