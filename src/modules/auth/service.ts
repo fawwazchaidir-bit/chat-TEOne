@@ -71,8 +71,9 @@ export async function verifyTotpLogin(ctx: SessionCtx, code: string) {
     .returning({ id: users.id });
   if (claimed.length === 0) return failTotp(ctx, "totp", "replay");
   await recordAttempt(ctx.user.email, ctx.ip ?? "unknown", "totp", true);
-  await markSessionVerified(ctx.sessionTokenHash);
+  const { maxAgeSeconds } = await markSessionVerified(ctx.sessionTokenHash);
   await writeAudit(db, { ...auditFor(ctx), action: "auth.totp_verified", objectType: "user", objectId: ctx.user.id });
+  return { maxAgeSeconds };
 }
 
 export async function useRecoveryCode(ctx: SessionCtx, code: string) {
@@ -87,10 +88,10 @@ export async function useRecoveryCode(ctx: SessionCtx, code: string) {
     .returning({ id: recoveryCodes.id });
   if (used.length === 0) return failTotp(ctx, "recovery", "bad_or_used");
   await recordAttempt(ctx.user.email, ctx.ip ?? "unknown", "recovery", true);
-  await markSessionVerified(ctx.sessionTokenHash);
+  const { maxAgeSeconds } = await markSessionVerified(ctx.sessionTokenHash);
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(recoveryCodes).where(and(eq(recoveryCodes.userId, ctx.user.id), isNull(recoveryCodes.usedAt)));
   await writeAudit(db, { ...auditFor(ctx), action: "auth.recovery_code_used", objectType: "user", objectId: ctx.user.id, metadata: { remaining: r?.n ?? 0 } });
-  return { remaining: r?.n ?? 0 };
+  return { remaining: r?.n ?? 0, maxAgeSeconds };
 }
 
 export async function beginTotpSetup(ctx: SessionCtx) {
@@ -119,9 +120,9 @@ export async function confirmTotpSetup(ctx: SessionCtx, code: string) {
     await tx.insert(recoveryCodes).values(codes.map((c) => ({ userId: ctx.user.id, codeHash: hashRecoveryCode(c) })));
     await writeAudit(tx, { ...auditFor(ctx), action: "auth.totp_enabled", objectType: "user", objectId: ctx.user.id });
   });
-  await markSessionVerified(ctx.sessionTokenHash);
+  const { maxAgeSeconds } = await markSessionVerified(ctx.sessionTokenHash);
   // Kode pemulihan ditampilkan SEKALI; di database hanya tersimpan hash-nya.
-  return { recoveryCodes: codes };
+  return { recoveryCodes: codes, maxAgeSeconds };
 }
 
 export async function changePassword(ctx: SessionCtx, current: string, next: string) {

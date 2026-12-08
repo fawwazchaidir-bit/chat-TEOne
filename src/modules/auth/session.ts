@@ -5,8 +5,9 @@ import { getEnv, isSecureCookies } from "@/lib/env";
 import { randomToken, sha256Hex } from "@/modules/shared/crypto";
 import type { AuthUser, SessionCtx, SessionStage } from "@/modules/shared/context";
 
-export const SESSION_ABSOLUTE_MS = 12 * 3600_000;
-export const SESSION_IDLE_MS = 4 * 3600_000;
+/** ADR-0033: umur sesi (mutlak, dihitung dari login / dari lolos 2FA; tanpa batas idle yang lebih pendek). Pengguna tanpa 2FA: 24 jam. Sesi yang sudah lolos 2FA: 72 jam. */
+export const SESSION_TTL_NO_2FA_MS = 24 * 3600_000;
+export const SESSION_TTL_2FA_MS = 72 * 3600_000;
 /** Sesi yang baru lolos password tetapi belum lolos 2FA hanya berlaku singkat. */
 export const SESSION_PENDING_MS = 10 * 60_000;
 const TOUCH_EVERY_MS = 60_000;
@@ -19,6 +20,17 @@ export function buildSessionCookie(token: string, maxAgeSeconds: number): string
   return parts.join("; ");
 }
 export const clearSessionCookie = () => buildSessionCookie("", 0);
+
+/**
+ * Cookie sesi yang SAMA (token dari permintaan) dengan umur baru. Wajib dikirim setiap kali umur sesi di database berubah
+ * (lolos 2FA / pemulihan / selesai penyiapan 2FA); tanpa itu browser tetap memakai umur cookie lama dan membuang cookie lebih awal
+ * dari sesi di server (penyebab logout ±10 menit sekali di staging).
+ */
+export function renewedSessionCookie(req: Request, maxAgeSeconds: number): string {
+  const token = readCookie(req.headers.get("cookie"), sessionCookieName());
+  if (!token) throw new Error("cookie sesi tidak ada pada permintaan yang sudah lolos pemeriksaan sesi");
+  return buildSessionCookie(token, maxAgeSeconds);
+}
 
 export function readCookie(header: string | null | undefined, name: string): string | null {
   if (!header) return null;
@@ -38,7 +50,7 @@ export function computeStage(u: { totpEnabled: boolean; mustChangePassword: bool
 
 export async function createSession(userId: string, needsTotp: boolean, meta: { ip: string | null; userAgent: string | null }) {
   const token = randomToken(32);
-  const ttl = needsTotp ? SESSION_PENDING_MS : SESSION_ABSOLUTE_MS;
+  const ttl = needsTotp ? SESSION_PENDING_MS : SESSION_TTL_NO_2FA_MS;
   const db = getDb();
   await db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.expiresAt, new Date()))); // bersihkan yang kedaluwarsa
   await db.insert(sessions).values({
@@ -68,7 +80,7 @@ export async function resolveSession(token: string | null, meta: { ip: string | 
     .where(eq(sessions.tokenHash, tokenHash));
   if (!row) return null;
   const now = Date.now();
-  const expired = row.s.expiresAt.getTime() <= now || now - row.s.lastSeenAt.getTime() > SESSION_IDLE_MS;
+  const expired = row.s.expiresAt.getTime() <= now; // ADR-0033: hanya batas mutlak; tidak ada batas idle yang lebih pendek
   if (expired || row.u.status !== "active") {
     await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
     return null;
@@ -87,8 +99,10 @@ export async function resolveSession(token: string | null, meta: { ip: string | 
   };
 }
 
+/** Menandai sesi lolos 2FA dan memperpanjangnya ke 72 jam. Pemanggil WAJIB mengirim cookie baru dengan `maxAgeSeconds` yang dikembalikan. */
 export async function markSessionVerified(tokenHash: string) {
-  await getDb().update(sessions).set({ totpVerifiedAt: new Date(), expiresAt: new Date(Date.now() + SESSION_ABSOLUTE_MS) }).where(eq(sessions.tokenHash, tokenHash));
+  await getDb().update(sessions).set({ totpVerifiedAt: new Date(), expiresAt: new Date(Date.now() + SESSION_TTL_2FA_MS) }).where(eq(sessions.tokenHash, tokenHash));
+  return { maxAgeSeconds: Math.floor(SESSION_TTL_2FA_MS / 1000) };
 }
 
 export const destroySession = (tokenHash: string, ex: Executor = getDb()) => ex.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
