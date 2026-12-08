@@ -1,0 +1,106 @@
+jam_utc|2026-12-08T05:48:05.267Z
+jam_wib|2026-12-08 12:48:05 WIB
+database|teone_staging
+migrasi_terapan|17
+jendela_audit|3 hours
+flag ai_agents|true
+flag ai_answers|true
+flag inbox|true
+flag whatsapp_connector|true
+kill_switch_menyala_total|0
+kill_switch_baris_total|2
+channel Kemitraan Uji|operasional=false arsip=false koneksi=true test_mode=true verifikasi=terverifikasi
+channel Uji B|operasional=false arsip=false koneksi=false test_mode=- verifikasi=-
+penerima_uji_aktif|2
+penerima_notifikasi_tim_aktif|0
+org ai_reply_limit_per_hour|20
+org notifikasi_channel_terisi|false
+org notifikasi_template|-
+org notifikasi_alasan|lead_b2b,keluhan
+agent Chelsea|status=aktif contoh=true versi_terbit=2 draft=false
+penempatan Kemitraan Uji|Chelsea
+penempatan Uji B|Chelsea
+agent_eskalasi Chelsea v2 default|Admisi
+agent_eskalasi Chelsea v2 haccp_akhir|Kemitraan
+agent_eskalasi Chelsea v2 lead_b2b|Kemitraan
+kartu_program aktif|11
+jadwal terbit belum_ada_jadwal|2
+jadwal terbit buka|11
+jadwal_terbuka_pendekatan|9
+jadwal_cutoff_terdekat_utc|2026-12-08T16:59Z
+jadwal_buka_cutoff_sudah_lewat|2
+jadwal_terbuka_pendekatan_per_kode CHEF|2
+jadwal_terbuka_pendekatan_per_kode DPW|1
+jadwal_terbuka_pendekatan_per_kode HR|1
+jadwal_terbuka_pendekatan_per_kode KPK|1
+jadwal_terbuka_pendekatan_per_kode KPW|1
+jadwal_terbuka_pendekatan_per_kode PHACCP|1
+jadwal_terbuka_pendekatan_per_kode TOTL4|1
+jadwal_terbuka_pendekatan_per_kode TOTL6|1
+jadwal_contoh_terbit|0
+jadwal_sidik_sha256|ae5663055df078de1a2e08fdc12bdddd6409379a3dd1e6a6ef1e2c99785981f7
+percakapan|2
+percakapan ai_status=aktif alasan=-|2
+percakapan eskalasi_tercatat|0
+percakapan lead_nyasar|0
+pesan keluar ai status=diterima|16
+pesan keluar te_one status=diterima|4
+pesan keluar te_one status=gagal|2
+pesan keluar whatsapp_business_app status=diterima|2
+pesan masuk pelanggan status=-|26
+pesan_unread_eligible|26
+pesan_history|0
+ai_event aktif>off admin_mengambil_alih|1
+ai_event aktif>off balasan_dari_hp|2
+ai_event aktif>off eskalasi|8
+ai_event aktif>off manual|1
+ai_event off>aktif -|12
+event_masuk echo processed -|2
+event_masuk echo quarantined pengirim_di_luar_daftar_uji|1
+event_masuk message processed -|26
+event_masuk message quarantined channel_tidak_dikenal|1
+event_masuk message quarantined pengirim_di_luar_daftar_uji|3
+event_masuk status processed -|46
+event_masuk unknown quarantined bentuk_tidak_dikenal:field_tidak_dikenal|1
+job ai_reply dibatalkan versi_berubah|8
+job ai_reply selesai -|8
+job_dengan_pesan_keluar|8
+outbox delivered|24
+outbox_pending_tertua_detik|-
+eskalasi eskalasi bantuan_pendaftaran routed=true pengantar=terkirim -|1
+eskalasi eskalasi di_luar_knowledge routed=true pengantar=terkirim -|1
+eskalasi eskalasi haccp_akhir routed=true pengantar=terkirim -|2
+eskalasi eskalasi lead_b2b routed=true pengantar=terkirim -|1
+eskalasi eskalasi minta_manusia routed=true pengantar=terkirim -|1
+eskalasi eskalasi tanya_identitas routed=true pengantar=terkirim -|1
+eskalasi eskalasi waitlist routed=true pengantar=terkirim -|1
+eskalasi_gagal_rute|0
+notifikasi_tim dilewati notifikasi_belum_dikonfigurasi -|1
+ai_run jawab staging openrouter ok -|n=16 biaya_usd=0.018417 biaya_kosong=0 token=164665
+ai_run probe staging openrouter ok -|n=3 biaya_usd=0.000012 biaya_kosong=0 token=66
+ai_run set_uji staging openrouter gagal tanpa_isi|n=3 biaya_usd=0 biaya_kosong=3 token=0
+ai_run set_uji staging openrouter ok -|n=8 biaya_usd=0.007122 biaya_kosong=0 token=60092
+ai_run_model_dilayani - via - (diminta anthropic/claude-haiku-5-5)|2
+ai_run_model_dilayani - via - (diminta openai/gpt-6-luna)|1
+ai_run_model_dilayani anthropic/claude-haiku-5.5 via Claude Platform on AWS (diminta anthropic/claude-haiku-5-5)|4
+ai_run_model_dilayani openai/gpt-6-luna via OpenAI (diminta openai/gpt-6-luna)|23
+ai_run_latensi_ms_p50_p95_jawab|4026 9230
+ai_biaya_bulan_ini_usd_bukan_mock|0.025551 (zona Asia/Jakarta)
+ai_biaya_tidak_diketahui_bulan_ini|0
+batas_biaya_tercapai total=0 belum_selesai=0|-
+audit ai_escalation.intro_committed success|7
+audit ai_escalation.notify_warning failure|1
+audit ai_escalation.recorded success|7
+audit ai_reply.committed success|7
+audit auth.login success|1
+audit auth.login_blocked denied|3
+audit auth.login_failed failure|5
+audit auth.password_changed success|1
+audit automation.job_held denied|7
+audit automation.message_sent success|14
+audit conversation.ai_changed success|16
+audit conversation.ai_escalated success|7
+audit conversation.stray_lead success|1
+audit user.password_reset success|1
+audit_total_seumur|242
+sha256_keluaran|a1b89afc0905b57c2344211f5ef86148d99a0b99eb499c31d7ddaa29febfaf47
