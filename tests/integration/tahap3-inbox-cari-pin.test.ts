@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
+import { snippetAround } from "@/modules/inbox/list";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { CUSTOMER2, CUSTOMER3, PHONE_HOT, convId, inbound, inboxWorld } from "../helpers/inbox";
@@ -203,5 +204,25 @@ describe("@tahap-3 ADR-0035 tandai belum dibaca (per pengguna)", () => {
     const b = (await w.login(w.adminB)) as unknown as C;
     expect((await b.post(`/api/v1/conversations/${c1}/unread`)).status).toBe(404);
     expect((await q("select count(*)::int n from conversation_reads where marked_unread"))[0].n).toBe(0);
+  });
+});
+
+describe("@tahap-3 ADR-0035 potongan hasil pencarian (snippetAround)", () => {
+  it("tidak memotong pasangan surrogate (emoji) dan tetap memuat kata kunci", () => {
+    const body = "q😀" + "x".repeat(39) + "kata" + "y".repeat(200) + "😀z";
+    const out = snippetAround(body, "kata");
+    expect(out).toContain("kata");
+    expect(/[\udc00-\udfff]/.test(out.replace(/\p{Extended_Pictographic}/gu, ""))).toBe(false); // tidak ada low-surrogate yatim
+    expect(out.startsWith("…")).toBe(true);
+  });
+  it("indeks tidak meleset pada huruf yang panjangnya berubah saat diturunkan (İ) dan tidak peka huruf besar/kecil", () => {
+    const out = snippetAround("İ".repeat(60) + "KATA penting", "kata");
+    expect(out).toContain("KATA");
+    expect(snippetAround("halo Dunia", "dunia")).toBe("halo Dunia");
+  });
+  it("karakter khusus regex pada kata kunci diperlakukan sebagai teks biasa", () => {
+    expect(snippetAround("harga (100%) + [promo] a.b", "(100%)")).toContain("(100%)");
+    expect(snippetAround("abc axc", "a.c")).not.toBe("");
+    expect(snippetAround("tidak cocok", "a.c").length).toBeGreaterThan(0);
   });
 });

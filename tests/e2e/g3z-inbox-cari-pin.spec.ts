@@ -70,7 +70,7 @@ test.describe("@tahap-3 ADR-0035 (SIMULASI) cari isi pesan, cari di percakapan, 
 
     // 3) sematkan: tombol berubah, ikon sematan di daftar
     await p.getByRole("button", { name: "Sematkan percakapan", exact: true }).click();
-    await expect(p.getByRole("button", { name: "Lepas sematan percakapan" })).toHaveAttribute("aria-pressed", "true");
+    await expect(p.getByRole("button", { name: "Sematkan percakapan", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(p.locator(".conv").first().locator(".pin-ic")).toBeVisible();
 
     // 4) tandai belum dibaca: percakapan ditutup, daftar memberi penanda; bertahan setelah muat ulang
@@ -88,8 +88,8 @@ test.describe("@tahap-3 ADR-0035 (SIMULASI) cari isi pesan, cari di percakapan, 
 
     // 6) membuka percakapan menghapus penanda belum dibaca; sematan dilepas (bersihkan agar spec lain tidak terpengaruh)
     await p.locator(".conv").first().click();
-    await expect(p.getByRole("button", { name: "Lepas sematan percakapan" })).toBeVisible();
-    await p.getByRole("button", { name: "Lepas sematan percakapan" }).click();
+    await expect(p.getByRole("button", { name: "Sematkan percakapan", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await p.getByRole("button", { name: "Sematkan percakapan", exact: true }).click();
     await expect(p.getByRole("button", { name: "Sematkan percakapan", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(p.locator(".conv .pin-ic")).toHaveCount(0);
     await expect(p.locator(".conv").first()).not.toContainText("Belum dibaca");

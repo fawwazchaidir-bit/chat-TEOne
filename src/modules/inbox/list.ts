@@ -45,9 +45,13 @@ const messageSearchTerm = (q: string | undefined): string | null => { const t = 
 const bodyLike = (alias: string, term: string) => sql`${sql.raw(alias)}.body ILIKE ${`%${likeEscape(term)}%`} ESCAPE '\\'`;
 /** Potongan teks di sekitar kemunculan pertama kata kunci (maks. ±60 karakter) untuk ditampilkan sebagai konteks hasil pencarian. */
 export function snippetAround(body: string, term: string): string {
-  const i = body.toLowerCase().indexOf(term.toLowerCase());
-  const start = Math.max(0, (i < 0 ? 0 : i) - 40);
-  const end = Math.min(body.length, start + 140);
+  // Cari pada teks ASLI (bukan hasil toLowerCase, yang dapat mengubah panjang, mis. "İ") agar indeks sejajar; term di-escape sehingga aman sebagai pola.
+  const m = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu").exec(body) : null;
+  let start = Math.max(0, (m ? m.index : 0) - 40);
+  let end = Math.min(body.length, start + 140);
+  // jangan memotong pasangan surrogate (emoji) di tepi potongan
+  if (start > 0 && start < body.length && (body.charCodeAt(start) & 0xfc00) === 0xdc00) start -= 1;
+  if (end < body.length && end > 0 && (body.charCodeAt(end - 1) & 0xfc00) === 0xd800) end += 1;
   return `${start > 0 ? "…" : ""}${body.slice(start, end).replace(/\s+/g, " ")}${end < body.length ? "…" : ""}`;
 }
 

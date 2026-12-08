@@ -28,3 +28,6 @@ Migrasi `0018`: `CREATE TABLE conversation_pins` + `ALTER TABLE conversation_rea
 
 ## 5. Status bukti
 Integrasi (DB nyata) dan e2e Chromium terhadap server produksi + mock Meta: **Terbukti simulasi**. Tidak ada integrasi Meta/AI nyata di fitur ini.
+
+## 6. Review adversarial (sebelum PR)
+Tiga lensa (akses/izin, SQL/kursor/migrasi, UI/React/aksesibilitas) + verifikasi skeptis per temuan. Tidak ada temuan akses/kebocoran maupun SQL/kursor yang terbukti. Sembilan temuan UI/tampilan terbukti dan sudah diperbaiki: potongan hasil memotong pasangan surrogate / indeks meleset pada `İ` (`snippetAround`, diuji); jawaban basi `loadConversation` menimpa jendela lompatan (nomor urut pemuatan); gulir ke pesan fokus berulang tiap muat ulang; mode `around` bertahan setelah mengirim balasan; kegagalan jaringan pada pencarian tidak ditampilkan; kegagalan sematan tidak ditampilkan dan klik cepat memakai nilai basi; polling `markRead` dapat membatalkan "Tandai belum dibaca" (kini menunggu/dilewati); fokus keyboard hilang; label sematan dan teks aksesibel ikon sematan di daftar. Dua klaim ditolak skeptis: beban `ILIKE` tanpa indeks (dicatat sebagai batas §4) dan `markRead` last-writer-wins (perilaku yang dimaksudkan).
