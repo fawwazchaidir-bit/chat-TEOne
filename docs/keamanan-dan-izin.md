@@ -9,7 +9,7 @@
 | Sesi | Token acak 256-bit; di DB hanya **hash SHA-256**; cookie `HttpOnly; SameSite=Lax` (+`Secure`/`__Host-` di staging/production); umur mutlak **24 jam tanpa 2FA / 72 jam setelah lolos 2FA**, tanpa batas idle yang lebih pendek, cookie diperbarui saat lolos 2FA ([ADR-0033](adr/0033-umur-sesi-72-jam-2fa-24-jam-non-2fa.md)); sesi *pending* (belum lolos 2FA) hanya 10 menit | `auth.test` |
 | Pencabutan sesi | Saat dinonaktifkan, sandi/2FA direset, atau sandi diganti → baris sesi **dihapus di DB** (eager) dan dicek ulang di setiap permintaan | `auth.test` (diperkuat mutation test) |
 | CSRF | Token per-sesi (`X-CSRF-Token`, dibandingkan konstan-waktu) **dan** pemeriksaan `Origin`/`Referer` untuk semua POST/PUT/PATCH/DELETE (juga login) | `auth.test`, E2E |
-| Pembatasan login | ≥50 kegagalan/5 mnt per akun atau ≥50 per IP (IP diketahui) → 429 + `Retry-After` 5 menit (sebelumnya 5 per akun / 30 per IP / 15 mnt; diubah atas permintaan pemilik 8 Des 2026); kegagalan password/TOTP/kode pemulihan dihitung bersama | `auth.test` |
+| Pembatasan login | ≥50 kegagalan/5 mnt per akun atau ≥30 per IP (IP diketahui) → 429 + `Retry-After` 5 menit (sebelumnya 5 per akun / 30 per IP / 15 mnt; batas per IP tidak berubah; diubah atas permintaan pemilik 8 Des 2026); kegagalan password/TOTP/kode pemulihan dihitung bersama | `auth.test` |
 | Validasi input | zod di server untuk semua body/query/param; batas 100 KB | `auth.test` |
 | Pesan error | Generik untuk login; 500 hanya `INTERNAL` + ID korelasi | `auth.test` |
 
