@@ -32,6 +32,21 @@ describe("@tahap-4 prompt U19P-01: aturan pertanyaan, sapaan, alamat", () => {
     expect(s).toMatch(/harga dan tautan pendaftaran PALING AKHIR/);
     expect(s).toMatch(/salam/i);
   });
+  it("pelanggan LAMA (returning=true): urutan D-47 diganti 'langsung inti'; pelanggan baru (default/false) tetap memakai urutan; aturan 2, satu pertanyaan, dan larangan tanya ulang tetap ada", () => {
+    for (const extras of [{}, { returning: false }]) {
+      const baru = prompt(cfg(), extras);
+      expect(baru).toContain("LANGKAH 1");
+      expect(baru).not.toContain("PELANGGAN LAMA");
+    }
+    const lama = prompt(cfg(), { returning: true });
+    expect(lama).toContain("PELANGGAN LAMA");
+    expect(lama).toMatch(/urutan pengumpulan data TIDAK berlaku/);
+    expect(lama).toMatch(/Langsung jawab inti pesan pelanggan/);
+    expect(lama).not.toContain("LANGKAH 1");
+    expect(lama).toContain("Harga dan tautan tetap hanya sesuai aturan 2");
+    expect(lama).toContain("PALING BANYAK SATU pertanyaan"); // aturan 7 tidak ikut dilonggarkan
+    expect(lama).toContain("JANGAN menanyakan data yang sudah ada");
+  });
   it("aturan 2a: dengan alamatKantor model dilarang menyebut alamat 'akan disertakan/dikirim'; tanpa alamatKantor aturan 2a tidak muncul", () => {
     const withAddr = prompt(cfg({ alamatKantor: "Gedung Contoh 1" }));
     expect(withAddr).toContain("sertakan_alamat=true");
