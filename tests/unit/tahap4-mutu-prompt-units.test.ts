@@ -20,9 +20,16 @@ describe("@tahap-4 prompt U19P-01: aturan pertanyaan, sapaan, alamat", () => {
     const s = prompt();
     for (const must of ['sapaan bawaan "Bapak/Ibu"', 'WAJIB didahului "Pak"', "tanyakan keduanya dengan sopan dalam SATU pertanyaan", '"nama_pelanggan"']) expect(s, must).toContain(must);
   });
-  it("urutan pengumpulan data = ASUMSI (U19P-01) ditandai; aturan membalas salam ada", () => {
+  it("urutan pengumpulan data = keputusan pemilik D-47 (nama+kota → persyaratan dari SUMBER → harga/tautan terakhir); bukan lagi asumsi; aturan membalas salam ada", () => {
     const s = prompt();
-    expect(s).toMatch(/ASUMSI U19P-01/);
+    expect(s).toMatch(/keputusan pemilik D-47/);
+    expect(s).not.toMatch(/ASUMSI U19P-01|menunggu konfirmasi/);
+    const i1 = s.indexOf("LANGKAH 1"), i2 = s.indexOf("LANGKAH 2"), i3 = s.indexOf("LANGKAH 3");
+    expect(i1).toBeGreaterThan(-1);
+    expect(i2).toBeGreaterThan(i1);
+    expect(i3).toBeGreaterThan(i2);
+    expect(s).toMatch(/persyaratan dasar program HANYA dari kolom persyaratan di SUMBER/);
+    expect(s).toMatch(/harga dan tautan pendaftaran PALING AKHIR/);
     expect(s).toMatch(/salam/i);
   });
   it("aturan 2a: dengan alamatKantor model dilarang menyebut alamat 'akan disertakan/dikirim'; tanpa alamatKantor aturan 2a tidak muncul", () => {
