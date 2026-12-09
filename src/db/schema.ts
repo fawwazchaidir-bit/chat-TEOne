@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -586,6 +586,19 @@ export const conversationReads = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
     lastReadAt: ts("last_read_at").notNull().defaultNow(),
+    /** Penanda "belum dibaca" manual PER PENGGUNA (ADR-0035): dihapus saat pengguna membuka percakapan (markRead). */
+    markedUnread: boolean("marked_unread").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.conversationId] })],
+);
+
+/** Percakapan yang disematkan PER PENGGUNA (ADR-0035): tampil paling atas di daftar inbox pengguna itu saja. Akses tetap lewat izin percakapan. */
+export const conversationPins = pgTable(
+  "conversation_pins",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    pinnedAt: ts("pinned_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.conversationId] })],
 );
@@ -601,9 +614,12 @@ export const conversationCustomerFacts = pgTable(
     nama: text("nama"),
     kota: text("kota"),
     kualifikasi: text("kualifikasi"),
+    /** Gerbang nama+kota (D-48): jumlah permintaan nama+kota yang SUDAH dikirim kode pada percakapan ini (0–2). Dinaikkan KODE dalam transaksi yang sama dengan pencatatan pesan permintaan. */
+    gateRequests: smallint("gate_requests").notNull().default(0),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check("conversation_customer_facts_gate_requests", sql`${t.gateRequests} BETWEEN 0 AND 2`),
     check("conversation_customer_facts_nama_len", sql`${t.nama} IS NULL OR length(${t.nama}) BETWEEN 1 AND 120`),
     check("conversation_customer_facts_kota_len", sql`${t.kota} IS NULL OR length(${t.kota}) BETWEEN 1 AND 60`),
     check("conversation_customer_facts_kualifikasi_len", sql`${t.kualifikasi} IS NULL OR length(${t.kualifikasi}) BETWEEN 1 AND 120`),

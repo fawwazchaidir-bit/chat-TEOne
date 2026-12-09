@@ -4,9 +4,9 @@
  * (CCP 3.1). Nomor telepon tidak pernah tampil lengkap di daftar (disamarkan); lengkap hanya di panel kontak untuk yang berhak.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { conversationNotes, conversationReads, conversations } from "@/db/schema";
+import { conversationNotes, conversationPins, conversationReads, conversations } from "@/db/schema";
 import { getDb } from "@/db/client";
-import { notFound } from "@/lib/errors";
+import { badRequest, notFound } from "@/lib/errors";
 import { requireFeature } from "@/modules/feature-flags";
 import { canAccessConversation, conversationAccessSql, permittedChannelIds, evaluateWindow, getConversationForAction, maskIdentity, AI_OFF_LABEL, type AiOffReason } from "@/modules/conversations-messages";
 import { getEngagedKillSwitches } from "@/modules/kill-switch";
@@ -21,6 +21,8 @@ export type ListItem = {
   unread: number; aiStatus: "aktif" | "off"; aiOffReason: string | null; aiLabel: string; aiVersion: number;
   teamId: string | null; teamName: string | null; assigneeId: string | null; assigneeName: string | null; assignVersion: number;
   escalated: boolean; strayLead: boolean; reviewFlag: string | null; windowOpen: boolean; changeAt: string;
+  /** Per pengguna (ADR-0035): disematkan, ditandai belum dibaca manual, dan potongan pesan yang cocok dengan pencarian (hanya bila ada kata kunci). */
+  pinned: boolean; markedUnread: boolean; match: string | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,6 +33,28 @@ const aiLabel = (status: string, reason: string | null) => (status === "aktif" ?
 const unreadExpr = (userId: string) => sql`(SELECT count(*)::int FROM messages um WHERE um.conversation_id = ${conversations.id} AND um.unread_eligible
   AND um.received_at > COALESCE((SELECT r.last_read_at FROM conversation_reads r WHERE r.user_id = ${userId}::uuid AND r.conversation_id = ${conversations.id}), 'epoch'::timestamptz))`;
 
+/** Penanda "belum dibaca" manual PER PENGGUNA (ADR-0035). Belum dibaca = ada pesan baru ATAU ditandai manual. */
+const markedExpr = (userId: string) => sql`EXISTS (SELECT 1 FROM conversation_reads mr WHERE mr.user_id = ${userId}::uuid AND mr.conversation_id = ${conversations.id} AND mr.marked_unread)`;
+const isUnreadSql = (userId: string) => sql`(${unreadExpr(userId)} > 0 OR ${markedExpr(userId)})`;
+/** Disematkan PER PENGGUNA (ADR-0035). */
+const pinnedExpr = (userId: string) => sql`EXISTS (SELECT 1 FROM conversation_pins pp WHERE pp.user_id = ${userId}::uuid AND pp.conversation_id = ${conversations.id})`;
+
+/** Pencarian isi pesan baru berlaku untuk kata kunci ≥ 3 karakter (nama/nomor tetap dicari untuk berapa pun panjangnya). */
+export const MESSAGE_SEARCH_MIN = 3;
+const messageSearchTerm = (q: string | undefined): string | null => { const t = q?.trim().slice(0, 100) ?? ""; return t.length >= MESSAGE_SEARCH_MIN ? t : null; };
+const bodyLike = (alias: string, term: string) => sql`${sql.raw(alias)}.body ILIKE ${`%${likeEscape(term)}%`} ESCAPE '\\'`;
+/** Potongan teks di sekitar kemunculan pertama kata kunci (maks. ±60 karakter) untuk ditampilkan sebagai konteks hasil pencarian. */
+export function snippetAround(body: string, term: string): string {
+  // Cari pada teks ASLI (bukan hasil toLowerCase, yang dapat mengubah panjang, mis. "İ") agar indeks sejajar; term di-escape sehingga aman sebagai pola.
+  const m = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu").exec(body) : null;
+  let start = Math.max(0, (m ? m.index : 0) - 40);
+  let end = Math.min(body.length, start + 140);
+  // jangan memotong pasangan surrogate (emoji) di tepi potongan
+  if (start > 0 && start < body.length && (body.charCodeAt(start) & 0xfc00) === 0xdc00) start -= 1;
+  if (end < body.length && end > 0 && (body.charCodeAt(end - 1) & 0xfc00) === 0xd800) end += 1;
+  return `${start > 0 ? "…" : ""}${body.slice(start, end).replace(/\s+/g, " ")}${end < body.length ? "…" : ""}`;
+}
+
 function filterSql(ctx: Ctx, f: ListFilters): SQL[] {
   const w: SQL[] = [];
   if (f.channelId) w.push(UUID.test(f.channelId) ? sql`${conversations.channelId} = ${f.channelId}::uuid` : sql`false`);
@@ -38,7 +62,7 @@ function filterSql(ctx: Ctx, f: ListFilters): SQL[] {
   if (f.assignee === "me") w.push(sql`${conversations.assigneeId} = ${ctx.user.id}::uuid`);
   else if (f.assignee === "none") w.push(sql`${conversations.assigneeId} IS NULL`);
   else if (f.assignee) w.push(UUID.test(f.assignee) ? sql`${conversations.assigneeId} = ${f.assignee}::uuid` : sql`false`);
-  if (f.unread) w.push(sql`${unreadExpr(ctx.user.id)} > 0`);
+  if (f.unread) w.push(isUnreadSql(ctx.user.id));
   if (f.aiStatus) w.push(sql`${conversations.aiStatus} = ${f.aiStatus}`);
   if (f.escalated) w.push(sql`${conversations.escalatedAt} IS NOT NULL`);
   if (f.strayLead) w.push(sql`${conversations.strayLead}`);
@@ -48,12 +72,14 @@ function filterSql(ctx: Ctx, f: ListFilters): SQL[] {
     const digits = q.replace(/\D/g, "");
     const byName = sql`EXISTS (SELECT 1 FROM contacts sc WHERE sc.id = ${conversations.contactId} AND sc.display_name ILIKE ${`%${likeEscape(q)}%`} ESCAPE '\\')`;
     const byId = digits.length >= 4 ? sql` OR EXISTS (SELECT 1 FROM contact_identities si WHERE si.contact_id = ${conversations.contactId} AND si.identity_value LIKE ${`%${digits}%`})` : sql``;
-    w.push(sql`(${byName}${byId})`);
+    const term = messageSearchTerm(q);
+    const byMsg = term ? sql` OR EXISTS (SELECT 1 FROM messages sm WHERE sm.conversation_id = ${conversations.id} AND ${bodyLike("sm", term)})` : sql``;
+    w.push(sql`(${byName}${byId}${byMsg})`);
   }
   return w;
 }
 
-const SELECT_ROWS = (userId: string) => sql`
+const SELECT_ROWS = (userId: string, searchTerm: string | null = null) => sql`
   SELECT ${conversations.id} AS id, ${conversations.channelId} AS channel_id, ch.name AS channel_name, ct.display_name AS contact_name,
     (SELECT i.identity_value FROM contact_identities i WHERE i.contact_id = ${conversations.contactId} AND i.identity_type = 'wa_id' ORDER BY i.created_at LIMIT 1) AS wa,
     ${conversations.lastMessageAt} AS last_message_at, ${conversations.lastCustomerMessageAt} AS last_customer_message_at,
@@ -61,18 +87,20 @@ const SELECT_ROWS = (userId: string) => sql`
     ${conversations.teamId} AS team_id, tm.name AS team_name, ${conversations.assigneeId} AS assignee_id, us.name AS assignee_name, ${conversations.assignVersion} AS assign_version,
     ${conversations.escalatedAt} AS escalated_at, ${conversations.strayLead} AS stray_lead, ${conversations.reviewFlag} AS review_flag, ${conversations.changeAt} AS change_at,
     lm.body AS lm_body, lm.type AS lm_type, lm.direction AS lm_direction, lm.source AS lm_source, lm.status AS lm_status,
-    ${unreadExpr(userId)} AS unread
+    ${unreadExpr(userId)} AS unread, ${markedExpr(userId)} AS marked_unread, ${pinnedExpr(userId)} AS pinned, ${searchTerm ? sql`mx.body` : sql`NULL::text`} AS match_body
   FROM conversations
   JOIN channels ch ON ch.id = ${conversations.channelId}
   JOIN contacts ct ON ct.id = ${conversations.contactId}
   LEFT JOIN teams tm ON tm.id = ${conversations.teamId}
   LEFT JOIN users us ON us.id = ${conversations.assigneeId}
   LEFT JOIN LATERAL (SELECT m.body, m.type, m.direction, m.source, m.status FROM messages m WHERE m.conversation_id = ${conversations.id}
-    ORDER BY COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) DESC, m.id DESC LIMIT 1) lm ON true`;
+    ORDER BY COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) DESC, m.id DESC LIMIT 1) lm ON true
+  ${searchTerm ? sql`LEFT JOIN LATERAL (SELECT sm.body FROM messages sm WHERE sm.conversation_id = ${conversations.id} AND ${bodyLike("sm", searchTerm)}
+    ORDER BY COALESCE(sm.provider_ts, sm.received_at) DESC, sm.id DESC LIMIT 1) mx ON true` : sql``}`;
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-function toItem(r: Row): ListItem {
+function toItem(r: Row, searchTerm: string | null = null): ListItem {
   const wa = r.wa as string | null;
   return {
     id: r.id as string, channelId: r.channel_id as string, channelName: r.channel_name as string, contactName: (r.contact_name as string | null) ?? null, identity: wa ? maskIdentity(wa) : null,
@@ -82,12 +110,13 @@ function toItem(r: Row): ListItem {
     teamId: (r.team_id as string | null) ?? null, teamName: (r.team_name as string | null) ?? null, assigneeId: (r.assignee_id as string | null) ?? null, assigneeName: (r.assignee_name as string | null) ?? null, assignVersion: Number(r.assign_version),
     escalated: !!r.escalated_at, strayLead: !!r.stray_lead, reviewFlag: (r.review_flag as string | null) ?? null,
     windowOpen: evaluateWindow(r.last_customer_message_at ? new Date(r.last_customer_message_at as string) : null).open, changeAt: iso(r.change_at) as string,
+    pinned: !!r.pinned, markedUnread: !!r.marked_unread, match: searchTerm && r.match_body ? snippetAround(r.match_body as string, searchTerm) : null,
   };
 }
 
 const needInbox = async (ctx: Ctx) => { await requireFeature("inbox"); void ctx; };
 
-/** Daftar percakapan (kursor keyset: terbaru dulu). Jumlah `total` memakai akses + filter yang sama. */
+/** Daftar percakapan (kursor keyset: yang disematkan pengguna dulu, lalu terbaru dulu). Jumlah `total` memakai akses + filter yang sama. */
 export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { cursor?: string | null; limit?: number } = {}) {
   await needInbox(ctx);
   const db = getDb();
@@ -96,19 +125,23 @@ export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { curs
   const base = sql.join(where, sql` AND `);
   const [tot] = (await db.execute(sql`SELECT count(*)::int AS n FROM conversations WHERE ${base}`)).rows as { n: number }[];
   const page = [...where];
+  const pinned = pinnedExpr(ctx.user.id);
   if (o.cursor) {
-    const [ts, id] = o.cursor.split("|");
-    if (id && UUID.test(id)) {
-      page.push(ts === "-"
+    const [p, ts, id] = o.cursor.split("|");
+    if ((p === "1" || p === "0") && ts && id && UUID.test(id)) {
+      const after = ts === "-"
         ? sql`(${conversations.lastMessageAt} IS NULL AND ${conversations.id} < ${id}::uuid)`
-        : sql`(${conversations.lastMessageAt} < ${new Date(ts as string)} OR (${conversations.lastMessageAt} = ${new Date(ts as string)} AND ${conversations.id} < ${id}::uuid) OR ${conversations.lastMessageAt} IS NULL)`);
+        : sql`(${conversations.lastMessageAt} < ${new Date(ts)} OR (${conversations.lastMessageAt} = ${new Date(ts)} AND ${conversations.id} < ${id}::uuid) OR ${conversations.lastMessageAt} IS NULL)`;
+      // Urutan: disematkan (1) dulu, lalu tidak disematkan (0). Setelah kursor yang disematkan: sisa yang disematkan di belakangnya + SEMUA yang tidak disematkan.
+      page.push(p === "1" ? sql`(NOT ${pinned} OR (${pinned} AND ${after}))` : sql`(NOT ${pinned} AND ${after})`);
     }
   }
-  const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${sql.join(page, sql` AND `)} ORDER BY ${conversations.lastMessageAt} DESC NULLS LAST, ${conversations.id} DESC LIMIT ${limit + 1}`)).rows as Row[];
+  const term = messageSearchTerm(f.q);
+  const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id, term)} WHERE ${sql.join(page, sql` AND `)} ORDER BY ${pinned} DESC, ${conversations.lastMessageAt} DESC NULLS LAST, ${conversations.id} DESC LIMIT ${limit + 1}`)).rows as Row[];
   const more = rows.length > limit;
-  const items = rows.slice(0, limit).map(toItem);
+  const items = rows.slice(0, limit).map((r) => toItem(r, term));
   const last = items[items.length - 1];
-  return { items, total: tot?.n ?? 0, nextCursor: more && last ? `${last.lastMessageAt ?? "-"}|${last.id}` : null };
+  return { items, total: tot?.n ?? 0, nextCursor: more && last ? `${last.pinned ? 1 : 0}|${last.lastMessageAt ?? "-"}|${last.id}` : null };
 }
 
 /** Navigasi + jumlah (per channel, per tim, ditugaskan ke saya, belum ditugaskan, belum dibaca) — semuanya difilter akses. */
@@ -116,12 +149,12 @@ export async function inboxNav(ctx: Ctx) {
   await needInbox(ctx);
   const db = getDb();
   const access = await conversationAccessSql(ctx, "view");
-  const unread = unreadExpr(ctx.user.id);
+  const unread = isUnreadSql(ctx.user.id);
   const [tot] = (await db.execute(sql`SELECT count(*)::int AS total, count(*) FILTER (WHERE ${conversations.assigneeId} = ${ctx.user.id}::uuid)::int AS mine,
-      count(*) FILTER (WHERE ${conversations.assigneeId} IS NULL)::int AS unassigned, count(*) FILTER (WHERE ${unread} > 0)::int AS unread,
+      count(*) FILTER (WHERE ${conversations.assigneeId} IS NULL)::int AS unassigned, count(*) FILTER (WHERE ${unread})::int AS unread,
       count(*) FILTER (WHERE ${conversations.escalatedAt} IS NOT NULL)::int AS escalated, count(*) FILTER (WHERE ${conversations.strayLead})::int AS stray,
       count(*) FILTER (WHERE ${conversations.reviewFlag} IS NOT NULL)::int AS review FROM conversations WHERE ${access}`)).rows as Record<string, number>[];
-  const perChannel = (await db.execute(sql`SELECT ch.id, ch.name, count(*)::int AS n, count(*) FILTER (WHERE ${unread} > 0)::int AS unread, cc.verification_status, cc.verification_mode
+  const perChannel = (await db.execute(sql`SELECT ch.id, ch.name, count(*)::int AS n, count(*) FILTER (WHERE ${unread})::int AS unread, cc.verification_status, cc.verification_mode
       FROM conversations JOIN channels ch ON ch.id = ${conversations.channelId} LEFT JOIN channel_connections cc ON cc.channel_id = ch.id WHERE ${access}
       GROUP BY ch.id, ch.name, cc.verification_status, cc.verification_mode ORDER BY ch.name`)).rows as Row[];
   const perTeam = (await db.execute(sql`SELECT tm.id, tm.name, count(*)::int AS n FROM conversations JOIN teams tm ON tm.id = ${conversations.teamId} WHERE ${access} GROUP BY tm.id, tm.name ORDER BY tm.name`)).rows as Row[];
@@ -145,15 +178,52 @@ export async function inboxChanges(ctx: Ctx, since: string | null) {
   if (!since || Number.isNaN(new Date(since).getTime())) return { serverTime, items: [] as ListItem[], truncated: false, resync: true, killSwitches };
   const where = [await conversationAccessSql(ctx, "view"), sql`${conversations.changeAt} > ${new Date(since)}`];
   const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${sql.join(where, sql` AND `)} ORDER BY ${conversations.changeAt} ASC LIMIT 101`)).rows as Row[];
-  return { serverTime, items: rows.slice(0, 100).map(toItem), truncated: rows.length > 100, resync: false, killSwitches };
+  return { serverTime, items: rows.slice(0, 100).map((r) => toItem(r)), truncated: rows.length > 100, resync: false, killSwitches };
 }
 
+/** Membuka/membaca percakapan: batas baca = sekarang dan penanda "belum dibaca" manual dihapus. */
 export async function markRead(ctx: Ctx, id: string) {
   await needInbox(ctx);
   await getConversationForAction(ctx, id, "view");
-  await getDb().insert(conversationReads).values({ userId: ctx.user.id, conversationId: id, lastReadAt: new Date() })
-    .onConflictDoUpdate({ target: [conversationReads.userId, conversationReads.conversationId], set: { lastReadAt: new Date() } });
+  await getDb().insert(conversationReads).values({ userId: ctx.user.id, conversationId: id, lastReadAt: new Date(), markedUnread: false })
+    .onConflictDoUpdate({ target: [conversationReads.userId, conversationReads.conversationId], set: { lastReadAt: new Date(), markedUnread: false } });
   return { ok: true };
+}
+
+/** "Tandai belum dibaca" (ADR-0035): preferensi PRIBADI. Batas baca TIDAK diubah, jadi jumlah pesan baru yang sebenarnya tetap benar; hanya penanda manual yang menyala. */
+export async function markUnread(ctx: Ctx, id: string) {
+  await needInbox(ctx);
+  await getConversationForAction(ctx, id, "view");
+  // Belum pernah dibuka: baris dibuat dengan batas 'epoch' (setara tidak ada baris: semua pesan layak tetap terhitung belum dibaca).
+  await getDb().insert(conversationReads).values({ userId: ctx.user.id, conversationId: id, lastReadAt: new Date(0), markedUnread: true })
+    .onConflictDoUpdate({ target: [conversationReads.userId, conversationReads.conversationId], set: { markedUnread: true } });
+  return { ok: true, markedUnread: true };
+}
+
+/** Sematkan / lepas sematan percakapan (ADR-0035): preferensi PRIBADI; cukup hak lihat percakapan. Idempoten. */
+export async function setPinned(ctx: Ctx, id: string, pinned: boolean) {
+  await needInbox(ctx);
+  await getConversationForAction(ctx, id, "view");
+  const db = getDb();
+  if (pinned) await db.insert(conversationPins).values({ userId: ctx.user.id, conversationId: id }).onConflictDoNothing();
+  else await db.delete(conversationPins).where(and(eq(conversationPins.userId, ctx.user.id), eq(conversationPins.conversationId, id)));
+  return { ok: true, pinned };
+}
+
+export type MessageMatch = { id: string; at: string; direction: string; snippet: string };
+/** Cari pesan DI DALAM satu percakapan (terbaru dulu). Izin lihat diperiksa; hanya tabel pesan (catatan internal tidak ikut). */
+export async function searchConversationMessages(ctx: Ctx, id: string, qRaw: string, o: { limit?: number } = {}): Promise<{ query: string; total: number; matches: MessageMatch[] }> {
+  await needInbox(ctx);
+  await getConversationForAction(ctx, id, "view");
+  const term = qRaw.trim().slice(0, 100);
+  if (term.length < 2) throw badRequest("Kata kunci minimal 2 karakter.", undefined, "VALIDATION_ERROR");
+  const limit = Math.min(Math.max(o.limit ?? 200, 1), 500);
+  const db = getDb();
+  const cond = sql`m.conversation_id = ${id}::uuid AND ${bodyLike("m", term)}`;
+  const [tot] = (await db.execute(sql`SELECT count(*)::int AS n FROM messages m WHERE ${cond}`)).rows as { n: number }[];
+  const rows = (await db.execute(sql`SELECT m.id, m.direction, m.body, COALESCE(m.provider_ts, m.received_at) AS t FROM messages m WHERE ${cond}
+    ORDER BY COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) DESC, m.id DESC LIMIT ${limit}`)).rows as Row[];
+  return { query: term, total: tot?.n ?? 0, matches: rows.map((r) => ({ id: r.id as string, at: iso(r.t) as string, direction: r.direction as string, snippet: snippetAround((r.body as string | null) ?? "", term) })) };
 }
 
 /** Detail percakapan untuk panel: kontak, sumber lead, riwayat lintas channel (hanya channel/percakapan yang BOLEH diakses), status AI, job, aktivitas. */
@@ -196,7 +266,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     conversation: item,
     contact: { id: contact?.id, publicRef: contact?.public_ref, displayName: contact?.display_name ?? null, identities: identities.map((i) => ({ type: i.identity_type, value: i.identity_value })) },
     leadSources: leadSources.map((l) => ({ sourceType: l.source_type, sourceId: l.source_id, sourceUrl: l.source_url, headline: l.headline, at: iso(l.created_at) })),
-    otherChannels: others.map(toItem),
+    otherChannels: others.map((r) => toItem(r)),
     ai: { status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null, label: aiLabel(conv.aiStatus, conv.aiOffReason), connected: false },
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
@@ -207,17 +277,45 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
   };
 }
 
-/** Pesan (urut naik) + catatan internal. Halaman mundur lewat `before` (ISO). Catatan DITANDAI terpisah dan tidak pernah berasal dari tabel pesan. */
-export async function listConversationMessages(ctx: Ctx, id: string, o: { before?: string | null; limit?: number } = {}) {
+const MSG_ORD = sql`COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END)`;
+const MSG_COLS = sql`m.id, m.direction, m.source, m.type, m.raw_type, m.body, m.status, m.error_category, m.is_history, m.provider_ts, m.received_at,
+      COALESCE(m.provider_ts, m.received_at) AS t, ${MSG_ORD} AS ord, md.id AS media_id, md.status AS media_status, md.mime AS media_mime`;
+const mapMessage = (m: Row) => ({
+  id: m.id as string, direction: m.direction as string, source: m.source as string, type: m.type as string, rawType: (m.raw_type as string | null) ?? null,
+  body: ((m.body as string | null) ?? null)?.slice(0, 4096) ?? null, status: (m.status as string | null) ?? null, errorCategory: (m.error_category as string | null) ?? null,
+  isHistory: !!m.is_history, at: iso(m.t) as string, mediaId: (m.media_id as string | null) ?? null, mediaStatus: (m.media_status as string | null) ?? null,
+});
+
+/**
+ * Pesan (urut naik) + catatan internal. Halaman mundur lewat `before` (ISO). Catatan DITANDAI terpisah dan tidak pernah berasal dari tabel pesan.
+ * `around` (id pesan, ADR-0035): jendela di sekitar satu pesan (≈ limit/2 sebelum dan sesudahnya) untuk melompat ke hasil pencarian; pesan itu harus milik percakapan ini.
+ */
+export async function listConversationMessages(ctx: Ctx, id: string, o: { before?: string | null; limit?: number; around?: string | null } = {}) {
   await needInbox(ctx);
   await getConversationForAction(ctx, id, "view");
   const db = getDb();
   const limit = Math.min(Math.max(o.limit ?? 50, 1), 200);
+  if (o.around) {
+    if (!UUID.test(o.around)) throw badRequest("ID pesan tidak sah.", undefined, "VALIDATION_ERROR");
+    const [tgt] = (await db.execute(sql`SELECT ${MSG_ORD} AS ord, m.id FROM messages m WHERE m.id = ${o.around}::uuid AND m.conversation_id = ${id}::uuid`)).rows as { ord: string; id: string }[];
+    if (!tgt) throw notFound("Pesan tidak ditemukan pada percakapan ini.");
+    const half = Math.max(Math.floor(limit / 2), 1);
+    const older = (await db.execute(sql`SELECT ${MSG_COLS} FROM messages m LEFT JOIN media md ON md.message_id = m.id
+      WHERE m.conversation_id = ${id}::uuid AND (${MSG_ORD}, m.id) <= (${new Date(tgt.ord)}::timestamptz, ${tgt.id}::uuid) ORDER BY ord DESC, m.id DESC LIMIT ${half + 1}`)).rows as Row[];
+    const newer = (await db.execute(sql`SELECT ${MSG_COLS} FROM messages m LEFT JOIN media md ON md.message_id = m.id
+      WHERE m.conversation_id = ${id}::uuid AND (${MSG_ORD}, m.id) > (${new Date(tgt.ord)}::timestamptz, ${tgt.id}::uuid) ORDER BY ord ASC, m.id ASC LIMIT ${half + 1}`)).rows as Row[];
+    const hasMore = older.length > half; const hasNewer = newer.length > half;
+    const win = [...older.slice(0, half).reverse(), ...newer.slice(0, half)];
+    const from = win[0]?.ord ? new Date(win[0].ord as string) : null;
+    const to = win.at(-1)?.ord ? new Date(win.at(-1)!.ord as string) : null;
+    const notes = await db.select().from(conversationNotes).where(eq(conversationNotes.conversationId, id)).orderBy(conversationNotes.createdAt);
+    const inRange = notes.filter((n) => (!from || !hasMore || n.createdAt >= from) && (!to || !hasNewer || n.createdAt <= to));
+    return { hasMore, hasNewer, around: tgt.id, before: from ? from.toISOString() : null, messages: win.map(mapMessage), notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })) };
+  }
   const before = o.before && !Number.isNaN(new Date(o.before).getTime()) ? new Date(o.before) : null;
-  const rows = (await db.execute(sql`SELECT m.id, m.direction, m.source, m.type, m.raw_type, m.body, m.status, m.error_category, m.is_history, m.provider_ts, m.received_at,
-      COALESCE(m.provider_ts, m.received_at) AS t, COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) AS ord, md.id AS media_id, md.status AS media_status, md.mime AS media_mime
+  const rows = (await db.execute(sql`SELECT ${MSG_COLS}
     FROM messages m LEFT JOIN media md ON md.message_id = m.id
-    WHERE m.conversation_id = ${id}::uuid ${before ? sql`AND COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END) < ${before}` : sql``}
+    WHERE m.conversation_id = ${id}::uuid ${before ? sql`AND ${MSG_ORD} < ${before}` : sql``}
     ORDER BY ord DESC, m.id DESC LIMIT ${limit + 1}`)).rows as Row[];
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit).reverse();
@@ -226,12 +324,8 @@ export async function listConversationMessages(ctx: Ctx, id: string, o: { before
   const notes = await db.select().from(conversationNotes).where(and(...noteWhere)).orderBy(conversationNotes.createdAt);
   const inRange = notes.filter((n) => (!from || hasMore === false || n.createdAt >= from) && (!before || n.createdAt < before));
   return {
-    hasMore, before: from ? from.toISOString() : null,
-    messages: page.map((m) => ({
-      id: m.id as string, direction: m.direction as string, source: m.source as string, type: m.type as string, rawType: (m.raw_type as string | null) ?? null,
-      body: ((m.body as string | null) ?? null)?.slice(0, 4096) ?? null, status: (m.status as string | null) ?? null, errorCategory: (m.error_category as string | null) ?? null,
-      isHistory: !!m.is_history, at: iso(m.t) as string, mediaId: (m.media_id as string | null) ?? null, mediaStatus: (m.media_status as string | null) ?? null,
-    })),
+    hasMore, hasNewer: false, around: null as string | null, before: from ? from.toISOString() : null,
+    messages: page.map(mapMessage),
     notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })),
   };
 }

@@ -42,6 +42,9 @@ export async function setAiState(tx: Executor, conversationId: string, change: A
   const [upd] = await tx.update(conversations).set({
     aiStatus: change.to, aiOffReason: change.to === "off" ? change.reason : null, aiVersion: version,
     ...(change.to === "aktif" ? { aiBoundaryAt: now } : {}), aiChangedAt: now, aiChangedBy: actor.actorId, reviewFlag: null,
+    // U17-09: SEMUA jalur eskalasi (tombol admin, pipeline jawab AI, batas balasan D-29, batas biaya) lewat sini; penanda/filter "Eskalasi" inbox membaca
+    // `escalated_at`, jadi diisi di UPDATE atomik yang sama (waktu eskalasi PERTAMA dipertahankan; tidak pernah dikosongkan di sini).
+    ...(change.to === "off" && change.reason === "eskalasi" ? { escalatedAt: cur.escalatedAt ?? now } : {}),
   }).where(and(eq(conversations.id, conversationId), eq(conversations.aiVersion, cur.aiVersion))).returning();
   if (!upd) throw conflict("AI_VERSION_CONFLICT", "Status AI berubah bersamaan. Muat ulang lalu coba lagi.");
   await tx.insert(conversationAiEvents).values({

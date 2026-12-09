@@ -13,11 +13,15 @@
 
 ### Daftar
 Nama/identitas (nomor **disamarkan**: `••••1234`), channel, ringkasan pesan terakhir, waktu, jumlah belum dibaca, status AI, tim & PIC, penanda *Eskalasi*, *Lead nyasar*, *Perlu ditinjau*. Urut menurut waktu pesan; **history yang masuk terlambat tidak menaikkan chat lama ke atas**.
-- **Cari** nama atau (≥ 4 digit) nomor; karakter `%`/`_` tidak berfungsi sebagai wildcard.
+- **Cari** nama, (≥ 4 digit) nomor, atau **isi pesan** (≥ 3 karakter; percakapan yang cocok menampilkan potongan pesan dengan kata kunci disorot; catatan internal tidak ikut dicari). Karakter `%`/`_` tidak berfungsi sebagai wildcard. Hasil hanya dari percakapan yang boleh Anda lihat.
+- **Sematkan** (pin) dan **Tandai belum dibaca** bersifat **pribadi** (per pengguna; admin lain tidak melihatnya). Percakapan tersemat selalu di atas daftar; penanda belum dibaca hilang saat Anda membuka percakapan itu lagi.
 - **Filter**: channel, tim, PIC (saya/belum), belum dibaca, status AI, eskalasi, lead nyasar, perlu ditinjau. **Muat lebih banyak** memakai kursor yang stabil.
 
 ### Isi percakapan
 Pesan masuk/keluar dengan **sumber**: *Pelanggan*, **TE One**, **WhatsApp Business App**, **History**, *AI (simulasi)*. Status keluar ditampilkan apa adanya: *Sedang dikirim / belum pasti*, *Diterima Meta*, *Terkirim*, *Diterima*, *Dibaca*, **Gagal** (dengan kategori), **BELUM PASTI**. Media yang tidak tersedia atau jenis yang belum didukung diberi penanda. **Catatan internal** tampil kuning bergaris putus dan **tidak pernah dikirim** ke pelanggan. Isi pesan dan nama berkas dirender sebagai teks biasa (tidak ada HTML).
+
+### Cari di dalam percakapan
+Ikon kaca pembesar di kepala percakapan membuka bar *Cari pesan*: penghitung "n dari total", panah ke hasil sebelumnya/berikutnya (Enter / Shift+Enter), Esc atau tombol tutup. Hasil di luar pesan yang sudah termuat dimuat otomatis, dengan tombol "Kembali ke pesan terbaru". Minimal 2 karakter.
 
 ### Panel informasi
 Status AI (+ batas aktivasi, riwayat, job simulasi), tim & PIC, pengalihan, penanda Lead Nyasar, kontak (nomor lengkap hanya di sini, untuk yang berhak), sumber lead, **riwayat kontak yang sama di channel lain — hanya channel yang Anda berizin**, aktivitas penting.
@@ -41,5 +45,6 @@ Polling 4 detik (ADR-0009): perubahan oleh admin lain terlihat tanpa refresh; je
 
 ## Batasan yang diketahui (jujur)
 - Belum diuji dengan Meta nyata maupun browser berbagai perangkat; E2E hanya Chromium.
-- Pesan lebih lama dari 100 terbaru dalam satu percakapan belum dapat digulir mundur di UI (API mendukung `before`).
+- Pesan lebih lama dari 100 terbaru dalam satu percakapan belum dapat digulir mundur di UI (API mendukung `before`); pencarian pesan dapat melompat ke pesan lama (ADR-0035).
+- Pencarian isi pesan memakai `ILIKE` tanpa indeks khusus (cukup untuk puluhan ribu pesan; perlu indeks trigram bila data jauh lebih besar). Sematan dan penanda belum dibaca di tab/perangkat lain milik Anda baru terlihat setelah daftar dimuat ulang.
 - Notifikasi suara/desktop belum ada.

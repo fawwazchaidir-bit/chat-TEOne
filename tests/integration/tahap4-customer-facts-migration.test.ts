@@ -1,6 +1,6 @@
 /**
- * Migrasi 0017 (Tahap 4 U19P-01, ADR-0036): `conversation_customer_facts` (memori data pelanggan per percakapan). Diuji pada DATABASE KOSONG dan pada
- * SNAPSHOT 0000–0016 + data contoh → 0017. Maju saja (expand-only: hanya CREATE TABLE + FK). Data SINTETIS.
+ * Migrasi 0019 (Tahap 4 U19P-01, ADR-0036): `conversation_customer_facts` (memori data pelanggan per percakapan). Diuji pada DATABASE KOSONG dan pada
+ * SNAPSHOT 0000–0018 + data contoh → 0019. Maju saja (expand-only: hanya CREATE TABLE + FK). Data SINTETIS.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -19,17 +19,17 @@ beforeEach(async () => { await resetDb(); });
 const SNAP = "teone_snap17";
 const url = (user: string, pw: string) => `postgres://${user}:${pw}@${TEST_DB_HOST}/${SNAP}`;
 const JOURNAL = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { idx: number; tag: string }[] };
-const SQL = readFileSync("drizzle/0017_tahap4_data_pelanggan_percakapan.sql", "utf8");
+const SQL = readFileSync("drizzle/0019_tahap4_data_pelanggan_percakapan.sql", "utf8");
 
-describe("@tahap-4 migrasi 0017 (data pelanggan per percakapan): berkas SQL", () => {
+describe("@tahap-4 migrasi 0019 (data pelanggan per percakapan): berkas SQL", () => {
   it("expand-only: SATU tabel baru + FK; tanpa DROP/TRUNCATE/RENAME/ALTER COLUMN/DML", () => {
     expect([...SQL.matchAll(/CREATE TABLE "(\w+)"/g)].map((m) => m[1])).toEqual(["conversation_customer_facts"]);
     expect(SQL).not.toMatch(/DROP (TABLE|COLUMN|CONSTRAINT)|TRUNCATE|RENAME|ALTER COLUMN|\bINSERT\b|\bDELETE FROM\b|\bUPDATE\s+"/i);
     expect([...SQL.matchAll(/ALTER TABLE "(\w+)"/g)].map((m) => m[1])).toEqual(["conversation_customer_facts"]); // tidak menyentuh tabel lama
   });
-  it("jurnal: 0017 berurutan setelah 0016", () => {
-    expect(JOURNAL.entries.find((e) => e.idx === 16)?.tag).toBe("0016_tahap4_notifikasi_eskalasi");
-    expect(JOURNAL.entries.find((e) => e.idx === 17)?.tag).toBe("0017_tahap4_data_pelanggan_percakapan");
+  it("jurnal: 0019 berurutan setelah 0018", () => {
+    expect(JOURNAL.entries.find((e) => e.idx === 18)?.tag).toBe("0018_tahap3_inbox_pin_belum_dibaca");
+    expect(JOURNAL.entries.find((e) => e.idx === 19)?.tag).toBe("0019_tahap4_data_pelanggan_percakapan");
   });
 });
 
@@ -40,7 +40,7 @@ async function seedConversation() {
   return (await ownerQuery("insert into conversations(contact_id, channel_id) values ($1,$2) returning id", [ct, ch])).rows[0].id as string;
 }
 
-describe("@tahap-4 migrasi 0017: database kosong", () => {
+describe("@tahap-4 migrasi 0019: database kosong", () => {
   it("satu baris per percakapan; panjang nilai dibatasi (nama ≤120, kota ≤60, kualifikasi ≤120; kosong ditolak); percakapan harus ada; cascade saat percakapan dihapus", async () => {
     const cv = await seedConversation();
     expect(await code("insert into conversation_customer_facts(conversation_id, nama, kota) values ($1,'Dewi','Bandung')", [cv])).toBe("ok");
@@ -51,6 +51,11 @@ describe("@tahap-4 migrasi 0017: database kosong", () => {
     expect(await code("update conversation_customer_facts set kualifikasi = $2 where conversation_id=$1", [cv, "a".repeat(121)])).toBe("23514");
     expect(await code("update conversation_customer_facts set nama = '' where conversation_id=$1", [cv])).toBe("23514");
     expect(await code("update conversation_customer_facts set nama = null, kota = null where conversation_id=$1", [cv])).toBe("ok"); // null = belum diketahui
+    // gerbang nama+kota (D-48): hitungan permintaan default 0, hanya 0–2
+    expect((await ownerQuery("select gate_requests from conversation_customer_facts where conversation_id=$1", [cv])).rows[0].gate_requests).toBe(0);
+    expect(await code("update conversation_customer_facts set gate_requests = 2 where conversation_id=$1", [cv])).toBe("ok");
+    expect(await code("update conversation_customer_facts set gate_requests = 3 where conversation_id=$1", [cv])).toBe("23514");
+    expect(await code("update conversation_customer_facts set gate_requests = -1 where conversation_id=$1", [cv])).toBe("23514");
     await ownerQuery("delete from conversations where id=$1", [cv]);
     expect((await ownerQuery("select count(*)::int n from conversation_customer_facts")).rows[0].n).toBe(0);
   });
@@ -60,7 +65,7 @@ describe("@tahap-4 migrasi 0017: database kosong", () => {
   });
 });
 
-describe("@tahap-4 migrasi 0017: snapshot 0000–0016 + data contoh → 0017", () => {
+describe("@tahap-4 migrasi 0019: snapshot 0000–0018 + data contoh → 0019", () => {
   it("data lama utuh; tabel baru dapat dipakai; diulang = idempoten", async () => {
     const admin = new Client({ connectionString: TEST_ADMIN_URL });
     await admin.connect();
@@ -72,12 +77,12 @@ describe("@tahap-4 migrasi 0017: snapshot 0000–0016 + data contoh → 0017", (
     await sup.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC; ALTER SCHEMA public OWNER TO teone_owner; GRANT USAGE ON SCHEMA public TO teone_app;");
     await sup.end();
 
-    const tmp = mkdtempSync(path.join(os.tmpdir(), "teone-mig17-"));
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "teone-mig19-"));
     try {
       mkdirSync(path.join(tmp, "meta"), { recursive: true });
-      const upTo16 = { ...JOURNAL, entries: JOURNAL.entries.filter((e) => e.idx <= 16) };
-      writeFileSync(path.join(tmp, "meta/_journal.json"), JSON.stringify(upTo16));
-      for (const e of upTo16.entries) cpSync(`drizzle/${e.tag}.sql`, path.join(tmp, `${e.tag}.sql`));
+      const upTo18 = { ...JOURNAL, entries: JOURNAL.entries.filter((e) => e.idx <= 18) };
+      writeFileSync(path.join(tmp, "meta/_journal.json"), JSON.stringify(upTo18));
+      for (const e of upTo18.entries) cpSync(`drizzle/${e.tag}.sql`, path.join(tmp, `${e.tag}.sql`));
       const pool = new Pool({ connectionString: url("teone_owner", "owner_test_pw"), max: 1 });
       await migrate(drizzle(pool), { migrationsFolder: tmp });
       await pool.query(`
