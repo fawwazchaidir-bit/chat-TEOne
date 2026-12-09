@@ -20,32 +20,47 @@ describe("@tahap-4 prompt U19P-01: aturan pertanyaan, sapaan, alamat", () => {
     const s = prompt();
     for (const must of ['sapaan bawaan "Bapak/Ibu"', 'WAJIB didahului "Pak"', "tanyakan keduanya dengan sopan dalam SATU pertanyaan", '"nama_pelanggan"']) expect(s, must).toContain(must);
   });
-  it("urutan pengumpulan data = keputusan pemilik D-47 (nama+kota → persyaratan dari SUMBER → harga/tautan terakhir); bukan lagi asumsi; aturan membalas salam ada", () => {
+  it("urutan pengumpulan data = keputusan pemilik D-48 (jawab yang ditanya + SATU pertanyaan persyaratan; bila tidak ditanya: persyaratan dari SUMBER → harga/tautan terakhir); bukan lagi asumsi; aturan membalas salam ada", () => {
     const s = prompt();
-    expect(s).toMatch(/keputusan pemilik D-47/);
-    expect(s).not.toMatch(/ASUMSI U19P-01|menunggu konfirmasi/);
-    const i1 = s.indexOf("LANGKAH 1"), i2 = s.indexOf("LANGKAH 2"), i3 = s.indexOf("LANGKAH 3");
-    expect(i1).toBeGreaterThan(-1);
-    expect(i2).toBeGreaterThan(i1);
-    expect(i3).toBeGreaterThan(i2);
-    expect(s).toMatch(/persyaratan dasar program HANYA dari kolom persyaratan di SUMBER/);
-    expect(s).toMatch(/harga dan tautan pendaftaran PALING AKHIR/);
+    expect(s).toMatch(/keputusan pemilik D-48/);
+    expect(s).not.toMatch(/D-47|ASUMSI U19P-01|menunggu konfirmasi/);
+    expect(s).toMatch(/jawab yang ditanya/);
+    expect(s).toMatch(/SATU pertanyaan persyaratan/);
+    expect(s).toMatch(/persyaratan dasar program dulu, HANYA dari kolom persyaratan di SUMBER/);
+    expect(s).toMatch(/harga serta tautan pendaftaran PALING AKHIR/);
     expect(s).toMatch(/salam/i);
   });
-  it("pelanggan LAMA (returning=true): urutan D-47 diganti 'langsung inti'; pelanggan baru (default/false) tetap memakai urutan; aturan 2, satu pertanyaan, dan larangan tanya ulang tetap ada", () => {
+  it("pelanggan LAMA (returning=true): gerbang+urutan D-48 diganti 'langsung inti'; pelanggan baru (default/false) tetap memakai urutan; aturan 2, satu pertanyaan, dan larangan tanya ulang tetap ada", () => {
     for (const extras of [{}, { returning: false }]) {
       const baru = prompt(cfg(), extras);
-      expect(baru).toContain("LANGKAH 1");
+      expect(baru).toContain("persyaratan dasar program dulu");
       expect(baru).not.toContain("PELANGGAN LAMA");
     }
     const lama = prompt(cfg(), { returning: true });
     expect(lama).toContain("PELANGGAN LAMA");
-    expect(lama).toMatch(/urutan pengumpulan data TIDAK berlaku/);
+    expect(lama).toMatch(/gerbang dan urutan pengumpulan data TIDAK berlaku/);
     expect(lama).toMatch(/Langsung jawab inti pesan pelanggan/);
-    expect(lama).not.toContain("LANGKAH 1");
+    expect(lama).not.toContain("persyaratan dasar program dulu");
     expect(lama).toContain("Harga dan tautan tetap hanya sesuai aturan 2");
     expect(lama).toContain("PALING BANYAK SATU pertanyaan"); // aturan 7 tidak ikut dilonggarkan
     expect(lama).toContain("JANGAN menanyakan data yang sudah ada");
+  });
+  it("gerbang D-48: keadaan 'terbuka' (sistem yang meminta nama+kota; model hanya klasifikasi/jawaban tertunda) dan 'selesai' (2× tanpa jawaban: sapa Bapak/Ibu, jangan minta lagi) punya aturan 7a sendiri; pelanggan lama menang atas gerbang", () => {
+    const terbuka = prompt(cfg(), { gate: "terbuka" });
+    expect(terbuka).toContain("GERBANG NAMA+KOTA (D-48)");
+    expect(terbuka).toMatch(/SISTEM sendiri yang mengirim permintaan nama\+kota/);
+    expect(terbuka).toMatch(/pertanyaan awal yang tertunda/);
+    const selesai = prompt(cfg(), { gate: "selesai" });
+    expect(selesai).toContain("GERBANG SELESAI (D-48)");
+    expect(selesai).toMatch(/JANGAN meminta nama atau kota lagi/);
+    const lama = prompt(cfg(), { returning: true, gate: "terbuka" });
+    expect(lama).toContain("PELANGGAN LAMA");
+    expect(lama).not.toContain("GERBANG NAMA+KOTA");
+  });
+  it("contohBalasan berplaceholder: prompt menjelaskan {nama}/{program}/… sebagai SLOT yang tidak disalin harfiah", () => {
+    const s = prompt(cfg({ contohBalasan: ["Terima kasih, Pak {nama}, {program} batch {kode_batch} berlangsung {tanggal}. Investasinya {investasi}; Pak {nama} sedang bersiap?"] }));
+    expect(s).toMatch(/SLOT yang Anda isi dari memori pelanggan dan SUMBER/);
+    expect(s).toContain("{investasi}");
   });
   it("aturan 2a: dengan alamatKantor model dilarang menyebut alamat 'akan disertakan/dikirim'; tanpa alamatKantor aturan 2a tidak muncul", () => {
     const withAddr = prompt(cfg({ alamatKantor: "Gedung Contoh 1" }));

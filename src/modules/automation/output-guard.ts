@@ -55,7 +55,7 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
 }
 
 /** Teks dari model: nilai sah dimasker, lalu seluruh aturan isi + gaya. */
-export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope, opts: { nama?: string | null; /** Data pelanggan yang SUDAH diketahui (memori + hasil validasi jawaban ini): menanyakannya lagi = `tanya_ulang`. */ known?: CustomerFacts; /** `sertakan_alamat=true`: teks model tidak boleh mengumumkan bahwa alamat akan disertakan. */ sertakanAlamat?: boolean } = {}): ValidationResult {
+export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope, opts: { nama?: string | null; /** Data pelanggan yang SUDAH diketahui (memori + hasil validasi jawaban ini): menanyakannya lagi = `tanya_ulang`. */ known?: CustomerFacts; /** Gerbang nama+kota SELESAI (D-48): nama/kota tidak boleh diminta lagi walau tidak diketahui. */ tutup?: readonly ("nama" | "kota")[]; /** `sertakan_alamat=true`: teks model tidak boleh mengumumkan bahwa alamat akan disertakan. */ sertakanAlamat?: boolean } = {}): ValidationResult {
   const m = maskAllowed(text, scope);
   if (!m.ok) return m;
   const r = validateAnswerText(m.text, cfg);
@@ -63,7 +63,7 @@ export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" |
   const sapaan = checkSapaanNama(m.text, opts.nama); // D-38: nama pelanggan selalu didahului Pak/Bu
   if (!sapaan.ok) return sapaan;
   // U19P-01 (ADR-0036): mutu pertanyaan. Diperiksa pada teks yang sudah dimasker (nilai sah → penanda netral); semuanya dapat diperbaiki SEKALI (FIXABLE_RULES).
-  const ulang = checkTanyaUlang(m.text, opts.known ?? {});
+  const ulang = checkTanyaUlang(m.text, opts.known ?? {}, opts.tutup ?? []);
   if (!ulang.ok) return ulang;
   const tumpuk = checkPertanyaanBertumpuk(m.text);
   if (!tumpuk.ok) return tumpuk;

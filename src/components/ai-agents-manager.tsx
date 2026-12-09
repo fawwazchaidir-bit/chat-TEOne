@@ -165,6 +165,13 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                     <input id="cf-alamat" value={form.alamatKantor} maxLength={300} placeholder="Kosong = alamat tidak diberikan, pertanyaan alamat dieskalasi" onChange={(e) => setF("alamatKantor", e.target.value)} />
                     <p className="small muted">Disisipkan <strong>sistem</strong> persis seperti ditulis di sini saat pelanggan menanyakan alamat; model tidak menerima atau menulis alamat. Tanpa URL, email, atau nominal Rp.</p>
                   </Section>
+                  <Section id="ag-gerbang" icon="file" title="Gerbang nama + kota (D-48)" sub="Pelanggan baru ditanya nama dan kota lebih dulu. Teks dikirim KODE persis seperti ditulis di sini, bukan oleh model.">
+                    <label htmlFor="cf-gerbang1">Teks permintaan ke-1</label>
+                    <textarea id="cf-gerbang1" rows={2} maxLength={300} value={form.teksTanyaNamaKota} onChange={(e) => setF("teksTanyaNamaKota", e.target.value)} />
+                    <label htmlFor="cf-gerbang2">Teks permintaan ke-2 (ulang)</label>
+                    <textarea id="cf-gerbang2" rows={2} maxLength={300} value={form.teksTanyaNamaKotaUlang} onChange={(e) => setF("teksTanyaNamaKotaUlang", e.target.value)} />
+                    <p className="small muted">Wajib terisi untuk diterbitkan: satu baris, berupa pertanyaan, tanpa angka, tautan, nominal, email, atau janji waktu. Dikecualikan dari batas gaya model tetapi tetap melewati penjaga akhir dan semua pemeriksaan sebelum kirim. Setelah 2 permintaan tanpa jawaban, pelanggan dijawab dengan sapaan &quot;Bapak/Ibu&quot;. Kosong = gerbang tidak aktif (versi lama). Pelanggan lama (riwayat &gt; 30 hari) tidak terkena gerbang.</p>
+                  </Section>
                   <Section id="ag-spec" icon="file" title="Agent Spec" sub="Instruksi perilaku agent. Fakta program (harga, jadwal, link) tidak ditulis di sini — hanya dari Kartu Program/Jadwal Aktif.">
                     <label htmlFor="cf-instruksi">Instruksi</label>
                     <textarea id="cf-instruksi" rows={14} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />

@@ -131,26 +131,26 @@ describe("@tahap-4 U19P-01 kriteria 2 (U19-prod): salam dibalas, satu pertanyaan
   });
 });
 
-describe("@tahap-4 U19P-01 / D-47: urutan pengumpulan data hanya untuk pelanggan baru", () => {
-  it("pelanggan baru (belum ada riwayat) → prompt memuat urutan D-47 (LANGKAH 1–3), tanpa blok PELANGGAN LAMA", async () => {
+describe("@tahap-4 U19P-01 / D-48: urutan pengumpulan data hanya untuk pelanggan baru", () => {
+  it("pelanggan baru (belum ada riwayat) → prompt memuat urutan D-48 (persyaratan dulu, harga terakhir), tanpa blok PELANGGAN LAMA", async () => {
     const x = await buildWorld();
     const t = await turn(x, () => jawab("Halo, Bapak/Ibu. Boleh tahu nama dan kota asal Bapak/Ibu?"), "Halo, mau tanya KPK-CONTOH");
     const p = sysPrompt(t.p.seen[0]!);
-    expect(p).toContain("LANGKAH 1");
+    expect(p).toContain("persyaratan dasar program dulu");
     expect(p).not.toContain("PELANGGAN LAMA");
   });
   it("riwayat kontak > 30 hari (pesan lama di percakapan ini) → prompt memuat PELANGGAN LAMA dan tidak memuat urutan; riwayat < 30 hari tetap pelanggan baru", async () => {
     const x = await buildWorld();
     const t1 = await turn(x, () => jawab("Halo, Bapak/Ibu. Ada yang bisa dibantu?"), "Halo kak");
-    expect(sysPrompt(t1.p.seen[0]!)).toContain("LANGKAH 1");
+    expect(sysPrompt(t1.p.seen[0]!)).toContain("persyaratan dasar program dulu");
     await ownerQuery("update messages set received_at = received_at - interval '10 days' where conversation_id = $1", [t1.conv]); // < 30 hari: masih baru
     const t2 = await turn(x, () => jawab("Jadwal KPK-CONTOH tersedia. Ada yang lain?"), "Mau tanya jadwal KPK-CONTOH");
-    expect(sysPrompt(t2.p.seen[0]!)).toContain("LANGKAH 1");
+    expect(sysPrompt(t2.p.seen[0]!)).toContain("persyaratan dasar program dulu");
     await ownerQuery("update messages set received_at = received_at - interval '40 days' where conversation_id = $1", [t2.conv]);
     const t3 = await turn(x, () => jawab("Jadwal KPK-CONTOH tersedia. Ada yang lain?"), "Mau tanya jadwal KPK-CONTOH lagi");
     const p3 = sysPrompt(t3.p.seen[0]!);
     expect(p3).toContain("PELANGGAN LAMA");
-    expect(p3).not.toContain("LANGKAH 1");
+    expect(p3).not.toContain("persyaratan dasar program dulu");
     expect(t3.r).toMatchObject({ status: "selesai" });
   });
   it("pelanggan lama tetap tunduk guard kode: pertanyaan bertumpuk tetap diperbaiki (aturan kode tidak dilonggarkan)", async () => {
@@ -164,7 +164,7 @@ describe("@tahap-4 U19P-01 / D-47: urutan pengumpulan data hanya untuk pelanggan
   });
 });
 
-describe("@tahap-4 U19P-01 / D-47: isReturningCustomer — sumber riwayat (review: waktu asli, lintas percakapan, pesan gagal, kontak lain)", () => {
+describe("@tahap-4 U19P-01 / D-48: isReturningCustomer — sumber riwayat (review: waktu asli, lintas percakapan, pesan gagal, kontak lain)", () => {
   const msg = (conv: string, ch: string, o: { dir?: "masuk" | "keluar"; source?: string; history?: boolean; status?: string | null; providerAgo?: string | null; receivedAgo?: string } = {}) => ownerQuery(
     `insert into messages(conversation_id, channel_id, direction, source, type, body, provider_ts, received_at, status, is_history)
      values($1,$2,$3,$4,'text','pesan lama (CONTOH)', ${o.providerAgo ? `now() - interval '${o.providerAgo}'` : "null"}, now() - interval '${o.receivedAgo ?? "0 seconds"}', $5, $6)`,

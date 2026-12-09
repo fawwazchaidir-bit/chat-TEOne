@@ -12,6 +12,7 @@ import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateR
 import type { AgentRuntime, BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
+import { composeGate, gateConfigured, type GateInfo } from "./gerbang";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 
@@ -40,7 +41,7 @@ export type ServedInfo = { model: string | null; provider: string | null; prompt
 /** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
 export type RepairInfo = { runId: string | null; served: ServedInfo; /** Pemakaian panggilan perbaikan yang gagal tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. */ failed?: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts }
+  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts; /** Gerbang nama+kota (D-48): teks = permintaan resmi dari KODE (bukan teks model); pemanggil nyata menaikkan hitungan di transaksi yang sama dengan pencatatan pesan */ gate?: GateInfo }
   | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan tervalidasi (bila ada) walau jawaban ditahan: nilai itu tetap diketik pelanggan. */ facts?: CustomerFacts }
   | { kind: "batas_biaya"; runId: string | null };
 
@@ -56,7 +57,7 @@ function pickModel(i: DecideInput): string {
 /** Kalimat koreksi untuk perbaikan SATU kali (ditulis kode; tidak memuat isi pelanggan kecuali nama yang sudah tervalidasi pada sapaan). */
 function correctionFor(rule: string, nama: string | null, known: CustomerFacts): string {
   if (rule === "sapaan_nama") return `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}")`;
-  if (rule === "tanya_ulang") return `menanyakan kembali data pelanggan yang SUDAH diketahui (${Object.keys(known).join(", ") || "-"}). Tulis ulang SATU objek JSON dengan isi yang sama, tanpa menanyakan data itu lagi; bila perlu bertanya, tanyakan SATU kelompok data lain yang belum diketahui, atau tanpa pertanyaan`;
+  if (rule === "tanya_ulang") return `menanyakan kembali data pelanggan yang SUDAH diketahui atau yang sudah 2 kali diminta (${Object.keys(known).join(", ") || "-"}; nama dan kota tidak boleh diminta lagi bila gerbang selesai). Tulis ulang SATU objek JSON dengan isi yang sama, tanpa menanyakan data itu lagi; bila perlu bertanya, tanyakan SATU kelompok data lain yang belum diketahui, atau tanpa pertanyaan`;
   if (rule === "pertanyaan_bertumpuk") return `memuat pertanyaan yang meminta lebih dari satu kelompok data. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi PALING BANYAK SATU pertanyaan yang meminta SATU kelompok data saja (nama + kota asal boleh bersama; jangan menambah jabatan, kualifikasi, tempat kerja, jumlah peserta, dll.)`;
   if (rule === "alamat_diumumkan") return `menyebut bahwa alamat akan disertakan/dikirim. Tulis ulang SATU objek JSON dengan isi yang sama tanpa menyebut alamat sama sekali (sistem yang menambahkan baris alamat); teks cukup menjawab bagian lain atau berisi satu pertanyaan lanjutan`;
   return `melanggar aturan gaya "${rule}". Tulis ulang SATU objek JSON dengan isi yang sama tetapi mematuhi batas gaya`;
@@ -90,6 +91,22 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   if (decision.kind === "eskalasi") derived = deriveCustomerFacts({ nama: decision.data.nama, kota: decision.data.kota, kualifikasi: decision.data.kualifikasi }, customerTexts);
   if (decision.kind === "eskalasi") return hold(`eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
 
+  // ── Gerbang nama+kota (D-48): pelanggan baru yang nama/kotanya belum lengkap dan permintaannya belum 2× ⇒ yang terkirim HANYA teks permintaan dari KODE; teks model dibuang (tanpa harga/tanggal/tautan/alamat/brief) ──
+  const gateOn = !!ctx.gate && gateConfigured(rt.config);
+  let tutup: ("nama" | "kota")[] = [];
+  if (gateOn && decision.kind === "jawab") {
+    const dg = deriveCustomerFacts({ nama: decision.namaPelanggan, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
+    derived = dg;
+    const knownG = mergeFacts(ctx.facts, dg);
+    const g = composeGate({ config: rt.config, known: knownG, requests: ctx.gate!.requests, customerTexts });
+    if (g) {
+      const gf = guardFinal(g.text, buildScope([], false)); // teks resmi tetap melewati penjaga akhir (bukan batas gaya model)
+      if (!gf.ok) return hold(`gerbang:teks_ditolak:${gf.rule}`);
+      return { kind: "jawab", text: g.text, link: null, brief: null, runId: out.runId, repairRunId: null, served, repair: null, facts: dg, gate: g.info };
+    }
+    if (!knownG.nama || !knownG.kota) tutup = [...(knownG.nama ? [] : ["nama" as const]), ...(knownG.kota ? [] : ["kota" as const])]; // gerbang selesai (2×): nama/kota tidak diminta lagi
+  }
+
   // ── penjaga keluaran: nilai harga/tautan hanya dari baris terbuka KODE yang dinyatakan model ──
   const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
   const sampleOk = getEnv().APP_ENV !== "production";
@@ -109,7 +126,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   derived = deriveCustomerFacts({ nama, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
   const known = mergeFacts(ctx.facts, derived);
   const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
-  const guardOpts = { nama: namaCek, known, sertakanAlamat: decision.sertakanAlamat };
+  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;

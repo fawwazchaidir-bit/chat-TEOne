@@ -84,6 +84,22 @@ export async function loadCustomerFacts(conversationId: string, ex: Executor = g
   return { ...(r.nama ? { nama: r.nama } : {}), ...(r.kota ? { kota: r.kota } : {}), ...(r.kualifikasi ? { kualifikasi: r.kualifikasi } : {}) };
 }
 
+/** Jumlah permintaan nama+kota yang sudah dikirim gerbang (D-48) pada percakapan ini (0–2). Baris tidak ada ⇒ 0. */
+export async function loadGateRequests(conversationId: string, ex: Executor = getDb()): Promise<number> {
+  const [r] = await ex.select({ n: conversationCustomerFacts.gateRequests }).from(conversationCustomerFacts).where(eq(conversationCustomerFacts.conversationId, conversationId));
+  return r?.n ?? 0;
+}
+
+/**
+ * Menaikkan hitungan permintaan gerbang (maks. 2) — dipanggil KODE dalam transaksi yang SAMA dengan pencatatan pesan permintaan (titik komit), sehingga hitungan hanya naik bila pesan benar-benar
+ * tercatat (kunci idempotensi pesan mencegah naik ganda). Membuat baris bila belum ada (tanpa nilai data). Tidak menulis audit nilai.
+ */
+export async function bumpGateRequests(conversationId: string, ex: Executor = getDb()): Promise<void> {
+  const t = conversationCustomerFacts;
+  await ex.insert(t).values({ conversationId, gateRequests: 1 })
+    .onConflictDoUpdate({ target: t.conversationId, set: { gateRequests: sql`LEAST(${t.gateRequests} + 1, 2)`, updatedAt: sql`now()` } });
+}
+
 /** Menyimpan (upsert) data TERVALIDASI: nilai baru menimpa, kolom tanpa nilai baru tidak diubah. Kosong ⇒ tidak menulis apa pun. Tidak menulis audit (nilai = data pribadi; AGENTS §9). */
 export async function saveCustomerFacts(conversationId: string, facts: CustomerFacts, ex: Executor = getDb()): Promise<boolean> {
   if (!hasFacts(facts)) return false;

@@ -135,6 +135,12 @@ with q(ord, line) as (
       and r.created_at >= date_trunc('month', now() at time zone o.timezone) at time zone o.timezone
   union all select 620, 'batas_biaya_tercapai total=' || count(*) || ' belum_selesai=' || count(*) filter (where resolved_at is null) || '|' || coalesce(max(to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')), '-') from ai_budget_trips
 
+  -- 640 memori data pelanggan + hitungan gerbang nama+kota D-48 (HANYA boolean/hitungan; nilai nama/kota/kualifikasi TIDAK dicetak). Butuh image yang memuat migrasi 0019 (PR #70).
+  union all select 640, 'memori_pelanggan percakapan=' || left(conversation_id::text, 8) || '|nama_terisi=' || (nama is not null) || ' kota_terisi=' || (kota is not null) || ' kualifikasi_terisi=' || (kualifikasi is not null) || ' gate_requests=' || gate_requests
+    from conversation_customer_facts
+  union all select 641, 'gerbang_terkirim_jendela ' || (metadata->'gerbang'->>'kind') || ' ke-' || (metadata->'gerbang'->>'request') || '|' || count(*)
+    from audit_log where action = 'ai_reply.committed' and metadata->'gerbang' is not null and occurred_at > now() - :'jendela'::interval group by metadata->'gerbang'->>'kind', metadata->'gerbang'->>'request'
+
   -- 700 audit dalam jendela (aksi + hasil saja)
   union all select 700, 'audit ' || action || ' ' || result || '|' || count(*) from audit_log where occurred_at > now() - :'jendela'::interval group by action, result
   union all select 701, 'audit_total_seumur|' || count(*) from audit_log

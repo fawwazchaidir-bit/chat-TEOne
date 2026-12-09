@@ -26,7 +26,7 @@ import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
 import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
-import { saveCustomerFacts } from "./customer-facts";
+import { bumpGateRequests, saveCustomerFacts } from "./customer-facts";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -164,9 +164,10 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       if (ins.length === 0) return { stop: { reason: "sudah_dikirim_sebelumnya", action: "batal" } };
       const messageId = (ins[0] as { id: string }).id;
       await saveCustomerFacts(chk.conv.id, d.facts ?? {}, tx); // ADR-0036: memori data pelanggan (hanya nilai tervalidasi), satu transaksi dengan pencatatan jawaban
+      if (d.gate) await bumpGateRequests(chk.conv.id, tx); // D-48: hitungan permintaan nama+kota naik HANYA bila pesan permintaan tercatat (kunci idempotensi mencegah naik ganda)
       await tx.update(automationJobs).set({ status: "dikirim", outboundMessageId: messageId, updatedAt: new Date(), lockedUntil: null }).where(eq(automationJobs.id, job.id));
       await writeAudit(tx, { ...AI_ACTOR, action: "ai_reply.committed", objectType: "automation_job", objectId: job.id, metadata: {
-        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, checks: chk.passed, validasi: "lolos",
+        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, ...(d.gate ? { gerbang: d.gate } : {}), checks: chk.passed, validasi: "lolos",
       } });
       return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key } };
     });

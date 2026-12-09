@@ -94,10 +94,11 @@ export function checkPertanyaanBertumpuk(text: string): QuestionViolation {
 }
 
 /** `tanya_ulang`: kalimat permintaan menanyakan data yang SUDAH diketahui (nama/kota/kualifikasi pada memori). */
-export function checkTanyaUlang(text: string, known: CustomerFacts): QuestionViolation {
+export function checkTanyaUlang(text: string, known: CustomerFacts, tutup: readonly ("nama" | "kota")[] = []): QuestionViolation {
+  // `tutup` = gerbang nama+kota SELESAI (D-48): 2× diminta tanpa jawaban ⇒ nama/kota tidak boleh diminta lagi walau datanya tidak ada.
   for (const s of splitSentences(text)) {
     const asked = groupsAsked(s);
-    for (const k of ["nama", "kota", "kualifikasi"] as const) if (known[k] && asked.includes(k)) return { ok: false, rule: "tanya_ulang", detail: k };
+    for (const k of ["nama", "kota", "kualifikasi"] as const) if ((known[k] || (k !== "kualifikasi" && tutup.includes(k))) && asked.includes(k)) return { ok: false, rule: "tanya_ulang", detail: k };
   }
   return { ok: true };
 }
