@@ -20,8 +20,10 @@ export const gateConfigured = (c: Pick<AgentConfigV1, "teksTanyaNamaKota" | "tek
 /** Sapaan untuk nama yang SUDAH tervalidasi: "Pak"/"Bu" hanya bila pelanggan sendiri menuliskannya di depan nama (tidak menebak jenis kelamin); jika tidak, "Bapak/Ibu" (D-38). */
 export function salutationFor(nama: string, customerTexts: readonly string[]): string {
   const esc = nama.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  for (const t of customerTexts) {
-    const m = new RegExp(`(?<![\\p{L}])(pak|bapak|bu|ibu)\\s+${esc}(?![\\p{L}])`, "iu").exec(t.normalize("NFKC"));
+  // Penyebutan TERAKHIR yang menang (pelanggan yang mengoreksi sebutan "Pak" → "Bu" harus diikuti); teks berurutan dari yang terlama.
+  for (let i = customerTexts.length - 1; i >= 0; i--) {
+    const all = [...customerTexts[i]!.normalize("NFKC").matchAll(new RegExp(`(?<![\\p{L}])(pak|bapak|bu|ibu)\\s+${esc}(?![\\p{L}])`, "giu"))];
+    const m = all.at(-1);
     if (m) return /^(?:pak|bapak)$/i.test(m[1]!) ? "Pak" : "Bu";
   }
   return "Bapak/Ibu";

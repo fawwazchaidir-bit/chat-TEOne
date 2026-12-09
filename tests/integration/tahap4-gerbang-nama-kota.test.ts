@@ -280,3 +280,51 @@ describe("@tahap-4 contohBalasan Chelsea (disetujui pemilik): contoh berpenanda 
     expect(t.p.seen).toHaveLength(2);
   });
 });
+
+describe("@tahap-4 gerbang D-48 — perbaikan temuan review (kompensasi hitungan, pesan baru saat model berjalan, sapaan terakhir)", () => {
+  it("kirim GAGAL PASTI (Meta menolak, http400) → jatah dikembalikan: hitungan kembali 0 dan permintaan berikutnya tetap teks ke-1 (bukan ke-2)", async () => {
+    const x = await gateWorld(); void x;
+    mock.sendMode = "http400";
+    const t1 = await turn(() => jawab("x", HARGA), "Berapa harga KPK-CONTOH?");
+    expect(t1.r.status).toBe("gagal");
+    expect((await q("select status from messages where conversation_id=$1 and direction='keluar'", [t1.conv])).map((r) => r.status)).toEqual(["gagal"]);
+    expect(await gateCount(t1.conv)).toBe(0);
+    mock.sendMode = "ok";
+    await turn(() => jawab("x", HARGA), "Halo, ada yang bisa bantu?");
+    expect(lastBody()).toBe(KE1);
+    expect(await gateCount(t1.conv)).toBe(1);
+  });
+  it("kirim BELUM PASTI (timeout; mungkin sudah diterima) → hitungan TETAP naik (kontrak #5: tanpa retry buta, tidak diulang sebagai permintaan baru)", async () => {
+    const x = await gateWorld(); void x;
+    mock.sendMode = "timeout";
+    const t1 = await turn(() => jawab("x", HARGA), "Berapa harga KPK-CONTOH?");
+    expect(t1.r.status).toBe("belum_pasti");
+    expect(await gateCount(t1.conv)).toBe(1);
+  });
+  it("pesan pelanggan baru masuk SELAMA model berjalan (mis. nama+kota) → teks permintaan basi dibatalkan (digantikan_pesan_baru): 0 pesan terkirim, hitungan tidak naik; job pesan baru lalu dijawab dengan keadaan terbaru", async () => {
+    const x = await gateWorld(); void x;
+    await inbound({ text: "Berapa harga KPK-CONTOH?" });
+    const conv = await convId((await q("select id from channels order by created_at limit 1"))[0]!.id as string);
+    const job1 = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' order by created_at desc limit 1", [conv]))[0]!.id as string;
+    await ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [job1]);
+    const base = createMockProvider(() => jawab("x", HARGA));
+    let injected = false;
+    const slow: AiProvider = { ...base, complete: async (req: CompletionRequest) => { if (!injected) { injected = true; await inbound({ text: "Saya Budi dari Medan" }); } return base.complete(req); } } as AiProvider;
+    const r = await runAutomationJob(job1, { provider: slow });
+    expect(r).toMatchObject({ status: "dibatalkan" });
+    expect((await q("select status_reason from automation_jobs where id=$1", [job1]))[0]!.status_reason).toBe("digantikan_pesan_baru");
+    expect(answerSends()).toHaveLength(0);
+    expect(await gateCount(conv)).toBeUndefined();
+    const job2 = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' and id<>$2 order by created_at desc limit 1", [conv, job1]))[0]!.id as string;
+    await ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [job2]);
+    const p2 = prov(() => jawab("Terima kasih, Pak Budi, KPK-CONTOH batch B-1 berlangsung 20-22 Jan 2099. Investasinya Rp9.999.999; Pak Budi pengurus koperasi?", { ...HARGA, sertakan_tautan: false, nama_pelanggan: "Budi", kota_pelanggan: "Medan" }));
+    expect(await runAutomationJob(job2, { provider: p2.provider })).toMatchObject({ status: "selesai" });
+    expect(answerSends().map(bodyOf)).toEqual(["Terima kasih, Pak Budi, KPK-CONTOH batch B-1 berlangsung 20-22 Jan 2099. Investasinya Rp9.999.999; Pak Budi pengurus koperasi?"]);
+  });
+  it("sapaan: penyebutan TERAKHIR menang ('Saya Pak Rina' lalu 'Maaf, saya Bu Rina' → Bu)", async () => {
+    const { salutationFor } = await import("@/modules/automation/gerbang");
+    expect(salutationFor("Rina", ["Saya Pak Rina", "Maaf, saya Bu Rina"])).toBe("Bu");
+    expect(salutationFor("Rina", ["Saya Bu Rina, eh Pak Rina"])).toBe("Pak");
+    expect(salutationFor("Rina", ["Nama saya Rina"])).toBe("Bapak/Ibu");
+  });
+});

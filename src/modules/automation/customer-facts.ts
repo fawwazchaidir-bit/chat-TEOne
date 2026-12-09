@@ -100,6 +100,15 @@ export async function bumpGateRequests(conversationId: string, ex: Executor = ge
     .onConflictDoUpdate({ target: t.conversationId, set: { gateRequests: sql`LEAST(${t.gateRequests} + 1, 2)`, updatedAt: sql`now()` } });
 }
 
+/**
+ * Kompensasi (temuan review D-48): pesan permintaan gerbang yang GAGAL PASTI terkirim (status `gagal`: tanpa panggilan ke Meta atau ditolak, mis. batas laju/jendela/kill switch) tidak
+ * boleh menghabiskan jatah 2× — pelanggan belum pernah menerimanya. Turun 1 (min. 0). TIDAK dipanggil untuk `belum_pasti` (mungkin sudah terkirim; kontrak #5: tanpa retry buta).
+ */
+export async function revertGateRequest(conversationId: string, ex: Executor = getDb()): Promise<void> {
+  const t = conversationCustomerFacts;
+  await ex.update(t).set({ gateRequests: sql`GREATEST(${t.gateRequests} - 1, 0)`, updatedAt: sql`now()` }).where(eq(t.conversationId, conversationId));
+}
+
 /** Menyimpan (upsert) data TERVALIDASI: nilai baru menimpa, kolom tanpa nilai baru tidak diubah. Kosong ⇒ tidak menulis apa pun. Tidak menulis audit (nilai = data pribadi; AGENTS §9). */
 export async function saveCustomerFacts(conversationId: string, facts: CustomerFacts, ex: Executor = getDb()): Promise<boolean> {
   if (!hasFacts(facts)) return false;

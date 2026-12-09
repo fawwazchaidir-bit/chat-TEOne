@@ -47,7 +47,7 @@ Dicatat **per pesan** di berkas bukti (teks balasan boleh disalin, P-6): (1) ≤
 **Teks resmi (Chelsea; dikirim KODE persis, tanpa harga/tanggal/tautan/alamat/brief):**
 - **Ke-1:** "Halo Bapak/Ibu, perkenalkan saya Chelsea dari Admisi Trilogika Edutama, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?" (18 kata; **tidak** dihitung pelanggaran batas 15 kata).
 - **Ke-2:** "Mohon maaf, Bapak/Ibu, agar informasinya tepat kami perlu berkenalan dulu 🙏 Boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?".
-- Data sebagian: hanya nama → "Terima kasih, <Pak|Bu|Bapak/Ibu> <nama> 🙏 Boleh tahu … dari kota mana?"; hanya kota → "Terima kasih 🙏 Boleh tahu dengan Bapak/Ibu siapa?". Dihitung sebagai permintaan berikutnya. Batas **2 permintaan**; pesan berikutnya dijawab model dengan "Bapak/Ibu".
+- Data sebagian: hanya nama → "Terima kasih, <Pak|Bu|Bapak/Ibu> <nama> 🙏 Boleh tahu … dari kota mana?" (🙏 hanya bila emoji agent mengizinkannya — Chelsea: ya); hanya kota → "Terima kasih 🙏 Boleh tahu dengan Bapak/Ibu siapa?". Dihitung sebagai permintaan berikutnya. Batas **2 permintaan**; pesan berikutnya dijawab model dengan "Bapak/Ibu".
 
 **Fakta yang membatasi pengujian nyata (jujur).** Gerbang hanya tampak pada **percakapan baru** (satu percakapan per pasangan kontak–channel, AGENTS §6.2) dan **hitungan/ memori tidak dapat di-reset** tanpa mengubah data staging — itu **dilarang** (tidak boleh memalsukan data, AGENTS §3.8). Konsekuensi: setiap nomor uji hanya dapat mengamati **satu** rangkaian gerbang. Nomor uji yang sudah memberi nama+kota (mis. …4062 sesudah U1) **melewati gerbang** pada skenario berikutnya — itu perilaku yang diharapkan (jawaban langsung), bukan kegagalan, dan dicatat apa adanya (q4 `memori_pelanggan … nama_terisi=true kota_terisi=true`).
 
