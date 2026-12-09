@@ -354,8 +354,19 @@ export async function getOptions(ctx: Ctx) {
 }
 
 // ───────────── agent CONTOH (hanya non-production) ─────────────
-const SAMPLE_AGENTS: { name: string; peran: string; sapaan: string; instruksi: string }[] = [
-  { name: "Chelsea — Admisi", peran: "Admisi: membantu calon peserta memahami program dan pendaftaran (CONTOH).", sapaan: "Bapak/Ibu", instruksi: "CONTOH. Jawab hanya dari sumber yang diizinkan. Jika tidak ada di sumber, eskalasi ke tim." },
+/** Teks RESMI gerbang nama+kota D-48 (disetujui pemilik) dan contoh balasan berplaceholder untuk Chelsea CONTOH. Placeholder diisi dari data resmi oleh model; contoh hanya memandu gaya. */
+export const CHELSEA_GERBANG = {
+  teksTanyaNamaKota: "Halo Bapak/Ibu, perkenalkan saya Chelsea dari Admisi Trilogika Edutama, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?",
+  teksTanyaNamaKotaUlang: "Mohon maaf, Bapak/Ibu, agar informasinya tepat kami perlu berkenalan dulu 🙏 Boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?",
+} as const;
+export const CHELSEA_CONTOH_BALASAN: readonly string[] = [
+  "Terima kasih, Pak {nama}, {program} batch {kode_batch} berlangsung {tanggal} {metode}. Investasinya {investasi}; saat ini Pak {nama} pengurus koperasi atau sedang bersiap?",
+  "Terima kasih, Bu {nama}, {program} batch {kode_batch} berlangsung {tanggal} {metode}. Investasinya {investasi} dengan DP {dp}; Bu {nama} bekerja di dapur atau usaha pangan apa?",
+  "Terima kasih, Bu {nama} 🙏 Boleh tahu Bu {nama} dari kota mana?",
+  "Baik, Bapak/Ibu, {program} batch {kode_batch} berlangsung {tanggal} {metode}. Investasinya {investasi}; Bapak/Ibu sudah menjadi pengurus koperasi atau sedang bersiap?",
+];
+const SAMPLE_AGENTS: { name: string; peran: string; sapaan: string; instruksi: string; extra?: Record<string, unknown> }[] = [
+  { name: "Chelsea — Admisi", peran: "Admisi: membantu calon peserta memahami program dan pendaftaran (CONTOH).", sapaan: "Bapak/Ibu", instruksi: "CONTOH. Jawab hanya dari sumber yang diizinkan. Jika tidak ada di sumber, eskalasi ke tim.", extra: { ...CHELSEA_GERBANG, contohBalasan: [...CHELSEA_CONTOH_BALASAN] } },
   { name: "Agent Hotline — contoh", peran: "Hotline: pertanyaan dan keluhan peserta yang sedang mengikuti program (CONTOH).", sapaan: "Bapak/Ibu", instruksi: "CONTOH. Catat kategori keluhan lalu eskalasi ke tim. Jangan menjanjikan waktu." },
   { name: "Agent Uji Kedua", peran: "Agent uji untuk membuktikan pemisahan knowledge (CONTOH).", sapaan: "Bapak/Ibu", instruksi: "CONTOH. Hanya memakai knowledge yang diizinkan agent ini." },
 ];
@@ -369,7 +380,7 @@ export async function createSampleAgents(ctx: Ctx) {
     for (const s of SAMPLE_AGENTS) {
       const [ex] = await tx.select({ id: aiAgents.id }).from(aiAgents).where(sql`lower(${aiAgents.name}) = lower(${s.name})`);
       if (ex) { skipped.push(s.name); continue; }
-      const config = agentConfigV1.parse({ skema: "agent-v1", peran: s.peran, identitas: "Agen CONTOH Trilogika Edutama", bahasa: "Bahasa Indonesia", nada: "Resmi, ramah, dan sopan", sapaan: s.sapaan, emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, instruksi: s.instruksi, eskalasi: [{ alasan: "default", timId: null }] });
+      const config = agentConfigV1.parse({ skema: "agent-v1", peran: s.peran, identitas: "Agen CONTOH Trilogika Edutama", bahasa: "Bahasa Indonesia", nada: "Resmi, ramah, dan sopan", sapaan: s.sapaan, emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, instruksi: s.instruksi, eskalasi: [{ alasan: "default", timId: null }], ...(s.extra ?? {}) });
       const [ag] = await tx.insert(aiAgents).values({ name: s.name, status: "aktif", isSample: true, createdBy: ctx.user.id, updatedBy: ctx.user.id }).returning({ id: aiAgents.id });
       await tx.insert(aiAgentVersions).values({ agentId: ag!.id, versionNo: 1, status: "draft", config, changeNote: "Agent CONTOH", createdBy: ctx.user.id });
       created.push(s.name);

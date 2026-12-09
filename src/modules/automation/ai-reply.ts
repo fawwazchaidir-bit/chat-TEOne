@@ -26,6 +26,7 @@ import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
 import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
+import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -146,7 +147,8 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     // ── Keputusan (ai-decide.ts; dipakai bersama simulator): model → penjaga keluaran → brief/tautan oleh kode → pemeriksaan akhir ──
     const d = await decideReply({ rt, ctx, provider: deps.provider, now: now(), purpose: "jawab", onRun: (patch) => mergePayload(job.id, patch) });
     if (d.kind === "batas_biaya") return await cancelJob(job, "batas_biaya");
-    if (d.kind === "tahan") return await holdForAdmin(job, d.reason, d.extra, d.model); // ringkasan model HANYA ke ai_escalations.summary, tidak ke audit (AGENTS §9)
+    // Data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan; kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
+    if (d.kind === "tahan") { await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false); return await holdForAdmin(job, d.reason, d.extra, d.model); } // ringkasan model HANYA ke ai_escalations.summary, tidak ke audit (AGENTS §9)
     const { text: finalText, link: linkInfo, brief: briefInfo, repairRunId } = d;
     const out = { runId: d.runId };
 
@@ -156,14 +158,22 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
       const chk = await checkPreconditions(tx, job, p, true, now);
       if (!chk.ok) return { stop: { reason: chk.reason, action: chk.action } };
+      // D-48 (temuan review): keputusan gerbang dibuat dari keadaan SEBELUM model berjalan (memori, hitungan). Bila pelanggan mengirim pesan baru selama model berjalan (mis. memberi nama+kota), teks
+      // permintaan akan basi dan menanyakan data yang baru diberikan: batalkan tanpa kirim; job pesan baru (berurutan per percakapan) memuat keadaan terbaru.
+      if (d.gate) {
+        const [newerNow] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, chk.conv.id), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${job.triggerMessageId})`)).limit(1);
+        if (newerNow) return { stop: { reason: "digantikan_pesan_baru", action: "batal" } };
+      }
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
         .onConflictDoNothing({ target: messages.idempotencyKey }).returning({ id: messages.id });
       if (ins.length === 0) return { stop: { reason: "sudah_dikirim_sebelumnya", action: "batal" } };
       const messageId = (ins[0] as { id: string }).id;
+      await saveCustomerFacts(chk.conv.id, d.facts ?? {}, tx); // ADR-0036: memori data pelanggan (hanya nilai tervalidasi), satu transaksi dengan pencatatan jawaban
+      if (d.gate) await bumpGateRequests(chk.conv.id, tx); // D-48: hitungan permintaan nama+kota naik bila pesan permintaan tercatat (kunci idempotensi mencegah naik ganda); dikembalikan bila pengiriman gagal PASTI (lihat di bawah)
       await tx.update(automationJobs).set({ status: "dikirim", outboundMessageId: messageId, updatedAt: new Date(), lockedUntil: null }).where(eq(automationJobs.id, job.id));
       await writeAudit(tx, { ...AI_ACTOR, action: "ai_reply.committed", objectType: "automation_job", objectId: job.id, metadata: {
-        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, checks: chk.passed, validasi: "lolos",
+        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, ...(d.gate ? { gerbang: d.gate } : {}), checks: chk.passed, validasi: "lolos",
       } });
       return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key } };
     });
@@ -178,6 +188,8 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       messageId, channelId: job.channelId, conversationId, conn, to, kind: "text", text: finalText, idempotencyKey: key, actor: AI_ACTOR, auditObject: "automation",
       preSend: async () => ((await checkAutomation({ channelId: job.channelId, feature: job.feature, chatId: conversationId })).blocked ? "kill_switch" : null),
     });
+    // D-48: gagal PASTI (tidak pernah diterima pelanggan) ⇒ jatah permintaan dikembalikan; belum_pasti tetap terhitung (tanpa retry buta).
+    if (d.gate && res.status === "gagal") await revertGateRequest(conversationId).catch(() => undefined);
     const status = res.status === "belum_pasti" ? "belum_pasti" : res.status === "gagal" ? (res.errorCategory === "kill_switch" ? "dibatalkan" : "gagal") : "selesai";
     await setJob(job.id, { status, statusReason: res.errorCategory ?? null });
     return { status, reason: res.errorCategory ?? undefined };

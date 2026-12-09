@@ -47,7 +47,9 @@ type W = Awaited<ReturnType<typeof world>>;
 const config = (team: string, o: Record<string, unknown> = {}) => ({
   skema: "agent-v1", peran: "Admisi (CONTOH)", identitas: "Agen CONTOH", bahasa: "Bahasa Indonesia", nada: "Resmi dan ramah", sapaan: "Bapak/Ibu",
   emoji: { mode: "terbatas", diizinkan: ["😊", "🙏"] }, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 },
-  instruksi: "Jawab hanya dari sumber yang diizinkan; bila tidak ada, eskalasi.", eskalasi: [{ alasan: "default", timId: team }], ...o,
+  instruksi: "Jawab hanya dari sumber yang diizinkan; bila tidak ada, eskalasi.", eskalasi: [{ alasan: "default", timId: team }],
+  // D-48: teks gerbang nama+kota wajib terisi agar dapat diterbitkan (CONTOH).
+  teksTanyaNamaKota: "Halo Bapak/Ibu, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", teksTanyaNamaKotaUlang: "Mohon maaf, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", ...o,
 });
 const detail = async (c: C, id: string) => (await c.get(`/api/v1/ai-agents/${id}`)).body;
 /** Agent lengkap TERBIT (v1) lewat jalur API nyata. */
@@ -257,7 +259,7 @@ describe("@tahap-4 agents: agent, nama (= data), versi draft → terbit", () => 
     const blocked = await w.both.post(`/api/v1/ai-agents/${a}/publish`);
     expect([blocked.status, blocked.body.error.code]).toEqual([400, "BELUM_LENGKAP"]);
     expect((await w.both.get("/api/v1/ai-agents")).body.items[0].configKind).toBe("legacy");
-    const filled = { ...d.draft.config, peran: "Admisi (CONTOH)", sapaan: "Bapak/Ibu", instruksi: "Jawab dari sumber yang diizinkan.", eskalasi: [{ alasan: "default", timId: w.team }] };
+    const filled = { ...d.draft.config, peran: "Admisi (CONTOH)", sapaan: "Bapak/Ibu", instruksi: "Jawab dari sumber yang diizinkan.", eskalasi: [{ alasan: "default", timId: w.team }], teksTanyaNamaKota: "Halo Bapak/Ibu, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", teksTanyaNamaKotaUlang: "Mohon maaf, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?" };
     expect((await w.both.put(`/api/v1/ai-agents/${a}/draft`, { config: filled, baseSha: d.editBaseSha })).status).toBe(200);
     d = await detail(w.both, a);
     expect(d.draft).toMatchObject({ kind: "v1", legacy: null, config: { rujukan: { sha256: sha } } });
@@ -349,7 +351,7 @@ describe("@tahap-4 agents: pilihan sumber (sisi AGENT) + akses dua arah ujung-ke
     const X = ids["Chelsea — Admisi"]!, Y = ids["Agent Uji Kedua"]!;
     for (const id of [X, Y]) {   // lengkapi tim eskalasi pada draft v1 lalu terbitkan
       const d = await detail(w.both, id);
-      expect((await w.both.put(`/api/v1/ai-agents/${id}/draft`, { config: { ...d.draft.config, eskalasi: [{ alasan: "default", timId: w.team }] }, baseSha: d.editBaseSha })).status).toBe(200);
+      expect((await w.both.put(`/api/v1/ai-agents/${id}/draft`, { config: { ...d.draft.config, teksTanyaNamaKota: d.draft.config.teksTanyaNamaKota || "Halo Bapak/Ibu, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", teksTanyaNamaKotaUlang: d.draft.config.teksTanyaNamaKotaUlang || "Mohon maaf, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", eskalasi: [{ alasan: "default", timId: w.team }] }, baseSha: d.editBaseSha })).status).toBe(200);
     }
     const sharedBoth = await rawKnowledge("Profil lembaga", "Profil lembaga: pendaftaran gelombang berikutnya dibuka.");
     const sharedOnlyX = await rawKnowledge("Hanya untuk X", "Rahasia internal X: pendaftaran gelombang khusus.");
@@ -360,7 +362,7 @@ describe("@tahap-4 agents: pilihan sumber (sisi AGENT) + akses dua arah ujung-ke
     // Y mencoba memilih semuanya: sumber khusus X ditolak; sisanya dipilih tetapi hanya yang diizinkan yang terbaca
     expect((await setSources(w.both, Y, [], [sharedBoth, sharedOnlyX, ownX])).body.error.code).toBe("SUMBER_BUKAN_MILIK");
     expect((await setSources(w.both, Y, [], [sharedBoth, sharedOnlyX])).status).toBe(200);
-    for (const id of [X, Y]) expect((await w.both.post(`/api/v1/ai-agents/${id}/publish`)).status, id).toBe(200);
+    for (const id of [X, Y]) { const r = await w.both.post(`/api/v1/ai-agents/${id}/publish`); expect(r.status, JSON.stringify(r.body)).toBe(200); }
     const titles = async (agent: string) => (await searchForAgent(agent, "pendaftaran gelombang", { allowSample: true, limit: 8 })).map((h) => h.title).sort();
     expect(await titles(X)).toEqual(["Hanya untuk X", "Milik X", "Profil lembaga"]);
     expect(await titles(Y)).toEqual(["Profil lembaga"]); // Y memilih "Hanya untuk X" tetapi sumber tidak mengizinkannya

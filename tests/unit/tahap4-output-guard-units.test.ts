@@ -81,7 +81,8 @@ describe("@tahap-4 output-guard: aturan isi tambahan (promo, nama sheet) dan per
     for (const t of ["Pelatihan berlangsung online.", "Jumlah peserta fleksibel.", "Silakan lihat jadwalnya ya."]) expect(validateAnswerText(t, CFG).ok, t).toBe(true);
   });
   it("hanya pelanggaran GAYA yang dapat diperbaiki sekali; pelanggaran isi tidak", () => {
-    expect([...FIXABLE_RULES].sort()).toEqual(["emoji_tidak_diizinkan", "kalimat_terlalu_panjang", "sapaan_nama", "terlalu_banyak_kalimat", "terlalu_banyak_pertanyaan", "terlalu_panjang"]);
+    // U19P-01 (ADR-0036): daftar bertambah tiga aturan mutu pertanyaan (tanya_ulang, pertanyaan_bertumpuk, alamat_diumumkan); aturan yang sudah ada tidak berubah.
+    expect([...FIXABLE_RULES].sort()).toEqual(["alamat_diumumkan", "emoji_tidak_diizinkan", "kalimat_terlalu_panjang", "pertanyaan_bertumpuk", "sapaan_nama", "tanya_ulang", "terlalu_banyak_kalimat", "terlalu_banyak_pertanyaan", "terlalu_panjang"]);
     for (const r of ["url_dari_model", "nominal_dari_model", "teks_internal", "janji_waktu", "data_pribadi", "promo_atau_kuota", "nama_sheet_internal", "nominal_tidak_sesuai", "url_tidak_sesuai"]) expect(FIXABLE_RULES.has(r), r).toBe(false);
   });
   it("validateContentOnly: tanpa batas gaya (banyak kalimat/emoji lolos) tetapi aturan isi tetap", () => {

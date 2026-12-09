@@ -6,10 +6,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ESCALATION_REASONS, REASON_LABEL, agentConfigV1, configSha, defaultConfig, identityDenialProblems, parseConfig, publishChecks, type AgentConfigV1 } from "@/modules/ai-agents";
+import { ESCALATION_REASONS, REASON_LABEL, agentConfigV1, configSha, defaultConfig, gerbangTeksProblem, identityDenialProblems, parseConfig, publishChecks, type AgentConfigV1 } from "@/modules/ai-agents";
 
 const T = randomUUID();
-const good = (o: Partial<AgentConfigV1> = {}): AgentConfigV1 => agentConfigV1.parse({ skema: "agent-v1", peran: "Admisi (CONTOH)", sapaan: "Bapak/Ibu", instruksi: "Jawab hanya dari sumber yang diizinkan.", eskalasi: [{ alasan: "default", timId: T }], ...o });
+const good = (o: Partial<AgentConfigV1> = {}): AgentConfigV1 => agentConfigV1.parse({ skema: "agent-v1", peran: "Admisi (CONTOH)", sapaan: "Bapak/Ibu", instruksi: "Jawab hanya dari sumber yang diizinkan.", eskalasi: [{ alasan: "default", timId: T }], teksTanyaNamaKota: "Halo Bapak/Ibu, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", teksTanyaNamaKotaUlang: "Mohon maaf, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", ...o });
 const check = (c: unknown, teams: string[] = [T]) => publishChecks(parseConfig(c), new Set(teams));
 
 describe("@tahap-4 agents: skema konfigurasi agent-v1", () => {
@@ -136,5 +136,41 @@ describe("@tahap-4 agents: batas modul (AGENTS.md §5, ADR-0017)", () => {
       expect(/\bfetch\s*\(|XMLHttpRequest|node:(http|https|net|dns|child_process)/.test(src), `${f} memakai jaringan/proses`).toBe(false);
       for (const ch of src) { const c = ch.codePointAt(0)!; expect((c < 0x20 && c !== 9 && c !== 10) || (c >= 0x7f && c <= 0x9f) || c === 0xfeff || (c >= 0x200b && c <= 0x200f) || c === 0xa0, `${f} U+${c.toString(16)}`).toBe(false); }
     }
+  });
+});
+
+describe("@tahap-4 agents: teks gerbang nama+kota D-48 ikut publishChecks", () => {
+  const OFFICIAL1 = "Halo Bapak/Ibu, perkenalkan saya Chelsea dari Admisi Trilogika Edutama, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?";
+  const OFFICIAL2 = "Mohon maaf, Bapak/Ibu, agar informasinya tepat kami perlu berkenalan dulu 🙏 Boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?";
+  it("kedua teks resmi Chelsea sah; konfigurasi lengkap dapat diterbitkan", () => {
+    expect(check(good({ teksTanyaNamaKota: OFFICIAL1, teksTanyaNamaKotaUlang: OFFICIAL2 })).problems).toEqual([]);
+    expect(gerbangTeksProblem(OFFICIAL1, "x")).toBeNull();
+    expect(gerbangTeksProblem(OFFICIAL2, "x")).toBeNull();
+  });
+  it("teks resmi ke-1 = 18 kata dan satu kalimat (rujukan batas gaya tidak berlaku, tetapi panjangnya tercatat)", () => {
+    expect(OFFICIAL1.split(/\s+/).length).toBe(18);
+    expect((OFFICIAL1.match(/[.!?]/g) ?? []).length).toBe(1);
+  });
+  it("kosong (default) → tidak dapat diterbitkan; masing-masing teks diperiksa", () => {
+    const kosong = check(good({ teksTanyaNamaKota: "", teksTanyaNamaKotaUlang: "" })).problems;
+    expect(kosong.some((p) => p.includes("ke-1") && p.includes("wajib diisi"))).toBe(true);
+    expect(kosong.some((p) => p.includes("ke-2") && p.includes("wajib diisi"))).toBe(true);
+  });
+  it("teks tanpa tanda tanya, bermuatan angka/harga/tautan/email/janji waktu/penanda {…}, banyak baris, atau > 300 karakter ditolak", () => {
+    const bad = (t: string) => gerbangTeksProblem(t, "T");
+    expect(bad("Boleh tahu namanya.")).toMatch(/pertanyaan/);
+    expect(bad("Harga mulai 1999000, boleh tahu nama?")).toMatch(/angka/);
+    expect(bad("Kunjungi www.contoh.id, boleh tahu nama?")).toMatch(/tautan/);
+    expect(bad("Investasi Rp satu juta, boleh tahu nama?")).toMatch(/nominal/);
+    expect(bad("Hubungi admin@contoh, boleh tahu nama?")).toMatch(/email/);
+    expect(bad("Kami segera dihubungi, boleh tahu nama?")).toMatch(/waktu/);
+    expect(bad("Halo {nama}, boleh tahu nama?")).toMatch(/penanda/);
+    expect(bad("Halo\nboleh tahu nama?")).toMatch(/satu baris/);
+    expect(bad(`${"a".repeat(300)}?`)).toMatch(/300/);
+  });
+  it("skema memberi default kosong (versi lama tetap terbaca → gerbang mati sampai diterbitkan ulang)", () => {
+    const c = agentConfigV1.parse({ skema: "agent-v1", peran: "x", sapaan: "Bapak/Ibu", instruksi: "y", eskalasi: [{ alasan: "default", timId: T }] });
+    expect(c.teksTanyaNamaKota).toBe("");
+    expect(c.teksTanyaNamaKotaUlang).toBe("");
   });
 });

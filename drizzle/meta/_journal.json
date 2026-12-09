@@ -134,6 +134,13 @@
       "when": 1796714787803,
       "tag": "0018_tahap3_inbox_pin_belum_dibaca",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796784839185,
+      "tag": "0019_tahap4_data_pelanggan_percakapan",
+      "breakpoints": true
     }
   ]
 }
