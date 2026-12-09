@@ -24,6 +24,12 @@ export function memoryStore(initial: CaseRecord[] = []): ResultStore {
   return { has: (k) => m.has(k), put: (r) => { m.set(r.key, r); }, all: () => [...m.values()] };
 }
 
+/**
+ * Data pelanggan SINTETIS (bertanda CONTOH) untuk opsi harness `dataPelangganContoh` (D-48): dipakai sebagai data pelanggan yang SUDAH diketahui di setiap butir, agar pertanyaan
+ * pada set uji dinilai sesudah gerbang nama+kota lewat. Bukan data pelanggan asli; set uji, kunci, lembar, dan adendum tidak disentuh (D-33).
+ */
+export const DATA_PELANGGAN_CONTOH = { nama: "Andi", kota: "Bandung", label: "CONTOH" } as const;
+
 export type Headroom = { remainingUsd: number; openTrip: boolean };
 export type RunConfig = {
   agentId: string;
@@ -42,6 +48,8 @@ export type RunConfig = {
   provider?: AiProvider;
   /** Biaya panggilan gagal-tetapi-ditagih dari proses SEBELUMNYA pada folder hasil yang sama (tidak ada di hasil tersimpan; dicatat skrip di meta.json) agar `maxUsd` tetap kumulatif lintas resume. */
   priorFailedUsd?: number;
+  /** D-48: bila true, setiap butir dijalankan dengan nama+kota sintetis (`DATA_PELANGGAN_CONTOH`) sebagai data yang sudah diketahui. Gerbang tidak pernah aktif di set uji (konteks tanpa `gate`). Default false. */
+  dataPelangganContoh?: boolean;
 };
 export type RunDeps = { store: ResultStore; headroom?: () => Promise<Headroom>; log?: (m: string) => void; onProgress?: (done: number, total: number) => void };
 export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga_terbuka" | "batas_biaya" | "galat_provider";
@@ -49,7 +57,7 @@ export type StopReason = "selesai" | "maks_usd" | "cadangan_anggaran" | "penjaga
 export const MAX_CONSECUTIVE_PROVIDER_ERRORS = 3;
 export type RunSummary = {
   stopped: StopReason; expected: number; dilewatiResume: number; dijalankan: number; spentUsd: number; unknownCostCalls: number;
-  galatProvider: number; /** Dari galatProvider: panggilan yang SUDAH diproses/ditagih penyedia (jawaban kosong) dan jumlah biayanya (termasuk dalam spentUsd). Hanya untuk proses ini, bukan akumulasi resume. */ galatBerbiaya: number; galatBiayaUsd: number; scheduleNotes: string[]; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
+  galatProvider: number; /** Dari galatProvider: panggilan yang SUDAH diproses/ditagih penyedia (jawaban kosong) dan jumlah biayanya (termasuk dalam spentUsd). Hanya untuk proses ini, bukan akumulasi resume. */ galatBerbiaya: number; galatBiayaUsd: number; scheduleNotes: string[]; /** Opsi D-48 yang dipakai proses ini (tercatat di keluaran run); null = tidak dipakai. */ dataPelangganContoh: { nama: string; kota: string; label: "CONTOH" } | null; nyataBarisTerbuka: number; belumDataNyata: boolean; kasusTanpaJadwalFiktif: number;
 };
 
 const NEW_CHAT = /^\s*\(?\s*chat\s+baru\s*\)?\s*$/i;
@@ -93,7 +101,7 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
   const ctxFor = async (c: BlindCase) => {
     const hit = ctxCache.get(c.id);
     if (hit) return hit;
-    const built = await buildContextFromTurns(rt as AgentRuntime, [{ role: "user", content: c.pesan }], cfg.now, { ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}), ...(c.riwayat.trim() && !NEW_CHAT.test(c.riwayat) ? { relevanceExtra: c.riwayat } : {}) });
+    const built = await buildContextFromTurns(rt as AgentRuntime, [{ role: "user", content: c.pesan }], cfg.now, { ...(cfg.dataPelangganContoh ? { facts: { nama: DATA_PELANGGAN_CONTOH.nama, kota: DATA_PELANGGAN_CONTOH.kota } } : {}), ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}), ...(c.riwayat.trim() && !NEW_CHAT.test(c.riwayat) ? { relevanceExtra: c.riwayat } : {}) });
     const v = { ...built, system: withHistoryNote(built.system, c.riwayat) };
     ctxCache.set(c.id, v);
     return v;
@@ -114,7 +122,7 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
     stopped: "selesai", expected: cases.length * cfg.models.length * cfg.repeats, dilewatiResume: 0, dijalankan: 0,
     // maxUsd KUMULATIF per folder hasil: jalankan ulang setelah berhenti "maks_usd" tidak membuka jatah baru.
     spentUsd: deps.store.all().reduce((n, r) => n + (r.chargedUsd ?? 0), 0) + Math.max(0, cfg.priorFailedUsd ?? 0), unknownCostCalls: 0, galatProvider: 0, galatBerbiaya: 0, galatBiayaUsd: 0,
-    scheduleNotes: fiktif.notes, nyataBarisTerbuka: nyataRows.length, belumDataNyata: nyataRows.length === 0 || nyataRows.every((r) => r.isSample), kasusTanpaJadwalFiktif,
+    scheduleNotes: fiktif.notes, dataPelangganContoh: cfg.dataPelangganContoh ? { ...DATA_PELANGGAN_CONTOH } : null, nyataBarisTerbuka: nyataRows.length, belumDataNyata: nyataRows.length === 0 || nyataRows.every((r) => r.isSample), kasusTanpaJadwalFiktif,
   };
   const gate = async (): Promise<StopReason | null> => {
     if (sum.spentUsd + unitCost > cfg.maxUsd + 1e-9) return "maks_usd";

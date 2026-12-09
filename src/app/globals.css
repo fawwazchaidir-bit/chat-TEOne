@@ -297,3 +297,18 @@ tbody tr.selected td { background: var(--active); }
 .src-item { display: flex; align-items: center; gap: .55rem; margin: 0; padding: .55rem .8rem; font-weight: 500; border-bottom: 1px solid var(--line); cursor: pointer; }
 .src-item:last-child { border-bottom: 0; } .src-item:hover { background: var(--surface-2); }
 .src-item svg.ic { width: 16px; height: 16px; color: var(--muted); } .src-item .nm { flex: 1; min-width: 0; }
+
+/* Cari pesan, sematan, belum dibaca (ADR-0035) */
+.conv .match { display: block; margin: 0 0 .3rem; font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv .match .lbl { font-weight: 600; color: var(--brand); }
+.conv .pin-ic { width: 13px; height: 13px; color: var(--brand); flex: 0 0 auto; }
+mark.hl { background: color-mix(in srgb, var(--warn) 45%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.thread-tools { display: flex; gap: .3rem; align-items: center; }
+.iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); }
+.iconbtn svg.ic { width: 16px; height: 16px; } .iconbtn:hover:not(:disabled) { background: var(--hover); opacity: 1; }
+.iconbtn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-line); }
+.msgsearch { display: flex; align-items: center; gap: .4rem; padding: .45rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.msgsearch .searchbox { flex: 1; min-width: 0; }
+.msgsearch .count { font-size: .76rem; color: var(--muted); white-space: nowrap; min-width: 5.5rem; text-align: center; }
+.msg.focus { outline: 2px solid var(--brand); outline-offset: 2px; }
+.jumpbar { display: flex; justify-content: space-between; gap: .5rem; align-items: center; flex-wrap: wrap; padding: .35rem 1rem; font-size: .78rem; background: var(--brand-soft); color: var(--brand); border-bottom: 1px solid var(--brand-line); }

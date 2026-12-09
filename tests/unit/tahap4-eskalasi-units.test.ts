@@ -91,7 +91,7 @@ describe("@tahap-4 eskalasi: pesan pengantar per alasan (D-15/D-30)", () => {
   });
   it("konfigurasi agent: pesan per alasan opsional; pesan tidak sah menghalangi penerbitan", () => {
     const team = "11111111-1111-4111-8111-111111111111";
-    const base = { skema: "agent-v1", peran: "Admisi", bahasa: "Bahasa Indonesia", sapaan: "Bapak/Ibu", instruksi: "Jawab dari sumber.", eskalasi: [{ alasan: "default", timId: team }] };
+    const base = { skema: "agent-v1", peran: "Admisi", bahasa: "Bahasa Indonesia", sapaan: "Bapak/Ibu", instruksi: "Jawab dari sumber.", eskalasi: [{ alasan: "default", timId: team }], teksTanyaNamaKota: "Halo Bapak/Ibu, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?", teksTanyaNamaKotaUlang: "Mohon maaf, boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?" };
     expect(agentConfigV1.safeParse({ ...base, eskalasi: [{ alasan: "default", timId: team, pesan: "Kami teruskan ke tim {tim}." }] }).success).toBe(true);
     expect(agentConfigV1.safeParse({ ...base, eskalasi: [{ alasan: "default", timId: team, pesan: "x".repeat(301) }] }).success).toBe(false);
     const parsed = parseConfig({ ...base, eskalasi: [{ alasan: "default", timId: team }, { alasan: "keluhan", timId: team, pesan: "Dibalas dalam 1 jam." }] });

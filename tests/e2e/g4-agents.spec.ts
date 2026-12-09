@@ -49,11 +49,18 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     await expect(detail.getByText("Draft belum dapat diterbitkan:")).toBeVisible(); // masih kosong
     await expect(detail.getByRole("button", { name: "Terbitkan v1" })).toBeDisabled();
 
+    // D-48: dua teks gerbang nama + kota wajib terisi agar draft dapat diterbitkan (publishChecks)
+    const isiGerbang = async () => {
+      await page.getByLabel("Teks permintaan ke-1").fill("Selamat datang di Trilogika Edutama (CONTOH). Boleh tahu dengan Bapak/Ibu siapa dan dari kota mana?");
+      await page.getByLabel("Teks permintaan ke-2 (ulang)").fill("Mohon maaf, agar informasinya tepat kami perlu berkenalan dulu. Boleh tahu dengan Bapak/Ibu siapa dan dari kota apa?");
+    };
+
     // D-10: instruksi yang menyuruh menyangkal sebagai AI → terdeteksi, tidak dapat diterbitkan
     const fill = async (instruksi: string) => {
       await page.getByLabel("Peran", { exact: true }).fill("Admisi (CONTOH)");
       await page.getByLabel("Sapaan").fill("Bapak/Ibu");
       await page.getByLabel("Instruksi", { exact: true }).fill(instruksi);
+      await isiGerbang();
       await page.getByLabel("Bawaan (semua alasan lain)").selectOption({ label: "Tim Kemitraan E2E" });
       await page.getByRole("button", { name: "Simpan draft" }).click();
       await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
@@ -76,6 +83,7 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     const d2 = page.getByLabel("Agent Agent Uji Kedua");
     await expect(d2).toBeVisible();
     await page.getByLabel("Bawaan (semua alasan lain)").selectOption({ label: "Tim Kemitraan E2E" });
+    await isiGerbang();
     await page.getByRole("button", { name: "Simpan draft" }).click();
     await expect(page.getByText("Konfigurasi disimpan sebagai draft.")).toBeVisible();
     await d2.getByRole("button", { name: "Terbitkan v1" }).click();

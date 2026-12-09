@@ -106,7 +106,7 @@ describe("@tahap-4 simulator: kode yang SAMA dengan pipeline nyata", () => {
     const real = strip(read("src/modules/automation/ai-reply.ts"));
     expect(real.match(/decideReply\(/g) ?? []).toHaveLength(1);
     expect(real).toMatch(/decideReply\(\{[^}]*purpose:\s*"jawab"/);
-    expect(strip(read("src/modules/automation/ai-context.ts"))).toMatch(/return buildContextFromTurns\(rt, turns, now\)/); // pipeline nyata merakit lewat fungsi yang sama
+    expect(strip(read("src/modules/automation/ai-context.ts"))).toMatch(/return buildContextFromTurns\(rt, turns, now(?:, \{ facts(?:, returning)?(?:, gate)? \})?\)/); // pipeline nyata merakit lewat fungsi yang sama
   });
 
   it("simulator memakai pemetaan eskalasi yang SAMA dengan pipeline (escalationReasonFor/targetTeamId dari escalation-route.ts; tidak ada salinan)", () => {

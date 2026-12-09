@@ -282,8 +282,11 @@ describe("@tahap-4 pipeline jawaban AI (butir 10/13): satu-satunya pemanggil apl
     const d = (s: string) => decide.indexOf(s);
     const iRun = d("await run([");
     const iValidate = d("guardAnswer(teks");
-    const iFinal = d("guardFinal(");
-    for (const [n, i] of Object.entries({ iRun, iValidate, iFinal })) expect(i, n).toBeGreaterThan(-1);
+    const iFinal = decide.lastIndexOf("guardFinal("); // D-48: guardFinal juga dipakai untuk teks resmi gerbang (lebih awal); yang diurutkan di sini = pemeriksaan akhir jalur jawaban model
+    const iGate = d("composeGate(");
+    for (const [n, i] of Object.entries({ iRun, iValidate, iFinal, iGate })) expect(i, n).toBeGreaterThan(-1);
+    expect(iRun).toBeLessThan(iGate); // gerbang D-48 hanya setelah klasifikasi model dan SEBELUM teks model diperiksa/dikirim
+    expect(iGate).toBeLessThan(iValidate);
     expect(iRun).toBeLessThan(iValidate);
     expect(iValidate).toBeLessThan(iFinal);
   });
