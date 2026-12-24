@@ -196,6 +196,23 @@ describe("@tahap-4 simulator: hasil dan sumber", () => {
     expect(mock.sends()).toHaveLength(0);
   });
 
+  it("U7-01 (ADR-0037): keluhan yang dipilih model sebagai bantuan_pendaftaran → simulator memakai kode yang SAMA: alasan akhir keluhan, alasan pilihan model + ID penanda tampil dan masuk audit (tanpa isi chat)", async () => {
+    const x = await world();
+    const ctx = await ctxFor({ superAdmin: true });
+    const r = await sim(ctx, x, "Link kelas belum saya terima", { provider: prov(() => eskalasi("bantuan_pendaftaran", "RINGKASAN-UNIK-U7")).provider });
+    if (r.outcome.kind !== "eskalasi") throw new Error("harus eskalasi");
+    expect(r.outcome).toMatchObject({ reason: "keluhan", trigger: "eskalasi_model:keluhan", alasanModel: "bantuan_pendaftaran", penandaKeluhan: ["belum_terima"] });
+    expect(r.outcome.intro).toBe(renderIntro("keluhan", "Tim Admisi (CONTOH)"));
+    const audit = JSON.stringify(await q("select metadata from audit_log where action='ai_simulator.run' and object_id=$1", [x.agent.id]));
+    expect(audit).toContain("bantuan_pendaftaran");
+    expect(audit).toContain("belum_terima");
+    expect(audit).not.toMatch(/Link kelas|RINGKASAN-UNIK-U7/);
+    const neg = await sim(ctx, x, "Saya belum daftar, caranya bagaimana?", { provider: prov(() => eskalasi("bantuan_pendaftaran")).provider });
+    if (neg.outcome.kind !== "eskalasi") throw new Error("harus eskalasi");
+    expect(neg.outcome.reason).toBe("bantuan_pendaftaran");
+    expect(neg.outcome).not.toHaveProperty("alasanModel");
+  });
+
   it("rencana notifikasi menghitung penerima aktif tim tujuan dan konfigurasi (tanpa mengirim)", async () => {
     const x = await world();
     const ch = x.w.chA.id;
