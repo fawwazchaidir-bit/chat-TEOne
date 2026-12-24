@@ -30,10 +30,12 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
   { gate: 3, decision: "LANJUT TERBATAS", date: "3 Des 2026", tag: "tahap-3-diterima-terbatas" },
   // Tag & backup titik-kembali Gate 4 belum dibuat (gate-4.md, 24 Des 2026).
   { gate: 4, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
+  // Gate 5: keputusan pemilik 24 Des 2026 (gate-5.md); kode Tahap 5 menunggu merge PR #79, tag & backup belum dibuat.
+  { gate: 5, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
 ];
 
 /** Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4). */
-export const CURRENT_STAGE = 4;
+export const CURRENT_STAGE = 5;
 
 export type ModuleStatusRow = {
   module: string;
@@ -133,7 +135,7 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     flag: "labels_pipelines",
     status: "belum",
     evidence: [],
-    note: "Belum ada kode. Dikerjakan setelah Gate 4.",
+    note: "Kode belum di main: menunggu merge PR #79 (flag tetap mati).",
   },
   {
     module: "Template & follow-up",
