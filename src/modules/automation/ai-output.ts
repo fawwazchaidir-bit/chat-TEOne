@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { ESCALATION_REASONS, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
 import { redactText } from "@/modules/ai-agents";
+import { containsLinkLike, FREE_CLAIM_RE, moneyMentionsIn } from "@/modules/shared/fact-text";
 import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-summary";
 
 export const MAX_ANSWER_CHARS = 1000;
@@ -23,7 +24,7 @@ export type SapaanTebakan = "Pak" | "Bu";
 export const sapaanTebakanOf = (v: unknown): SapaanTebakan | undefined => (v === "Pak" || v === "Bu" ? v : undefined);
 
 export type ModelDecision =
-  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string; /** Kota/kualifikasi yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan sebelum disimpan, ADR-0036). */ kotaPelanggan?: string; kualifikasiPelanggan?: string; /** Tebakan sapaan dari NAMA (R70-05; D-38 pilihan (i)): hanya "Pak" atau "Bu", divalidasi KODE sebagai enum (nilai lain = tidak ada). Tidak ada kuncinya bila model tidak menebak. */ sapaanPelanggan?: SapaanTebakan }
+  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; /** G4I-03: minta KODE menyisipkan baris persyaratan resmi dari Kartu Program (model tidak menulis isinya) */ sertakanPersyaratan: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string; /** Kota/kualifikasi yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan sebelum disimpan, ADR-0036). */ kotaPelanggan?: string; kualifikasiPelanggan?: string; /** Tebakan sapaan dari NAMA (R70-05; D-38 pilihan (i)): hanya "Pak" atau "Bu", divalidasi KODE sebagai enum (nilai lain = tidak ada). Tidak ada kuncinya bila model tidak menebak. */ sapaanPelanggan?: SapaanTebakan }
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
@@ -38,6 +39,7 @@ const answerSchema = z.object({
   sertakan_tautan: z.boolean().optional(),
   kirim_brief: z.boolean().optional(),
   sertakan_alamat: z.boolean().optional(),
+  sertakan_persyaratan: z.boolean().optional(), // G4I-03: persyaratan resmi disisipkan KODE dari Kartu Program; model tidak menulis isinya
   nama_pelanggan: z.string().max(80).nullable().optional(),
   kota_pelanggan: z.unknown().optional(), // bidang memori OPSIONAL: nilai buruk (terlalu panjang/bukan teks) tidak boleh menggagalkan jawaban; KODE yang menyaring (customer-facts)
   kualifikasi_pelanggan: z.unknown().optional(),
@@ -64,7 +66,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(textOf(ans.data.kota_pelanggan) ? { kotaPelanggan: textOf(ans.data.kota_pelanggan) } : {}), ...(textOf(ans.data.kualifikasi_pelanggan) ? { kualifikasiPelanggan: textOf(ans.data.kualifikasi_pelanggan) } : {}), ...(sapaanTebakanOf(ans.data.sapaan_pelanggan) ? { sapaanPelanggan: sapaanTebakanOf(ans.data.sapaan_pelanggan) } : {}) };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, sertakanPersyaratan: ans.data.sertakan_persyaratan === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(textOf(ans.data.kota_pelanggan) ? { kotaPelanggan: textOf(ans.data.kota_pelanggan) } : {}), ...(textOf(ans.data.kualifikasi_pelanggan) ? { kualifikasiPelanggan: textOf(ans.data.kualifikasi_pelanggan) } : {}), ...(sapaanTebakanOf(ans.data.sapaan_pelanggan) ? { sapaanPelanggan: sapaanTebakanOf(ans.data.sapaan_pelanggan) } : {}) };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
@@ -183,14 +185,18 @@ export function checkSapaanNama(text: string, nama: string | null | undefined): 
 export function validateContentOnly(text: string, o: { trustedTemplate?: boolean } = {}): ValidationResult {
   const t = text.trim();
   if (t.length === 0) return { ok: false, rule: "kosong" };
-  if (URL_RE.test(t)) return { ok: false, rule: "url_dari_model" };
+  // G4I-04: teks yang ditulis MODEL diperiksa dengan pemeriksa bersama (tautan bentuk apa pun; nominal non-"Rp"; kata klaim harga). Teks susunan KODE dari template pemilik (trustedTemplate)
+  // tetap memakai pola lama agar template yang sudah ada tidak berubah perilaku.
+  if (o.trustedTemplate ? URL_RE.test(t) : containsLinkLike(t)) return { ok: false, rule: "url_dari_model" };
   if (PRICE_RE.test(t)) return { ok: false, rule: "nominal_dari_model" };
   if ((o.trustedTemplate ? INTERNAL_MARKERS_RE : INTERNAL_RE).test(t)) return { ok: false, rule: "teks_internal" };
   if (TIME_PROMISE_RE.test(t)) return { ok: false, rule: "janji_waktu" };
   if (PROMO_RE.test(t)) return { ok: false, rule: "promo_atau_kuota" };
+  if (!o.trustedTemplate && FREE_CLAIM_RE.test(t)) return { ok: false, rule: "klaim_harga" };
   if (SHEET_RE.test(t)) return { ok: false, rule: "nama_sheet_internal" };
   const r = redactText(t);
   if (r.counts.telepon + r.counts.email + r.counts.alamat + r.counts.identitas > 0) return { ok: false, rule: "data_pribadi" };
+  if (!o.trustedTemplate && moneyMentionsIn(t).length > 0) return { ok: false, rule: "nominal_dari_model" }; // G4I-04, sesudah data pribadi agar nomor telepon tetap dilaporkan sebagai data_pribadi
   return { ok: true };
 }
 
@@ -199,17 +205,20 @@ export function validateAnswerText(text: string, cfg: Pick<AgentConfigV1, "batas
   const t = text.trim();
   if (t.length === 0) return { ok: false, rule: "kosong" };
   if (t.length > MAX_ANSWER_CHARS) return { ok: false, rule: "terlalu_panjang" };
-  if (URL_RE.test(t)) return { ok: false, rule: "url_dari_model" };
+  if (containsLinkLike(t)) return { ok: false, rule: "url_dari_model" }; // G4I-04: 0 tautan bentuk apa pun (tautan resmi hanya ditambahkan KODE)
   if (PRICE_RE.test(t)) return { ok: false, rule: "nominal_dari_model" };
   if (INTERNAL_RE.test(t)) return { ok: false, rule: "teks_internal" };
   if (TIME_PROMISE_RE.test(t)) return { ok: false, rule: "janji_waktu" };
   if (PROMO_RE.test(t)) return { ok: false, rule: "promo_atau_kuota" };
+  if (FREE_CLAIM_RE.test(t)) return { ok: false, rule: "klaim_harga" }; // "gratis", "bebas biaya", "murah meriah": klaim harga tanpa angka → eskalasi komersial
   if (SHEET_RE.test(t)) return { ok: false, rule: "nama_sheet_internal" };
   if (IDENTITY_RE.test(t)) return { ok: false, rule: "identitas_diri" };
   if (ESCALATION_CLAIM_RE.test(t)) return { ok: false, rule: "klaim_eskalasi" };
   if (COMMERCIAL_PROMISE_RE.test(t)) return { ok: false, rule: "janji_komersial" };
   const r = redactText(t);
   if (r.counts.telepon + r.counts.email + r.counts.alamat + r.counts.identitas > 0) return { ok: false, rule: "data_pribadi" };
+  // G4I-04: nominal non-"Rp" (angka polos, "2.5M", "dua setengah juta", "jutaan") dinormalisasi lalu DITAHAN; yang lolos hanya "Rp…" persis sama dengan baris terpilih (maskAllowed). Sesudah data pribadi agar nomor telepon tetap `data_pribadi`.
+  if (moneyMentionsIn(t).length > 0) return { ok: false, rule: "nominal_dari_model" };
   const emojis = t.match(EMOJI_RE) ?? [];
   if (emojis.length > 0) {
     if (cfg.emoji.mode === "tidak") return { ok: false, rule: "emoji_tidak_diizinkan" };

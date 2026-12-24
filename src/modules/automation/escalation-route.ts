@@ -11,6 +11,8 @@ export function escalationReasonFor(reason: string): EscalationReason {
     return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
   }
   if (reason === "batas_balasan_ai") return "batas_balasan_ai";
+  if (reason === "validasi:klaim_harga") return "komersial"; // G4I-04: "gratis/bebas biaya/murah meriah" tanpa angka = klaim harga → ditangani manusia (komersial)
+  if (reason === "persyaratan:kosong") return "di_luar_knowledge"; // G4I-03: kolom persyaratan Kartu Program kosong → tidak ada sumber resmi
   if (reason === "validasi:identitas_diri") return "tanya_identitas"; // D-10: model menyebut/menyangkal identitas → eskalasi tanya_identitas
   if (reason === "validasi:janji_komersial") return "komersial"; // cicilan/jaminan lulus → ditangani manusia
   if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";

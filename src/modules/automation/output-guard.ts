@@ -11,11 +11,16 @@
  * membahas program yang sama dengan pelanggan, atau bahwa syarat GERBANG SYARAT sudah dipenuhi — itu diukur di set uji (butir 14).
  */
 import type { AgentConfigV1 } from "@/modules/ai-agents";
+import { formatCutoffWib } from "@/modules/program-cards";
+import { checkDateClaims, checkPlaceClaims, containsRequirementClaim, dateFactsFrom } from "@/modules/shared/fact-text";
 import { checkSapaanNama, validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
 import type { CustomerFacts } from "./customer-facts";
 import { checkAlamatDiumumkan, checkPertanyaanBertumpuk, checkTanyaUlang } from "./question-rules";
 
-export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null };
+/** Baris jadwal terbuka untuk penjaga. Kolom jadwal/lokasi (opsional) memakai NAMA KOLOM `program_batches` agar baris basis data dapat dipakai apa adanya; dari sinilah tanggal dan tempat yang sah diturunkan (G4I-03). */
+export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null; trainingDates?: string | null; cutoffAt?: Date | null; examDate?: string | null; examLocation?: string | null; kota?: string | null; method?: string | null };
+/** Fakta tambahan yang sah untuk tanggal dan tempat: apa yang DIKETIK pelanggan sendiri, lokasi Kartu Program aktif, alamat kantor resmi, kota dari memori pelanggan (D-48). */
+export type GuardFacts = { customerTexts?: readonly string[]; kartuLokasi?: string | null; alamatKantor?: string | null; knownKota?: string | null };
 export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean };
 
 const MONEY_RE = /\bRp\.?\s{0,2}\d[\d.,]{0,18}\d|\bRp\.?\s{0,2}\d/gi;
@@ -54,12 +59,30 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
   return { ok: true, text: t, amounts: amountsSeen, urls: urlsSeen };
 }
 
+/**
+ * Fakta pada teks MODEL yang tidak boleh dikarang (G4I-03): tanggal (harus cocok dengan tanggal diklat/tutup pendaftaran/ujian baris terpilih atau yang diketik pelanggan), klaim
+ * persyaratan (hanya KODE yang menyisipkan persyaratan dari Kartu Program), dan nama tempat (hanya kota/metode baris terpilih, lokasi kartu, kota pelanggan, alamat kantor resmi).
+ * Pelanggaran = tahan → eskalasi (bukan perbaikan gaya), sama seperti harga/tautan. Heuristik; batasnya di ADR-0039 §6.
+ */
+export function checkFacts(text: string, scope: GuardScope, f: GuardFacts = {}): ValidationResult {
+  const rows = scope.valuesAllowed ? scope.rows : [];
+  const customer = f.customerTexts ?? [];
+  const dates = dateFactsFrom([...rows.flatMap((r) => [r.trainingDates, r.cutoffAt ? formatCutoffWib(r.cutoffAt) : null, r.examDate]), ...customer]);
+  if (!checkDateClaims(text, dates).ok) return { ok: false, rule: "tanggal_tidak_sesuai" };
+  if (containsRequirementClaim(text)) return { ok: false, rule: "persyaratan_dari_model" };
+  const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation]), f.kartuLokasi, f.alamatKantor, f.knownKota, ...customer];
+  if (!checkPlaceClaims(text, places).ok) return { ok: false, rule: "lokasi_tidak_sesuai" };
+  return { ok: true };
+}
+
 /** Teks dari model: nilai sah dimasker, lalu seluruh aturan isi + gaya. */
-export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope, opts: { nama?: string | null; /** Data pelanggan yang SUDAH diketahui (memori + hasil validasi jawaban ini): menanyakannya lagi = `tanya_ulang`. */ known?: CustomerFacts; /** Gerbang nama+kota SELESAI (D-48): nama/kota tidak boleh diminta lagi walau tidak diketahui. */ tutup?: readonly ("nama" | "kota")[]; /** `sertakan_alamat=true`: teks model tidak boleh mengumumkan bahwa alamat akan disertakan. */ sertakanAlamat?: boolean } = {}): ValidationResult {
+export function guardAnswer(text: string, cfg: Pick<AgentConfigV1, "batasGaya" | "emoji">, scope: GuardScope, opts: { nama?: string | null; /** Data pelanggan yang SUDAH diketahui (memori + hasil validasi jawaban ini): menanyakannya lagi = `tanya_ulang`. */ known?: CustomerFacts; /** Gerbang nama+kota SELESAI (D-48): nama/kota tidak boleh diminta lagi walau tidak diketahui. */ tutup?: readonly ("nama" | "kota")[]; /** `sertakan_alamat=true`: teks model tidak boleh mengumumkan bahwa alamat akan disertakan. */ sertakanAlamat?: boolean; /** Fakta tambahan yang sah untuk tanggal dan tempat (G4I-03). */ fakta?: GuardFacts } = {}): ValidationResult {
   const m = maskAllowed(text, scope);
   if (!m.ok) return m;
   const r = validateAnswerText(m.text, cfg);
   if (!r.ok) return r;
+  const fakta = checkFacts(m.text, scope, opts.fakta); // G4I-03: tanggal, klaim persyaratan, dan nama tempat harus berasal dari sumber resmi (ditahan → eskalasi, bukan perbaikan gaya)
+  if (!fakta.ok) return fakta;
   const sapaan = checkSapaanNama(m.text, opts.nama); // D-38: nama pelanggan selalu didahului Pak/Bu
   if (!sapaan.ok) return sapaan;
   // U19P-01 (ADR-0036): mutu pertanyaan. Diperiksa pada teks yang sudah dimasker (nilai sah → penanda netral); semuanya dapat diperbaiki SEKALI (FIXABLE_RULES).

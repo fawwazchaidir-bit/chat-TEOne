@@ -13,7 +13,7 @@ const v = (t: string, c: AgentConfigV1 = cfg()) => validateAnswerText(t, c);
 
 describe("@tahap-4 ai-output: pembacaan keputusan model", () => {
   it("jawab: objek JSON sah (juga dalam pagar kode dan dengan teks pembuka) dibaca; nilai kosong → null", () => {
-    expect(parseModelOutput('{"keputusan":"jawab","teks":" Halo ","program":"KPK","kode_batch":"B-1","sertakan_tautan":true}')).toEqual({ kind: "jawab", teks: "Halo", program: "KPK", kodeBatch: "B-1", sertakanTautan: true, kirimBrief: false, sertakanAlamat: false, skema: null });
+    expect(parseModelOutput('{"keputusan":"jawab","teks":" Halo ","program":"KPK","kode_batch":"B-1","sertakan_tautan":true}')).toEqual({ kind: "jawab", teks: "Halo", program: "KPK", kodeBatch: "B-1", sertakanTautan: true, kirimBrief: false, sertakanAlamat: false, sertakanPersyaratan: false, skema: null }); // G4I-03: bidang baru `sertakanPersyaratan` (default false)
     // ADR-0030: bidang baru sertakan_alamat dibaca hanya bila persis true
     expect(parseModelOutput('{"keputusan":"jawab","teks":"Halo","sertakan_alamat":true}')).toMatchObject({ kind: "jawab", sertakanAlamat: true });
     expect(parseModelOutput('{"keputusan":"jawab","teks":"Halo","sertakan_alamat":"true"}').kind).toBe("tidak_valid");

@@ -134,7 +134,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   derived = deriveCustomerFacts({ nama, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
   const known = mergeFacts(ctx.facts, derived);
   const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
-  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat };
+  // G4I-03: fakta yang SAH untuk tanggal dan tempat = baris terpilih (di `scope`), lokasi Kartu Program yang dibahas, kota yang diketik/diingat dari pelanggan, alamat kantor resmi.
+  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts, kartuLokasi: card?.lokasi ?? null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;
@@ -170,6 +171,15 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (!bv.ok) return hold(`brief_validasi:${bv.rule}`, { program: decision.program });
     finalText = teks ? `${teks}\n\n${r.text}` : r.text;
     brief = { kode: card.kode[0] ?? decision.program!, kodeBatch: pick?.batchCode ?? null };
+  }
+  // Persyaratan resmi (G4I-03): disisipkan KODE dari kolom persyaratan Kartu Program aktif; model tidak pernah menulis isinya (penjaga menahan klaim persyaratan tulisan model). Kolom kosong ⇒ tahan → eskalasi di_luar_knowledge.
+  if (decision.sertakanPersyaratan) {
+    if (!card) return hold("persyaratan:program_tidak_diizinkan");
+    const req = (card.persyaratan ?? "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!req) return hold("persyaratan:kosong", { program: decision.program });
+    const pv = guardComposed(`Persyaratan: ${req}`, scope); // teks pemilik (kartu): aturan isi, bukan batas gaya
+    if (!pv.ok) return hold(`persyaratan_validasi:${pv.rule}`, { program: decision.program });
+    finalText = `${finalText}\nPersyaratan: ${req}`;
   }
   let link: { kode: string; kodeBatch: string } | null = null;
   if (decision.sertakanTautan) {
