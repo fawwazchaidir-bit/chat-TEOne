@@ -122,3 +122,106 @@ describe("@tahap-4 U7-01: reconcileEscalationReason — hanya menaikkan alasan l
     expect(reconcileEscalationReason("bantuan_pendaftaran", ["Boleh minta link pendaftarannya?"]).overridden).toBe(false);
   });
 });
+
+describe("@tahap-4 U7-01: prompt (definisi tegas alasan) dan struktur penegakan oleh KODE", () => {
+  it("instruksi sistem memuat definisi keluhan vs bantuan_pendaftaran, contoh positif/negatif sintetis, dan klasifikasi berdasarkan pesan yang sedang dijawab (GA-02)", async () => {
+    const { buildSystemPrompt } = await import("@/modules/automation/ai-context");
+    const { defaultConfig } = await import("@/modules/ai-agents");
+    const rt = { agentId: "a", versionId: "v", config: defaultConfig(), cards: [], knowledge: [] } as never;
+    const sys = buildSystemPrompt(rt, [], []);
+    for (const must of [
+      "PESAN PELANGGAN YANG SEDANG DIJAWAB", "JANGAN membawa topik pesan lama",
+      '"keluhan" = pelanggan menyatakan sesuatu yang SEHARUSNYA sudah ia terima atau sudah berjalan tetapi belum atau gagal',
+      '"bantuan_pendaftaran" = pelanggan INGIN mendaftar atau menyelesaikan proses daftar',
+      '"Link kelas belum saya terima"', '"Saya belum daftar, caranya bagaimana?"', '"Link pendaftarannya mana?"', "Bila satu pesan memuat keduanya, pilih keluhan",
+    ]) expect(sys, must).toContain(must);
+    expect(sys).toContain("Arti alasan eskalasi:"); // daftar alasan lama tetap ada
+  });
+  it("struktur: ai-decide memanggil reconcileEscalationReason atas pesan yang SEDANG dijawab (pendingCustomerTexts) hanya pada keputusan eskalasi, sebelum hold; alasan asli dicatat; complaint-signals murni (tanpa DB/jaringan/env)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const decide = readFileSync("src/modules/automation/ai-decide.ts", "utf8");
+    expect(decide).toMatch(/reconcileEscalationReason\(decision\.alasan, pendingCustomerTexts\(ctx\.turns\)\)/);
+    const iRec = decide.indexOf("reconcileEscalationReason(decision.alasan");
+    expect(iRec).toBeGreaterThan(decide.indexOf('decision.kind === "eskalasi"'));
+    expect(iRec).toBeLessThan(decide.indexOf("// ── Gerbang nama+kota"));
+    expect(decide).toContain("alasanModel:");
+    expect(decide).toContain("penandaKeluhan:");
+    const sig = readFileSync("src/modules/automation/complaint-signals.ts", "utf8");
+    const imports = [...sig.matchAll(/^import .*$/gm)].map((m) => m[0]);
+    expect(imports).toEqual(['import type { EscalationReason } from "@/modules/ai-agents";']);
+    expect(sig).not.toMatch(/getDb|getEnv|fetch\(|process\.env/);
+  });
+});
+
+// ── Hasil review adversarial (24 Des 2026): positif palsu yang direproduksi verifikator dan varian ejaan/negatif palsu yang wajar ditangani pola sederhana. Kalimat = karangan sintetis. ──
+const NEGATIF_REVIEW = [
+  // pertanyaan/permintaan pendaftaran (B-FP-01, B-01, B-02)
+  "Belum dapat link pendaftaran, boleh minta?", "Saya belum terima formulir pendaftaran, bisa dikirim?", "Belum dapat link daftar kak", "Link pendaftaran belum saya terima", "Link pendaftarannya belum saya terima",
+  "Saya belum dapat tautan untuk mendaftar", "Belum dapat link formulir, boleh minta?", "Link webinar belum saya terima karena belum daftar", "Materi webinar belum saya terima, saya baru mau daftar",
+  // topik pelatihan (B-FP-02)
+  "Saya ingin pelatihan penanganan keluhan", "Mau pelatihan penanganan keluhan, ada tidak?", "Ada modul keluhan?", "Ada materi keluhan di pelatihannya?", "Silabusnya ada bahasan komplain atau tidak?",
+  "Apakah materi pelatihan membahas cara merespons komplain di media sosial?", "Pelatihan service excellence dan komplain", "Saya mau tanya pelatihan manajemen komplain", "Pelatihan melayani tamu yang komplain apakah ada?",
+  // pihak ketiga / calon klien B2B (B-FP-03, B-04)
+  "Restoran kami banyak komplain soal kebersihan, mau ikut HACCP", "Kami sering dapat komplain dari pelanggan soal makanan, mau training HACCP", "Kami kena protes dari pelanggan soal kebersihan dapur, butuh pelatihan",
+  "Pelanggan kami sering kecewa dengan layanan kami, kami mau ikut pelatihan", "Tamu sering kecewa dengan pelayanan kami, perlu pelatihan", "Pelayanan hotel kami kurang baik, ingin training",
+  "Staf kami sering mengeluh capek, ada pelatihan manajemen stres?", "Karyawan mengeluh soal beban kerja, ada pelatihan?", "Hotel kami ada komplain dari tamu, butuh training housekeeping",
+  // kendala jadwal pribadi, bukan kegagalan akses (B-FP-04)
+  "Tim saya tidak bisa join hari kerja, adakah kelas Sabtu?", "Tidak bisa join hari Senin, adakah kelas weekend?", "gak bisa join hari sabtu, ada hari lain kak?", "Saya tidak bisa masuk di tanggal 10, bisa tanggal 12?",
+  "Kalau tidak bisa join live, bisa nonton rekaman?", "Batch ini penuh, tidak bisa join. Ada batch lain?", "Tidak bisa join kelas kalau belum bayar ya?", "Kalau terlambat, tidak bisa masuk zoom ya?",
+  // "tidak ada" sebagai kata biasa (B-FP-05)
+  "Sertifikat tidak ada biaya tambahan kan?", "Materi tidak ada tugas ya?", "Sertifikat tidak ada ujian ya?", "Apakah materi tidak ada prasyarat?",
+  // pengandaian/prosedur (B-FP-06) dan benda yang bukan milik TE One (B-FP-07)
+  "Kalau belum menerima link, bisa minta kirim ulang?", "Apa yang harus dilakukan jika belum menerima sertifikat?", "Belum masuk gaji, nanti saya daftar ya", "Saya belum terima gaji, nanti daftar bulan depan",
+  "Saya belum menerima jadwal kelasnya, kapan mulai?", "Saya belum terima brosur, boleh dikirim?",
+  // "kok/kenapa belum" untuk pertanyaan informasi (B-FP-08)
+  "Kok belum ada jadwal batch Juni ya? Kapan diumumkan?", "Kok belum ada informasi harga di brosur?", "Kok tidak ada potongan harga untuk kelompok?",
+  // pindah batch / tidak bisa hadir (B-FP-09), permintaan maaf pelanggan (B-FP-10)
+  "Sudah daftar tapi nggak bisa hadir, bisa diganti?", "Sudah bayar tapi tidak bisa hadir, apakah bisa dialihkan?", "Maaf, lama merespon karena lagi rapat", "Maaf saya lama membalas",
+  // negasi informal dan pengalaman dengan lembaga lain (B-FP-11, B-FP-12, B-09)
+  "gk kecewa", "gx kecewa", "tdk kecewa", "Tidak ada yang kecewa kok", "tidak ada peserta yang kecewa", "belum pernah kecewa", "Tidak akan kecewa kan kalau ikut?", "Pelatihan ini tidak akan mengecewakan", "jangan kecewa ya kak",
+  "Saya pernah kecewa dengan pelatihan di lembaga lain, apa bedanya di sini?",
+  // pertanyaan kebijakan jadwal (B-FP-14)
+  "Apakah jadwal bisa berubah tanpa pemberitahuan?", "Kalau jadwal diubah tanpa pemberitahuan bagaimana?", "Jadwal di website berubah tanpa info",
+];
+const POSITIF_VARIAN: Array<[string, string]> = [
+  ["link kelas blm saya terima", "belum_terima"], ["materi blm dikirim", "objek_belum"], ["udah transfer tp belum ada konfirmasi", "sudah_bayar_tapi"], ["link belum dikirim", "objek_belum"],
+  ["sy belum dpt link kelas", "belum_terima"], ["gabisa masuk zoom", "tidak_bisa_akses"], ["chat saya ga dibales", "tidak_dibalas"], ["saya kecewaaa", "kecewa"], ["kok blm ada link ya", "kok_belum"],
+  ["belum ada link kelas", "objek_belum"], ["saya tidak menerima materi", "belum_terima"], ["chat sy dicuekin", "tidak_dibalas"], ["saya tidak puas sama layanan", "kecewa"],
+  ["k\u200decewa banget", "kecewa"], ["Kenapa belum ada balasan sama sekali dari admin?", "kok_belum"], ["bukti pembayaran saya belum dikonfirmasi", "objek_belum"],
+  ["Bukti pembayaran sudah saya kirim tapi belum ada konfirmasi", "sudah_bayar_tapi"], ["Materi pelatihan kemarin belum saya terima sampai sekarang", "belum_terima"], ["saya sudah bayar lunas tapi tidak masuk grup", "sudah_bayar_tapi"],
+  ["Sertifikat saya belum terbit padahal sudah selesai", "objek_belum"], ["jadwalnya diganti tanpa pemberitahuan sama sekali", "jadwal_berubah_tanpa_info"],
+  // keluhan sungguhan yang menyebut kata "daftar" tidak boleh tersembunyi (B-01, B-FN-02)
+  ["Saya sudah daftar dan bayar, tapi link kelas tidak bisa dibuka", "tidak_bisa_akses"], ["Halo kak, saya sudah daftar kemarin tapi belum dapat link kelas", "belum_terima"],
+  ["Link zoom https://us06web.zoom.us/j/8123456789 tidak bisa dibuka", "tidak_bisa_akses"],
+];
+
+describe("@tahap-4 U7-01 (hasil review): positif palsu yang direproduksi verifikator tidak lagi terdeteksi", () => {
+  it(`${NEGATIF_REVIEW.length} kalimat bukan keluhan → tanpa penanda`, () => {
+    expect(NEGATIF_REVIEW.length).toBeGreaterThanOrEqual(60);
+    for (const kalimat of NEGATIF_REVIEW) expect(detectComplaintMarkers([kalimat]), kalimat).toEqual([]);
+  });
+  it("tetap berlaku untuk pesan beruntun dan huruf besar", () => {
+    expect(detectComplaintMarkers(["Halo", "KALAU BELUM MENERIMA LINK, BISA MINTA KIRIM ULANG?"])).toEqual([]);
+    expect(detectComplaintMarkers(["Halo", "LINK KELAS BELUM SAYA TERIMA!!!"])).toContain("belum_terima");
+  });
+});
+
+describe("@tahap-4 U7-01 (hasil review): ejaan informal, huruf berulang, karakter tak terlihat, URL — negatif palsu yang wajar ditangani", () => {
+  it(`${POSITIF_VARIAN.length} kalimat keluhan varian terdeteksi`, () => {
+    for (const [kalimat, id] of POSITIF_VARIAN) expect(detectComplaintMarkers([kalimat]), kalimat).toContain(id);
+  });
+  it("normalisasi: tanda kombinasi, karakter lebar nol, huruf berulang, URL dan angka tidak memutus klausa", async () => {
+    const { prepComplaintText } = await import("@/modules/automation/complaint-signals");
+    expect(prepComplaintText("KE\u200dCEWAAAA")).toBe("kecewa");
+    expect(prepComplaintText("kece\u0301wa")).toBe("kecewa");
+    expect(prepComplaintText("Link https://zoom.us/j/8123456789 tidak bisa")).toBe("link url tidak bisa");
+    expect(prepComplaintText("Sertifikat no. 123 belum dikirim")).toBe("sertifikat no 123 belum dikirim");
+    expect(prepComplaintText("blm sdh tp".padEnd(2000, "x")).length).toBeLessThanOrEqual(1500 + 20);
+  });
+  it("waktu linear pada input adversarial (≤ 1500 karakter per pesan, banyak pesan)", () => {
+    const adv = ["belum ".repeat(300), "tidak ".repeat(300) + "x", "a ".repeat(750), "link ".repeat(300), "kok ".repeat(370), "sudah bayar tapi ".repeat(90), "kecewa".repeat(250), "pelanggan ".repeat(150) + "komplain", "x".repeat(1500), "\u200b".repeat(1500)];
+    const t0 = Date.now();
+    for (const a of adv) detectComplaintMarkers([a, a, a]);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});

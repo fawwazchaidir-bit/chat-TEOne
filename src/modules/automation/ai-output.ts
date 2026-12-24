@@ -62,7 +62,9 @@ export function parseModelOutput(raw: string): ModelDecision {
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
-    const alasan = (ESCALATION_REASONS as readonly string[]).includes(esc.data.alasan) ? (esc.data.alasan as EscalationReason) : "tidak_dikenal";
+    // Ejaan non-kanonik (huruf besar, spasi, tanda hubung) dibakukan agar alasan prioritas ("Minta-Manusia") tidak jatuh ke `tidak_dikenal` lalu dapat dinaikkan menjadi keluhan (review U7-01 B-05).
+    const alasanBaku = esc.data.alasan.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const alasan = (ESCALATION_REASONS as readonly string[]).includes(alasanBaku) ? (alasanBaku as EscalationReason) : "tidak_dikenal";
     const raw = esc.data.data ?? {};
     const data: ModelSummaryData = { tag: raw.tag, prioritas: raw.prioritas };
     for (const k of SUMMARY_KEYS) data[k] = (raw as Record<string, string | null | undefined>)[MODEL_KEY[k]];

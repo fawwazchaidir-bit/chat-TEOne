@@ -32,6 +32,8 @@ export type SimOutcome =
   | {
       kind: "eskalasi"; reason: EscalationReason; trigger: string; team: { id: string; name: string; active: boolean } | null; routed: boolean;
       intro: string | null; summary: EscalationSummary; notify: SimNotifyPlan;
+      /** U7-01 (ADR-0037): bila KODE menaikkan alasan menjadi `keluhan`, alasan pilihan MODEL dan ID penanda (bukan isi chat) ikut ditampilkan agar pemeriksaan staging dapat membandingkan keduanya */
+      alasanModel?: string; penandaKeluhan?: string[];
     }
   | { kind: "batas_biaya"; note: string };
 export type SimResult = {
@@ -153,7 +155,9 @@ async function simulate(ctx: Ctx, input: SimInput, turns: ChatMessage[], now: Da
   const summary = buildSummary({ reason, data: d.model?.data, ringkasan: d.model?.ringkasan, lastQuestion });
   const outcome: SimOutcome = {
     kind: "eskalasi", reason, trigger: d.reason, team: team ?? null, routed, intro: routed ? renderIntro(reason, team!.name, custom) : null, summary, notify: await notifyPlan(reason, teamId, routed),
+    ...(typeof d.extra.alasanModel === "string" ? { alasanModel: d.extra.alasanModel, penandaKeluhan: Array.isArray(d.extra.penandaKeluhan) ? (d.extra.penandaKeluhan as unknown[]).filter((x): x is string => typeof x === "string") : [] } : {}),
   };
-  await audit("eskalasi", { runId: d.runId, reason, trigger: d.reason.slice(0, 120), routed });
+  const alasanInfo = outcome.alasanModel ? { alasanModel: outcome.alasanModel, penandaKeluhan: outcome.penandaKeluhan } : {}; // ID/enum saja (tanpa isi chat)
+  await audit("eskalasi", { runId: d.runId, reason, trigger: d.reason.slice(0, 120), routed, ...alasanInfo });
   return { ...base, outcome, sources, served: d.served, runId: d.runId };
 }

@@ -36,12 +36,21 @@ function prov(respond: (req: CompletionRequest, n: number) => CompletionResult) 
   const provider: AiProvider = createMockProvider((req) => { seen.push(req); return respond(req, seen.length); });
   return { provider, seen };
 }
-/** Satu giliran penuh: pesan pelanggan (boleh beberapa, beruntun) → job dipercepat → dijalankan dengan provider tiruan. */
+/** Satu giliran penuh: pesan pelanggan (boleh beberapa, beruntun) → job lama digantikan (D-43) → job terbaru dipercepat dan dijalankan dengan provider tiruan. */
 async function turn(resp: (n: number, req: CompletionRequest) => CompletionResult, ...texts: string[]) {
-  for (const text of texts) await inbound({ text });
+  const older: string[] = [];
+  for (const [i, text] of texts.entries()) {
+    await inbound({ text });
+    if (i < texts.length - 1) older.push((await q("select id from automation_jobs where kind='ai_reply' order by created_at desc, id desc limit 1"))[0]!.id as string);
+  }
   const conv = await convId((await q("select id from channels order by created_at limit 1"))[0]!.id as string);
-  const job = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' and status in ('menunggu','berjalan') order by created_at desc, id desc limit 1", [conv]))[0]?.id as string;
+  const job = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' order by created_at desc, id desc limit 1", [conv]))[0]?.id as string;
   const p = prov((req, n) => resp(n, req));
+  for (const o of [...new Set(older)].filter((id) => id !== job)) { // job lama: digantikan pesan baru, tanpa memanggil model
+    await ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [o]);
+    expect(await runAutomationJob(o, { provider: p.provider })).toMatchObject({ status: "dibatalkan" });
+  }
+  expect(p.seen).toHaveLength(0);
   await ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [job]);
   const r = await runAutomationJob(job, { provider: p.provider });
   return { conv, job, r, p };
@@ -86,7 +95,7 @@ describe("@tahap-4 U7-01 kriteria 1: keluhan yang diklasifikasi model sebagai al
     await buildWorld();
     const t = await turn(() => eskalasi("bantuan_pendaftaran"), "Halo kak", "selamat siang", "sudah bayar tapi belum dapat link kelas");
     expect(t.r).toMatchObject({ reason: "eskalasi_model:keluhan" });
-    expect(await heldAudit(t.job)).toMatchObject({ alasanModel: "bantuan_pendaftaran", penandaKeluhan: ["sudah_bayar_tapi"] });
+    expect(await heldAudit(t.job)).toMatchObject({ alasanModel: "bantuan_pendaftaran", penandaKeluhan: ["belum_terima", "sudah_bayar_tapi"] });
   });
 });
 

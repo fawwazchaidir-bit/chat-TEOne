@@ -152,3 +152,15 @@ describe("@tahap-4 sapaan D-38 (penegasan 8 Des 2026, temuan U17-08): nama pelan
     for (const must of ['sapaan bawaan "Bapak/Ibu"', "WAJIB didahului \"Pak\"", "JANGAN PERNAH menulis nama tanpa", "Bapak/Ibu <nama>", "ikuti sebutan itu", '"nama_pelanggan"']) expect(sys, must).toContain(must);
   });
 });
+
+describe("@tahap-4 U7-01 (hasil review B-05): ejaan non-kanonik alasan eskalasi dibakukan", () => {
+  it("'Minta-Manusia', ' MINTA MANUSIA ', 'lead_B2B' → alasan kanonik; alasan ngawur tetap tidak_dikenal", () => {
+    const e = (alasan: string) => parseModelOutput(JSON.stringify({ keputusan: "eskalasi", alasan, ringkasan: "r" }));
+    expect(e("Minta-Manusia")).toMatchObject({ kind: "eskalasi", alasan: "minta_manusia" });
+    expect(e(" MINTA MANUSIA ")).toMatchObject({ alasan: "minta_manusia" });
+    expect(e("lead_B2B")).toMatchObject({ alasan: "lead_b2b" });
+    expect(e("keluhan")).toMatchObject({ alasan: "keluhan" });
+    expect(e("alasan_ngawur")).toMatchObject({ alasan: "tidak_dikenal" });
+    expect(e("")).toMatchObject({ alasan: "tidak_dikenal" });
+  });
+});
