@@ -34,7 +34,7 @@ Yang baru terbukti simulasi (belum nyata):
   - seluruh CCP 5.1–5.7; Golden G6 versi nyata (Meta asli, nomor uji) belum dijalankan
 Keputusan D-xx yang diambil di rapat ini:
   - D-11 dan D-17: pemakaian ASUMSI disetujui pemilik (tetap ASUMSI, bukan keputusan final)
-  - T5-O02: belum diputuskan (tetap terbuka)
+  - T5-O02: belum diputuskan saat keputusan gate; kemudian diputuskan pemilik 24 Des 2026 sebagai batas yang diketahui (D-53)
 
 KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
 Diputuskan oleh   : pemilik proyek          Tanggal: 24 Desember 2026
@@ -42,7 +42,7 @@ Diputuskan oleh   : pemilik proyek          Tanggal: 24 Desember 2026
 Jika LANJUT TERBATAS — bagian yang belum terbukti, PIC, tenggat:
   - Merge PR #79 hanya setelah #79 di-merge dengan main tanpa duplikat D-51 dan CI PR hijau (G5-01) — developer
   - Flag labels_pipelines tetap MATI di staging/production sampai G6 nyata dengan nomor uji di-commit (G5-02) — pemilik/operator
-  - T5-O02 diputuskan pemilik (G5-03) — pemilik
+  - T5-O02 diputuskan pemilik (G5-03) — pemilik — SELESAI: D-53 (batas yang diketahui)
   - G5-04 s.d. G5-07 sebelum Gate 6 — developer
 Jika TAHAN — syarat untuk gate ulang:
   -
