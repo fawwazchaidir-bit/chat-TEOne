@@ -191,3 +191,17 @@ describe("@tahap-4 R70-05: urutan prioritas sapaan (sebutan pelanggan > tebakan 
     expect(sys).toContain("sebutan yang diketik pelanggan sendiri selalu mengalahkan tebakan Anda");
   });
 });
+
+describe("@tahap-4 R70-05 (hasil review): sebutan Mas/Mbak/Bpk, apostrof, dan gelar ganda", () => {
+  it("salutationFor: Mas/Bpk ⇒ Pak, Mbak/Mba ⇒ Bu (sebutan pelanggan mengalahkan tebakan); apostrof ’ pada teks pelanggan cocok dengan nama di memori", async () => {
+    const { salutationFor } = await import("@/modules/automation/gerbang");
+    expect(salutationFor("Rian", ["Saya Mas Rian"], "Bu")).toBe("Pak");
+    expect(salutationFor("Rian", ["Saya Bpk Rian"], "Bu")).toBe("Pak");
+    expect(salutationFor("Dewi", ["Saya Mbak Dewi"], "Pak")).toBe("Bu");
+    expect(salutationFor("Dewi", ["Saya Mba Dewi"])).toBe("Bu");
+    expect(salutationFor("Mu'minah", ["Saya Bu Mu’minah, harga berapa?"], "Pak")).toBe("Bu"); // memori: ' ; teks pelanggan: ’
+    expect(salutationFor("Mu’minah", ["Saya Bu Mu'minah"], "Pak")).toBe("Bu");
+    expect(salutationFor("Masrul", ["Saya Masrul"], "Pak")).toBe("Pak"); // "Mas" bukan awalan dari nama "Masrul"
+    expect(salutationFor("Dewi", ["Mbakyu Dewi"], "Pak")).toBe("Pak"); // bukan sebutan yang dikenal
+  });
+});

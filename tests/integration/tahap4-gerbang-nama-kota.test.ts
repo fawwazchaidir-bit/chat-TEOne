@@ -390,4 +390,11 @@ describe("@tahap-4 R70-05 (keputusan pemilik 12 Des 2026, D-38 pilihan (i)): sap
     expect(koreksi(t.p.seen[1]!)).toContain('gunakan "Bu Rina"');
     expect(lastBody()).toBe("Saat ini, Bu Rina menjabat sebagai kepala.");
   });
+  it("petunjuk perbaikan: nama model yang berawalan gelar ('Bu Rina') tidak menghasilkan 'Bu Bu Rina'", async () => {
+    await buildWorld(async () => undefined);
+    const t = await turn((n) => (n === 1 ? jawab("Saat ini, Rina menjabat sebagai kepala.", { nama_pelanggan: "Bu Rina", sapaan_pelanggan: "Bu" }) : jawab("Saat ini, Bu Rina menjabat sebagai kepala.", { nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" })), "Nama saya Bu Rina, dari Bandung. Siapa yang menjabat sekarang?");
+    expect(t.p.seen).toHaveLength(2); // jawaban pertama menyebut nama tanpa gelar ⇒ satu perbaikan
+    expect(koreksi(t.p.seen[1]!)).toContain('gunakan "Bu Rina"');
+    expect(koreksi(t.p.seen[1]!)).not.toContain("Bu Bu");
+  });
 });

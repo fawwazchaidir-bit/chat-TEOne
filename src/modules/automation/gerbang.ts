@@ -28,12 +28,14 @@ export const gateConfigured = (c: Pick<AgentConfigV1, "teksTanyaNamaKota" | "tek
  * Model hanya menyumbang enum; teks gerbang tetap disusun KODE.
  */
 export function salutationFor(nama: string, customerTexts: readonly string[], tebakan?: SapaanTebakan | null): string {
-  const esc = nama.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Normalisasi apostrof seperti `deriveCustomerFacts` (’ → '): nama di memori sudah dinormalkan, teks pelanggan belum (review R70-05 A-02).
+  const norm = (x: string) => x.normalize("NFKC").replace(/[’‘`´]/g, "'");
+  const esc = norm(nama).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // Penyebutan TERAKHIR yang menang (pelanggan yang mengoreksi sebutan "Pak" → "Bu" harus diikuti); teks berurutan dari yang terlama.
   for (let i = customerTexts.length - 1; i >= 0; i--) {
-    const all = [...customerTexts[i]!.normalize("NFKC").matchAll(new RegExp(`(?<![\\p{L}])(pak|bapak|bu|ibu)\\s+${esc}(?![\\p{L}])`, "giu"))];
+    const all = [...norm(customerTexts[i]!).matchAll(new RegExp(`(?<![\\p{L}])(pak|bapak|bpk|mas|bu|ibu|mbak|mba)\\s+${esc}(?![\\p{L}])`, "giu"))];
     const m = all.at(-1);
-    if (m) return /^(?:pak|bapak)$/i.test(m[1]!) ? "Pak" : "Bu";
+    if (m) return /^(?:pak|bapak|bpk|mas)$/i.test(m[1]!) ? "Pak" : "Bu"; // Mas ⇒ Pak, Mbak ⇒ Bu (kosakata sapaan D-38 hanya Pak/Bu)
   }
   return tebakan === "Pak" || tebakan === "Bu" ? tebakan : "Bapak/Ibu";
 }
