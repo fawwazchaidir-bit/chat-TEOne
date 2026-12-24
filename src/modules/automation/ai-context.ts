@@ -4,13 +4,14 @@
  * Instruksi sistem berisi aturan tetap + konfigurasi agent + sumber; data pelanggan HANYA masuk sebagai pesan peran user/assistant
  * (agar penyamaran data pada `runCompletion` berlaku). Tautan TIDAK pernah diberikan ke model (kode yang menyisipkannya).
  */
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { aiAgents, aiAgentVersions, aiAgentVersionSources, conversations, messages, programCardAgents, programCardCodes, programCards, programCardVersions } from "@/db/schema";
 import { getEnv } from "@/lib/env";
-import { REASON_LABEL, ESCALATION_REASONS, parseConfig, type AgentConfigV1, type ChatMessage, type SourceVersionRef } from "@/modules/ai-agents";
+import { REASON_LABEL, MODEL_ESCALATION_REASONS, parseConfig, type AgentConfigV1, type ChatMessage, type SourceVersionRef } from "@/modules/ai-agents";
 import { searchForAgent } from "@/modules/knowledge";
 import { loadCustomerFacts, loadGateRequests, renderFactsBlock, type CustomerFacts } from "./customer-facts";
+import { loadLogicalWindow } from "./conversation-window";
 import { GATE_MAX_REQUESTS, gateConfigured } from "./gerbang";
 import { extractBriefTemplate, listOfferableBatches, proyeksiUntukModel, selectOfferable, withoutBriefTemplate, type BatchRow, type BatchUntukModel } from "@/modules/program-cards";
 
@@ -154,7 +155,7 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
   const c = rt.config;
   const g = c.batasGaya;
   const emoji = c.emoji.mode === "tidak" || c.emoji.diizinkan.length === 0 ? "Jangan memakai emoji." : `Emoji hanya boleh: ${c.emoji.diizinkan.join(" ")} (paling banyak satu per pesan).`;
-  const reasons = ESCALATION_REASONS.map((r) => `${r} = ${REASON_LABEL[r]}`).join("; ");
+  const reasons = MODEL_ESCALATION_REASONS.map((r) => `${r} = ${REASON_LABEL[r]}`).join("; ");
   const lines: string[] = [
     `Anda ${c.identitas ? `adalah ${c.identitas}` : "adalah asisten layanan pelanggan"}${c.peran ? `, peran: ${c.peran}` : ""}. Bahasa: ${c.bahasa}.${c.nada ? ` Nada: ${c.nada}.` : ""}`,
     "",
@@ -175,7 +176,7 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
     "",
     "FORMAT KELUARAN — satu objek JSON saja, tanpa teks lain:",
     `{"keputusan":"jawab","teks":"…","program":"KODE atau null","kode_batch":"kode batch atau null","skema":"skema atau null","sertakan_tautan":true|false,"kirim_brief":true|false,"nama_pelanggan":"nama yang pelanggan ketik atau null","sapaan_pelanggan":"Pak|Bu|null","kota_pelanggan":"kota yang pelanggan ketik atau null","kualifikasi_pelanggan":"kualifikasi yang pelanggan ketik atau null"${c.alamatKantor.trim() ? ",\"sertakan_alamat\":true|false" : ""}}`,
-    `{"keputusan":"eskalasi","alasan":"<salah satu: ${ESCALATION_REASONS.join(" | ")}>","ringkasan":"ringkasan singkat kebutuhan pelanggan","data":{"nama":"…","organisasi":"…","jenis_organisasi":"…","kota":"…","kode_program":"…","segmen":"SPPG|HOTEL|RESTO|KATERING|OWNER|PENGAJAR|KOPERASI|SEKOLAH/KAMPUS|INSTANSI|PERUSAHAAN|KOMUNITAS|LAINNYA","kualifikasi":"…","skema_batch":"…","jumlah_peserta":"…","target_waktu":"…","pertanyaan_terakhir":"…","tag":"WAITLIST|LEAD_INHOUSE|LEAD_KEMITRAAN|KELUHAN","prioritas":"P1|P2|P3"}}`,
+    `{"keputusan":"eskalasi","alasan":"<salah satu: ${MODEL_ESCALATION_REASONS.join(" | ")}>","ringkasan":"ringkasan singkat kebutuhan pelanggan","data":{"nama":"…","organisasi":"…","jenis_organisasi":"…","kota":"…","kode_program":"…","segmen":"SPPG|HOTEL|RESTO|KATERING|OWNER|PENGAJAR|KOPERASI|SEKOLAH/KAMPUS|INSTANSI|PERUSAHAAN|KOMUNITAS|LAINNYA","kualifikasi":"…","skema_batch":"…","jumlah_peserta":"…","target_waktu":"…","pertanyaan_terakhir":"…","tag":"WAITLIST|LEAD_INHOUSE|LEAD_KEMITRAAN|KELUHAN","prioritas":"P1|P2|P3"}}`,
     "Isi \"data\" HANYA dengan hal yang benar-benar disebut pelanggan; yang belum diberikan dikosongkan (null). JANGAN menulis kalimat pengantar/eskalasi untuk pelanggan: sistem yang mengirim pesan pengantar setelah eskalasi tercatat.",
     `Arti alasan eskalasi: ${reasons}.`,
     KLASIFIKASI_ALASAN,
@@ -200,19 +201,22 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
   return lines.join("\n");
 }
 
-export type BuiltContext = { /** Keadaan gerbang nama+kota (D-48) untuk `decideReply`; undefined = tanpa gerbang */ gate?: { requests: number }; system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel>; /** Data pelanggan yang sudah diketahui dan dimasukkan ke prompt (memori percakapan; kosong untuk simulator/set uji). */ facts: CustomerFacts };
+export type BuiltContext = { /** Keadaan gerbang nama+kota (D-48) untuk `decideReply`; undefined = tanpa gerbang */ gate?: { requests: number };
+  /** Pesan pelanggan TERAKHIR yang ada di `turns` (G4I-01; ADR-0038): batas cakupan jawaban. Disimpan pada job saat jawaban dicatat dan dipakai pemeriksaan "ada pesan lebih baru" serta "sudah dijawab". undefined/null = tidak ada (simulator, set uji). */
+  coverageMessageId?: string | null; system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel>; /** Data pelanggan yang sudah diketahui dan dimasukkan ke prompt (memori percakapan; kosong untuk simulator/set uji). */ facts: CustomerFacts };
 
 /** Merakit konteks lengkap. `triggerText` = pesan pelanggan terbaru (untuk pencarian knowledge). Riwayat = pesan teks terakhir (history ikut sebagai konteks, bukan antrean). */
 export async function buildContext(rt: AgentRuntime, conversationId: string, now: Date): Promise<BuiltContext> {
   const db = getDb();
-  const rows = await db.select({ direction: messages.direction, body: messages.body, at: messages.receivedAt }).from(messages)
-    .where(and(eq(messages.conversationId, conversationId), eq(messages.type, "text"), isNotNull(messages.body), sql`length(btrim(${messages.body})) > 0`, sql`${messages.status} IS DISTINCT FROM 'gagal'`))
-    .orderBy(desc(messages.receivedAt), desc(messages.id)).limit(24);
-  const turns: ChatMessage[] = rows.reverse().map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
+  // Urutan LOGIS (G4I-01): balasan AI ditempatkan tepat sesudah pesan pelanggan terakhir yang ada di konteksnya, sehingga pesan yang masuk saat model berjalan
+  // tampil sebagai pesan yang MENUNGGU JAWABAN (turn terakhir = pelanggan), bukan tertimbun di balik balasan yang tidak pernah melihatnya.
+  const rows = await loadLogicalWindow(db, conversationId, { limit: 24, textOnly: true });
+  const turns: ChatMessage[] = rows.map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
+  const coverageMessageId = [...rows].reverse().find((r) => r.direction === "masuk")?.id ?? null;
   const facts = await loadCustomerFacts(conversationId); // ADR-0036: memori data pelanggan percakapan ini
   const returning = await isReturningCustomer(conversationId, now); // D-48: pelanggan lama melewati gerbang dan urutan pengumpulan data
   const gate = returning ? undefined : { requests: await loadGateRequests(conversationId) }; // D-48: hitungan permintaan nama+kota yang sudah dikirim kode
-  return buildContextFromTurns(rt, turns, now, { facts, returning, gate });
+  return { ...(await buildContextFromTurns(rt, turns, now, { facts, returning, gate })), coverageMessageId };
 }
 
 /**

@@ -11,6 +11,7 @@ export function escalationReasonFor(reason: string): EscalationReason {
     return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
   }
   if (reason === "batas_balasan_ai") return "batas_balasan_ai";
+  if (reason === "lampiran") return "lampiran"; // D-51 (G4I-02): kiriman non-teks diteruskan oleh KODE, tanpa model
   if (reason === "validasi:identitas_diri") return "tanya_identitas"; // D-10: model menyebut/menyangkal identitas → eskalasi tanya_identitas
   if (reason === "validasi:janji_komersial") return "komersial"; // cicilan/jaminan lulus → ditangani manusia
   if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";

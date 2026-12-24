@@ -8,8 +8,12 @@
  *   9 jawaban lolos validasi aplikasi (gaya, tautan dari Kartu Program, tanpa URL/harga/data pribadi dari model) · 10 batas biaya belum tercapai (penjaga di `runCompletion` + catatan terbuka)
  * (+ D-29 batas balasan per jam). Gagal satu ⇒ TIDAK kirim, alasan dicatat; bila perlu admin: AI Off alasan `eskalasi` + audit (routing tim/notifikasi/pesan pengantar = butir 12).
  * Pemrosesan BERURUTAN per percakapan (klaim di `runAutomationJob`); pesan yang lebih baru mengganti job lama (satu jawaban dengan seluruh konteks).
+ *
+ * INVARIAN G4I-01 (ADR-0038): setiap pesan pelanggan yang layak berakhir di TEPAT SATU keadaan yang dapat dibuktikan — (1) dijawab oleh balasan AI yang konteksnya MEMUAT pesan itu
+ * (`coverageMessageId` pada job), (2) dieskalasi, (3) ditahan/ditandai "perlu ditinjau", atau (4) dibatalkan karena tindakan manusia yang sah dengan alasan tercatat.
+ * "Sudah dijawab" oleh balasan yang tidak pernah melihat pesan itu TIDAK sah. D-51 (G4I-02): reaksi/stiker tidak membuat job; lampiran diteruskan ke tim oleh KODE tanpa model.
  */
-import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { aiAgents, aiChannelAgents, aiAgentVersions, automationJobs, channels, contactIdentities, conversations, messages } from "@/db/schema";
 import { getDb, type Executor } from "@/db/client";
 import { getEnv } from "@/lib/env";
@@ -18,7 +22,7 @@ import { writeAudit } from "@/modules/audit";
 import { getOpenTrip, type AiProvider } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { evaluateEligibility, evaluateWindow, executeSend, markMessageTooOldForReview, recipientAllowed } from "@/modules/conversations-messages";
+import { REVIEW_REASON, evaluateEligibility, evaluateWindow, executeSend, markMessageTooOldForReview, recipientAllowed } from "@/modules/conversations-messages";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { decideReply } from "./ai-decide";
@@ -27,10 +31,13 @@ import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
+import { loadPendingBurst } from "./conversation-window";
+import { answerableCustomerMessage, classifyInbound } from "./inbound-kind";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
 type Conv = typeof conversations.$inferSelect;
+const UUID_RE = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 type Msg = typeof messages.$inferSelect;
 
 /** Daftar pemeriksaan (untuk jejak: setiap job mencatat pemeriksaan mana yang lolos). */
@@ -76,11 +83,19 @@ async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: b
     if (el.reason === "terlalu_lama") await markMessageTooOldForReview(ex, conv.id); // ADR-0029: di titik komit ini berarti di dalam transaksi
     return { ok: false, reason: `tidak_layak:${el.reason}`, action: "batal" };
   }
-  const [later] = await ex.select({ id: messages.id, source: messages.source, direction: messages.direction }).from(messages)
-    .where(and(eq(messages.conversationId, conv.id), eq(messages.direction, "keluar"), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${m.id})`, ne(messages.status, "gagal"))).orderBy(desc(messages.receivedAt)).limit(1);
-  // 6 (sebelum "sudah dijawab" agar admin yang membalas dilaporkan sebagai ambil alih)
-  if (later && (later.source === "te_one" || later.source === "whatsapp_business_app")) return { ok: false, reason: "admin_sudah_membalas", action: "batal" };
-  if (later) return { ok: false, reason: "sudah_dijawab", action: "batal" };
+  // 6 (sebelum "sudah dijawab" agar admin yang membalas dilaporkan sebagai ambil alih). G4I-01: balasan AI baru dihitung "menjawab" pesan ini bila KONTEKSNYA memuat pesan ini
+  // (`coverageMessageId` ≥ pesan pemicu). Balasan tanpa catatan cakupan (data lama, pengantar eskalasi) dianggap menjawab, seperti sebelumnya. Kolom `covers` dihitung di SQL (presisi µs).
+  const later = (await ex.execute(sql`
+    SELECT l.id, l.source,
+      (l.source <> 'ai' OR cov.id IS NULL OR (cov.received_at, cov.id) >= (SELECT t.received_at, t.id FROM messages t WHERE t.id = ${m.id})) AS covers
+    FROM messages l
+    LEFT JOIN automation_jobs j ON j.outbound_message_id = l.id AND l.source = 'ai'
+    LEFT JOIN messages cov ON cov.id = (CASE WHEN j.payload ->> 'coverageMessageId' ~ ${UUID_RE} THEN (j.payload ->> 'coverageMessageId')::uuid END)
+    WHERE l.conversation_id = ${conv.id} AND l.direction = 'keluar' AND l.status <> 'gagal'
+      AND l.received_at > (SELECT t.received_at FROM messages t WHERE t.id = ${m.id})
+    ORDER BY l.received_at DESC LIMIT 50`)).rows as { id: string; source: string; covers: boolean }[];
+  if (later.some((l) => l.source === "te_one" || l.source === "whatsapp_business_app")) return { ok: false, reason: "admin_sudah_membalas", action: "batal" };
+  if (later.some((l) => l.covers)) return { ok: false, reason: "sudah_dijawab", action: "batal" };
   passed.push("pesan_layak", "admin_belum_ambil_alih");
   // 7
   if (!evaluateWindow(conv.lastCustomerMessageAt, now).open) return { ok: false, reason: "jendela_tertutup", action: "batal" };
@@ -121,6 +136,40 @@ async function holdForAdmin(job: Job, reason: string, extra: Record<string, unkn
   return { status: "ditahan" as const, reason };
 }
 
+/**
+ * Adakah pesan pelanggan yang BISA DIJAWAB, LAYAK, dan lebih baru daripada SEMUA acuan (pesan pemicu; pesan terakhir di konteks model)? Reaksi, stiker, teks kosong, history, dan pesan yang
+ * tidak layak (waktu tak terbukti / terlalu lama / sebelum batas aktivasi) TIDAK menggantikan job: pesan tak layak tidak akan punya job sendiri (sudah ditandai tinjau di ingest), jadi
+ * menggantikan job karenanya akan membuat pesan yang sebelumnya layak tidak pernah dijawab (G4I-01). Dibaca pada executor yang diberikan (di titik komit: dalam transaksi, percakapan terkunci).
+ */
+async function newerAnswerableExists(ex: Executor, conv: Pick<Conv, "id" | "aiStatus" | "aiBoundaryAt">, refs: ReadonlyArray<string | null | undefined>, now: Date): Promise<boolean> {
+  const ids = [...new Set(refs.filter((x): x is string => !!x))];
+  if (ids.length === 0) return false;
+  const after = ids.map((id) => sql`(${messages.receivedAt}, ${messages.id}) > (SELECT t.received_at, t.id FROM messages t WHERE t.id = ${id})`);
+  const rows = await ex.select({ source: messages.source, direction: messages.direction, isHistory: messages.isHistory, providerTs: messages.providerTs })
+    .from(messages).where(and(eq(messages.conversationId, conv.id), answerableCustomerMessage, ...after)).limit(50);
+  return rows.some((r) => evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: r, now }).eligible);
+}
+
+/** Banyaknya penggantian beruntun (tanpa balasan/eskalasi di antaranya) yang membuat percakapan ditandai "perlu ditinjau" (ADR-0038; nilai teknis pembangun, bukan keputusan bisnis). */
+export const MAX_SUPERSEDED_BEFORE_REVIEW = 5;
+
+/** Membatalkan job karena pesan lebih baru, lalu menandai "perlu ditinjau" bila pesan terus menggantikan jawaban (anti-kelaparan; tanda tidak menimpa tanda lain dan tidak mengubah status AI). */
+async function cancelSuperseded(job: Job) {
+  const res = await cancelJob(job, "digantikan_pesan_baru");
+  const db = getDb();
+  await (async () => {
+    const [row] = (await db.execute(sql`
+      SELECT count(*)::int AS n FROM automation_jobs j
+      WHERE j.conversation_id = ${job.conversationId} AND j.kind = 'ai_reply' AND j.status = 'dibatalkan' AND j.status_reason = 'digantikan_pesan_baru'
+        AND j.updated_at > COALESCE((SELECT max(m.received_at) FROM messages m WHERE m.conversation_id = ${job.conversationId} AND m.direction = 'keluar' AND m.source IN ('ai', 'te_one', 'whatsapp_business_app')), 'epoch'::timestamptz)`)).rows as { n: number }[];
+    if ((row?.n ?? 0) >= MAX_SUPERSEDED_BEFORE_REVIEW) {
+      await db.update(conversations).set({ reviewFlag: REVIEW_REASON.pesanBeruntunBerulang })
+        .where(and(eq(conversations.id, job.conversationId), eq(conversations.aiStatus, "aktif"), isNull(conversations.reviewFlag)));
+    }
+  })().catch(() => undefined); // penanda hanya pelengkap: job sudah dibatalkan dan job pesan terbaru tetap menjawab; kegagalan penanda tidak boleh mengubah status job ini
+  return res;
+}
+
 const mergePayload = (jobId: string, patch: Record<string, unknown>) =>
   getDb().update(automationJobs).set({ payload: sql`${automationJobs.payload} || ${JSON.stringify(patch)}::jsonb` }).where(eq(automationJobs.id, jobId));
 
@@ -132,9 +181,16 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     // ── Sebelum model: pemeriksaan #1–#8 + D-29 (hasil usang tidak dibuat) ──
     const pre = await checkPreconditions(getDb(), job, p, false, now);
     if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelJob(job, pre.reason);
-    // Pesan yang lebih baru sudah menunggu jawaban: job ini digantikan (satu jawaban dengan seluruh konteks; tidak menjawab dua kali).
-    const [newer] = await getDb().select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, pre.conv.id), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${pre.trigger.id})`)).limit(1);
-    if (newer) return await cancelJob(job, "digantikan_pesan_baru");
+    // Pesan yang lebih baru sudah menunggu jawaban: job ini digantikan (satu jawaban dengan seluruh konteks; tidak menjawab dua kali). Hanya pesan yang bisa dijawab dan layak (G4I-01/02).
+    if (await newerAnswerableExists(getDb(), pre.conv, [pre.trigger.id], now())) return await cancelSuperseded(job);
+    // D-51 (G4I-02): rentetan pesan yang menunggu jawaban memuat lampiran (foto, dokumen, video, suara, lokasi, kontak, jenis belum didukung) ⇒ KODE meneruskan ke tim
+    // dengan alasan `lampiran` + pengantar resmi; model TIDAK dipanggil (0 biaya) dan isi lampiran tidak dikirim ke provider. Sebelum cek batas biaya: meneruskan tidak memakan biaya AI.
+    const burst = await loadPendingBurst(getDb(), pre.conv, now());
+    if (burst.lampiran.length > 0) {
+      const jenis = [...new Set(burst.lampiran.map((l) => l.label))];
+      return await holdForAdmin(job, "lampiran", { lampiran: jenis, pesanMenunggu: burst.messageIds.length },
+        { ringkasan: `Pelanggan mengirim ${jenis.join(", ")}. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.` });
+    }
     // 10 (awal): catatan batas biaya terbuka ⇒ jangan memanggil model
     if (await getOpenTrip()) return await cancelJob(job, "batas_biaya");
 
@@ -158,12 +214,10 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
       const chk = await checkPreconditions(tx, job, p, true, now);
       if (!chk.ok) return { stop: { reason: chk.reason, action: chk.action } };
-      // D-48 (temuan review): keputusan gerbang dibuat dari keadaan SEBELUM model berjalan (memori, hitungan). Bila pelanggan mengirim pesan baru selama model berjalan (mis. memberi nama+kota), teks
-      // permintaan akan basi dan menanyakan data yang baru diberikan: batalkan tanpa kirim; job pesan baru (berurutan per percakapan) memuat keadaan terbaru.
-      if (d.gate) {
-        const [newerNow] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.conversationId, chk.conv.id), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false), sql`${messages.receivedAt} > (SELECT t.received_at FROM messages t WHERE t.id = ${job.triggerMessageId})`)).limit(1);
-        if (newerNow) return { stop: { reason: "digantikan_pesan_baru", action: "batal" } };
-      }
+      // G4I-01 (berlaku untuk SEMUA job; semula hanya gerbang D-48): pelanggan mengirim pesan baru SELAMA model berjalan ⇒ jawaban ini basi (tidak memuat pesan itu; untuk gerbang, teks permintaan
+      // akan menanyakan data yang baru diberikan). Batalkan tanpa kirim; job pesan baru (berurutan per percakapan) menjawab/mengeskalasi dengan konteks lengkap. Acuan = pesan pemicu DAN pesan
+      // terakhir yang ada di konteks model, dibandingkan pada urutan (waktu terima, id) di dalam transaksi yang mengunci percakapan.
+      if (await newerAnswerableExists(tx, chk.conv, [job.triggerMessageId, ctx.coverageMessageId], now())) return { stop: { reason: "digantikan_pesan_baru", action: "batal" } };
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
         .onConflictDoNothing({ target: messages.idempotencyKey }).returning({ id: messages.id });
@@ -171,14 +225,17 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       const messageId = (ins[0] as { id: string }).id;
       await saveCustomerFacts(chk.conv.id, d.facts ?? {}, tx); // ADR-0036: memori data pelanggan (hanya nilai tervalidasi), satu transaksi dengan pencatatan jawaban
       if (d.gate) await bumpGateRequests(chk.conv.id, tx); // D-48: hitungan permintaan nama+kota naik bila pesan permintaan tercatat (kunci idempotensi mencegah naik ganda); dikembalikan bila pengiriman gagal PASTI (lihat di bawah)
-      await tx.update(automationJobs).set({ status: "dikirim", outboundMessageId: messageId, updatedAt: new Date(), lockedUntil: null }).where(eq(automationJobs.id, job.id));
+      // Cakupan jawaban (G4I-01): pesan pelanggan terakhir yang ada di konteks model. Pemeriksaan "sudah dijawab" pada job pesan berikutnya hanya sah bila cakupan ≥ pesan itu.
+      const coverage = ctx.coverageMessageId ?? job.triggerMessageId;
+      await tx.update(automationJobs).set({ status: "dikirim", outboundMessageId: messageId, updatedAt: new Date(), lockedUntil: null, payload: sql`${automationJobs.payload} || ${JSON.stringify({ coverageMessageId: coverage })}::jsonb` }).where(eq(automationJobs.id, job.id));
       await writeAudit(tx, { ...AI_ACTOR, action: "ai_reply.committed", objectType: "automation_job", objectId: job.id, metadata: {
-        conversationId: chk.conv.id, runId: out.runId, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, ...(d.gate ? { gerbang: d.gate } : {}), checks: chk.passed, validasi: "lolos",
+        conversationId: chk.conv.id, runId: out.runId, coverageMessageId: coverage, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, ...(d.gate ? { gerbang: d.gate } : {}), checks: chk.passed, validasi: "lolos",
       } });
       return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key } };
     });
     if (decisionTx.stop) {
       const st = decisionTx.stop;
+      if (st.reason === "digantikan_pesan_baru") return await cancelSuperseded(job);
       return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId }) : await cancelJob(job, st.reason);
     }
 
@@ -206,6 +263,8 @@ export async function createAiReplyJob(conversationId: string, messageId: string
   const [c] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
   const [m] = await db.select().from(messages).where(eq(messages.id, messageId));
   if (!c || !m) return { jobId: null, reason: "tidak_ada" };
+  // D-51 butir 1 (G4I-02): reaksi dan stiker pelanggan TIDAK membuat job dan tidak pernah dijawab (juga tidak ditandai tinjau karena umur: bukan pesan yang menunggu jawaban). Teks kosong sama.
+  if (m.direction === "masuk" && m.source === "pelanggan" && !m.isHistory && classifyInbound(m) === "abaikan") return { jobId: null, reason: m.type === "text" ? "teks_kosong" : "reaksi_atau_stiker" };
   const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now: new Date() });
   if (!el.eligible) {
     if (el.reason === "terlalu_lama") await markMessageTooOldForReview(db, c.id); // ADR-0029: outbox tertunda → job tidak dibuat, ditandai tinjau

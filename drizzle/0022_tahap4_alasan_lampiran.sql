@@ -1,0 +1,2 @@
+ALTER TABLE "ai_escalations" DROP CONSTRAINT "ai_escalations_reason";--> statement-breakpoint
+ALTER TABLE "ai_escalations" ADD CONSTRAINT "ai_escalations_reason" CHECK ("ai_escalations"."reason" IN ('default','tanya_identitas','batas_balasan_ai','minta_manusia','keluhan','di_luar_knowledge','bantuan_pendaftaran','komersial','waitlist','lead_b2b','haccp_akhir','lampiran','tidak_ada_respon'));

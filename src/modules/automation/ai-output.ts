@@ -11,7 +11,7 @@
  * Semua pola berbatas panjang (waktu linear) dan teks dipotong ke batas sebelum diperiksa.
  */
 import { z } from "zod";
-import { ESCALATION_REASONS, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
+import { MODEL_ESCALATION_REASONS, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents";
 import { redactText } from "@/modules/ai-agents";
 import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-summary";
 
@@ -70,7 +70,7 @@ export function parseModelOutput(raw: string): ModelDecision {
   if (esc.success) {
     // Ejaan non-kanonik (huruf besar, spasi, tanda hubung) dibakukan agar alasan prioritas ("Minta-Manusia") tidak jatuh ke `tidak_dikenal` lalu dapat dinaikkan menjadi keluhan (review U7-01 B-05).
     const alasanBaku = esc.data.alasan.trim().toLowerCase().replace(/[\s-]+/g, "_");
-    const alasan = (ESCALATION_REASONS as readonly string[]).includes(alasanBaku) ? (alasanBaku as EscalationReason) : "tidak_dikenal";
+    const alasan = (MODEL_ESCALATION_REASONS as readonly string[]).includes(alasanBaku) ? (alasanBaku as EscalationReason) : "tidak_dikenal";
     const raw = esc.data.data ?? {};
     const data: ModelSummaryData = { tag: raw.tag, prioritas: raw.prioritas };
     for (const k of SUMMARY_KEYS) data[k] = (raw as Record<string, string | null | undefined>)[MODEL_KEY[k]];

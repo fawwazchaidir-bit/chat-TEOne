@@ -1,0 +1,73 @@
+/**
+ * @tahap-4 G4I-02 / D-51 — penggolongan pesan masuk (reaksi, stiker, teks, lampiran) dan alasan eskalasi `lampiran`. Murni (tanpa DB/jaringan). ADR-0038.
+ */
+import { describe, expect, it } from "vitest";
+import { ESCALATION_REASONS, INTRO_DEFAULT, MODEL_ESCALATION_REASONS, REASON_LABEL, defaultConfig, introProblem, renderIntro, type AgentConfigV1 } from "@/modules/ai-agents";
+import { buildSystemPrompt, type AgentRuntime } from "@/modules/automation/ai-context";
+import { parseModelOutput } from "@/modules/automation/ai-output";
+import { escalationReasonFor } from "@/modules/automation/escalation-route";
+import { classifyInbound, lampiranLabel } from "@/modules/automation/inbound-kind";
+import { buildSummary } from "@/modules/automation/escalation-summary";
+
+describe("@tahap-4 D-51 penggolongan pesan masuk (classifyInbound)", () => {
+  const cases: Array<[string, { type: string; rawType: string | null; body?: string | null }, "teks" | "abaikan" | "lampiran"]> = [
+    ["teks biasa", { type: "text", rawType: "text", body: "halo" }, "teks"],
+    ["teks tanpa raw_type (data lama)", { type: "text", rawType: null, body: "halo" }, "teks"],
+    ["teks kosong / spasi / null → tidak ada yang dijawab", { type: "text", rawType: "text", body: "  \n " }, "abaikan"],
+    ["teks null", { type: "text", rawType: "text", body: null }, "abaikan"],
+    ["reaksi", { type: "unsupported", rawType: "reaction", body: null }, "abaikan"],
+    ["stiker", { type: "unsupported", rawType: "sticker", body: null }, "abaikan"],
+    ["reaksi huruf besar (ketahanan)", { type: "unsupported", rawType: "REACTION", body: null }, "abaikan"],
+    ["foto berketerangan", { type: "image", rawType: "image", body: "bukti transfer" }, "lampiran"],
+    ["foto tanpa keterangan", { type: "image", rawType: "image", body: null }, "lampiran"],
+    ["dokumen", { type: "document", rawType: "document", body: null }, "lampiran"],
+    ["pesan suara", { type: "unsupported", rawType: "audio", body: null }, "lampiran"],
+    ["video", { type: "unsupported", rawType: "video", body: "lihat" }, "lampiran"],
+    ["lokasi", { type: "unsupported", rawType: "location", body: null }, "lampiran"],
+    ["kontak", { type: "unsupported", rawType: "contacts", body: null }, "lampiran"],
+    ["interaktif / jenis belum didukung", { type: "unsupported", rawType: "interactive", body: null }, "lampiran"],
+    ["jenis tak dikenal tanpa raw_type", { type: "unsupported", rawType: null, body: null }, "lampiran"],
+    ["stiker dengan type gambar (ketahanan: raw_type menang)", { type: "image", rawType: "sticker", body: null }, "abaikan"],
+  ];
+  for (const [label, m, want] of cases) it(label, () => expect(classifyInbound(m)).toBe(want));
+
+  it("lampiranLabel: nama jenis tanpa isi", () => {
+    expect(lampiranLabel({ type: "image", rawType: "image" })).toBe("foto");
+    expect(lampiranLabel({ type: "document", rawType: "document" })).toBe("dokumen");
+    expect(lampiranLabel({ type: "unsupported", rawType: "audio" })).toBe("pesan suara");
+    expect(lampiranLabel({ type: "unsupported", rawType: "video" })).toBe("video");
+    expect(lampiranLabel({ type: "unsupported", rawType: "location" })).toBe("lokasi");
+    expect(lampiranLabel({ type: "unsupported", rawType: "contacts" })).toBe("kontak");
+    expect(lampiranLabel({ type: "unsupported", rawType: "interactive" })).toBe("jenis lain");
+  });
+});
+
+describe("@tahap-4 D-51 alasan eskalasi `lampiran` (ditetapkan KODE, bukan model)", () => {
+  it("terdaftar di daftar alasan, label, dan teks pengantar bawaan; teks pengantar persis sesuai D-51 dan lolos aturan isi pengantar", () => {
+    expect(ESCALATION_REASONS).toContain("lampiran");
+    expect(REASON_LABEL.lampiran).toMatch(/non-teks/i);
+    expect(INTRO_DEFAULT.lampiran).toBe("Terima kasih, Bapak/Ibu 🙏 Kiriman Bapak/Ibu kami teruskan ke tim {tim} untuk dicek.");
+    expect(renderIntro("lampiran", "Tim Admisi")).toBe("Terima kasih, Bapak/Ibu 🙏 Kiriman Bapak/Ibu kami teruskan ke tim Tim Admisi untuk dicek.");
+    expect(introProblem(INTRO_DEFAULT.lampiran)).toBeNull();
+  });
+  it("model TIDAK diberi pilihan `lampiran`: tidak ada di menu alasan prompt maupun format keluaran; jawaban model yang menyebutnya dibaca sebagai `tidak_dikenal` (bukan lampiran)", () => {
+    expect(MODEL_ESCALATION_REASONS).not.toContain("lampiran");
+    expect(MODEL_ESCALATION_REASONS).toHaveLength(ESCALATION_REASONS.length - 1);
+    const rt = { agentId: "a", versionId: "v", config: { ...defaultConfig(), emoji: { mode: "terbatas", diizinkan: ["😊"] } } as AgentConfigV1, cards: [], knowledge: [] } as unknown as AgentRuntime;
+    const sys = buildSystemPrompt(rt, [], []);
+    expect(sys).not.toMatch(/lampiran/i);
+    expect(sys).toContain("minta_manusia");
+    expect(parseModelOutput('{"keputusan":"eskalasi","alasan":"lampiran","ringkasan":"x"}')).toMatchObject({ kind: "eskalasi", alasan: "tidak_dikenal" });
+  });
+  it("alasan teknis `lampiran` dipetakan ke alasan eskalasi `lampiran` (tim tujuan dan pengantar per alasan)", () => {
+    expect(escalationReasonFor("lampiran")).toBe("lampiran");
+    expect(escalationReasonFor("eskalasi_model:minta_manusia")).toBe("minta_manusia");
+  });
+  it("ringkasan eskalasi memuat pemicu 'Kiriman non-teks' dan tanpa tag/prioritas yang dikarang", () => {
+    const s = buildSummary({ reason: "lampiran", ringkasan: "Pelanggan mengirim foto. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.", lastQuestion: null });
+    expect(s.pemicu).toBe(REASON_LABEL.lampiran);
+    expect(s.catatan).toContain("foto");
+    expect(s.tag).toBe("belum diberikan");
+    expect(s.prioritas).toBe("belum diberikan");
+  });
+});
