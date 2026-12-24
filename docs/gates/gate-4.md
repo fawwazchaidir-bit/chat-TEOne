@@ -1,6 +1,6 @@
 # Audit independen Gate 4 — AI agent, Kartu Program, knowledge, simulator, eskalasi
 
-> **Audit terbaru:** `main` `31667d3`, 24 Des 2026, sesi terpisah, rekomendasi **TAHAN**: [`audit-gate-4-sesi-terpisah-2026-12-24.md`](audit-gate-4-sesi-terpisah-2026-12-24.md) (temuan G4I-01…G4I-22 dan formulir keputusan). Isi di bawah adalah audit 27 Nov 2026 dan tidak diubah.
+> **Audit terbaru:** `main` `31667d3`, 24 Des 2026, sesi terpisah, rekomendasi **TAHAN**: [`audit-gate-4-sesi-terpisah-2026-12-24.md`](audit-gate-4-sesi-terpisah-2026-12-24.md) (temuan G4I-01…G4I-22 dan formulir keputusan). **Keputusan pemilik 24 Des 2026: LANJUT TERBATAS** (bagian akhir berkas ini). Isi audit 27 Nov 2026 di bawah tidak diubah.
 
 **Tanggal:** 27 November 2026 (WIB). **Commit diaudit:** `main` `82ac197`. **Auditor:** sesi AI terpisah (independen: ya).
 
@@ -59,3 +59,40 @@ Rekomendasi auditor: TAHAN (belum ada fitur untuk diaudit)
 KEPUTUSAN: [ ] LANJUT   [ ] LANJUT TERBATAS   [ ] TAHAN
 Diputuskan oleh   :                     Tanggal:
 ```
+
+## Keputusan pemilik — 24 Desember 2026
+
+Formulir di atas berasal dari audit 27 Nov dan sudah digantikan oleh [audit sesi terpisah 24 Des](audit-gate-4-sesi-terpisah-2026-12-24.md).
+
+Pernyataan tertulis pemilik di sesi kerja (verbatim): "merge PR 75, bukti uji nyata lewati, lanjut buka fase 5". Sesi AI mencatatnya sebagai **LANJUT TERBATAS**, yaitu status yang sudah ditetapkan pemilik di D-50(1). Pengesampingan syarat bukti dicatat sebagai **D-51**.
+
+```
+GATE 4 — AI agent, Kartu Program, knowledge, simulator, eskalasi
+Tanggal           : 24 Desember 2026, keputusan tertulis di sesi kerja (bukan rapat)
+Commit diaudit    : 31667d3 · PR #75 (U7-01) di-merge sesudah audit: 4a6e2de
+Auditor           : sesi AI terpisah (independen: ya)
+Temuan terbuka    : kritis 0 · tinggi 4 (G4I-01..04) · sedang 11 · rendah 7
+Rekomendasi auditor: TAHAN (tidak berubah)
+
+KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
+Diputuskan oleh   : pemilik proyek          Tanggal: 24 Desember 2026
+Tag yang dibuat   : belum
+Backup titik-kembali: belum
+```
+
+**Syarat D-50(1)**
+
+| Syarat | Keadaan |
+|---|---|
+| PR R70-05, U7-01, dan laporan masuk `main` | Terpenuhi (PR #74, #75, #76) |
+| Bukti uji nyata 12–13 Des di-commit | **Tidak dipenuhi; dikesampingkan pemilik (D-51).** Bukan bukti lulus |
+| Audit Gate 4 sesi terpisah | Terpenuhi (rekomendasi TAHAN) |
+| Keputusan pemilik dicatat | Terpenuhi (bagian ini) |
+| Tag `tahap-4-diterima-terbatas` dan backup database titik-kembali | **Belum** |
+
+**Akibat keputusan ini**
+- Tahap 5 boleh dikerjakan: branch disesuaikan dengan `main`, flag `labels_pipelines` tetap mati, lalu diaudit di sesi terpisah (D-50(4)).
+- Tahap 4 **tidak** berstatus lulus atau diterima penuh. Seluruh temuan G4I-01…G4I-22 tetap terbuka.
+- U11, U12, U12c, U13, dan U18 tetap wajib selesai sebelum follow-up Tahap 6 dinyalakan di staging (D-50(2)).
+- Uji logika AI pada D-50(3) tetap wajib lulus sebelum keputusan GO dan sebelum AI menyala di nomor production mana pun.
+- PR #75 di-merge sesudah commit yang diaudit, sehingga isinya belum tercakup audit 24 Des.
