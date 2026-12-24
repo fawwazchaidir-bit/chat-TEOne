@@ -13,7 +13,7 @@ import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { reconcileEscalationReason } from "./complaint-signals";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
-import { composeGate, gateConfigured, type GateInfo } from "./gerbang";
+import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./gerbang";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 
@@ -56,8 +56,9 @@ function pickModel(i: DecideInput): string {
 }
 
 /** Kalimat koreksi untuk perbaikan SATU kali (ditulis kode; tidak memuat isi pelanggan kecuali nama yang sudah tervalidasi pada sapaan). */
-function correctionFor(rule: string, nama: string | null, known: CustomerFacts): string {
-  if (rule === "sapaan_nama") return `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}")`;
+function correctionFor(rule: string, nama: string | null, known: CustomerFacts, sapaan: string, namaTanpaGelar: string | null = nama): string {
+  // R70-05: sapaan yang ditetapkan KODE (sebutan pelanggan > tebakan model > Bapak/Ibu) dipakai sebagai petunjuk; kalimat dasar tidak berubah.
+  if (rule === "sapaan_nama") return `menyebut nama pelanggan tanpa sapaan. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi setiap kali menyebut nama pelanggan WAJIB didahului "Pak" atau "Bu" (mis. "Pak Andi", "Bu Rina"; bila jenis kelamin tidak jelas "Bapak/Ibu ${nama}"). Untuk nama ini gunakan "${sapaan} ${namaTanpaGelar ?? nama}"`;
   if (rule === "tanya_ulang") return `menanyakan kembali data pelanggan yang SUDAH diketahui atau yang sudah 2 kali diminta (${Object.keys(known).join(", ") || "-"}; nama dan kota tidak boleh diminta lagi bila gerbang selesai). Tulis ulang SATU objek JSON dengan isi yang sama, tanpa menanyakan data itu lagi; bila perlu bertanya, tanyakan SATU kelompok data lain yang belum diketahui, atau tanpa pertanyaan`;
   if (rule === "pertanyaan_bertumpuk") return `memuat pertanyaan yang meminta lebih dari satu kelompok data. Tulis ulang SATU objek JSON dengan isi yang sama, tetapi PALING BANYAK SATU pertanyaan yang meminta SATU kelompok data saja (nama + kota asal boleh bersama; jangan menambah jabatan, kualifikasi, tempat kerja, jumlah peserta, dll.)`;
   if (rule === "alamat_diumumkan") return `menyebut bahwa alamat akan disertakan/dikirim. Tulis ulang SATU objek JSON dengan isi yang sama tanpa menyebut alamat sama sekali (sistem yang menambahkan baris alamat); teks cukup menjawab bagian lain atau berisi satu pertanyaan lanjutan`;
@@ -105,7 +106,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     const dg = deriveCustomerFacts({ nama: decision.namaPelanggan, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
     derived = dg;
     const knownG = mergeFacts(ctx.facts, dg);
-    const g = composeGate({ config: rt.config, known: knownG, requests: ctx.gate!.requests, customerTexts });
+    const g = composeGate({ config: rt.config, known: knownG, requests: ctx.gate!.requests, customerTexts, tebakanSapaan: decision.sapaanPelanggan });
     if (g) {
       const gf = guardFinal(g.text, buildScope([], false)); // teks resmi tetap melewati penjaga akhir (bukan batas gaya model)
       if (!gf.ok) return hold(`gerbang:teks_ditolak:${gf.rule}`);
@@ -141,7 +142,7 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     // Perbaikan SATU kali untuk pelanggaran gaya: satu panggilan model lagi (penjaga biaya tetap berlaku); selain itu langsung eskalasi.
     const fix = await run([
       { role: "system", content: ctx.system }, ...ctx.turns, { role: "assistant", content: out.result.text },
-      { role: "system", content: `KOREKSI SISTEM: jawaban di atas ${correctionFor(v.rule, namaCek, known)}; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
+      { role: "system", content: `KOREKSI SISTEM: jawaban di atas ${correctionFor(v.rule, namaCek, known, namaCek ? salutationFor(namaCek.replace(/^(?:pak|bapak|bpk|mas|bu|ibu|mbak|mba)\s+/i, ""), customerTexts, decision.sapaanPelanggan) : "Bapak/Ibu", namaCek ? namaCek.replace(/^(?:pak|bapak|bpk|mas|bu|ibu|mbak|mba)\s+/i, "") : null)}; jangan mengubah program, kode_batch, skema, atau pilihan tautan/brief.` },
     ]);
     repairRunId = fix.runId;
     repair = { runId: fix.runId, served: fix.result.ok ? { model: fix.result.servedModel, provider: fix.result.servedProvider, promptTokens: fix.result.usage.promptTokens, completionTokens: fix.result.usage.completionTokens, costUsd: fix.result.usage.costUsd, latencyMs: fix.result.latencyMs } : null };

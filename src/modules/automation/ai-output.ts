@@ -17,8 +17,13 @@ import { MODEL_KEY, SUMMARY_KEYS, type ModelSummaryData } from "./escalation-sum
 
 export const MAX_ANSWER_CHARS = 1000;
 
+/** Enum tebakan sapaan dari model (R70-05). */
+export type SapaanTebakan = "Pak" | "Bu";
+/** Hanya "Pak" atau "Bu" persis; selain itu (null, huruf kecil, "Bapak/Ibu", angka, objek, kalimat) dianggap tidak ada. Tidak pernah menggagalkan jawaban. */
+export const sapaanTebakanOf = (v: unknown): SapaanTebakan | undefined => (v === "Pak" || v === "Bu" ? v : undefined);
+
 export type ModelDecision =
-  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string; /** Kota/kualifikasi yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan sebelum disimpan, ADR-0036). */ kotaPelanggan?: string; kualifikasiPelanggan?: string }
+  | { kind: "jawab"; teks: string; program: string | null; kodeBatch: string | null; sertakanTautan: boolean; kirimBrief: boolean; sertakanAlamat: boolean; skema: string | null; /** Nama yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan). Tidak ada kuncinya bila model tidak menyebut nama. */ namaPelanggan?: string; /** Kota/kualifikasi yang DIKETIK pelanggan (dinyatakan model; diperiksa kode terhadap pesan pelanggan sebelum disimpan, ADR-0036). */ kotaPelanggan?: string; kualifikasiPelanggan?: string; /** Tebakan sapaan dari NAMA (R70-05; D-38 pilihan (i)): hanya "Pak" atau "Bu", divalidasi KODE sebagai enum (nilai lain = tidak ada). Tidak ada kuncinya bila model tidak menebak. */ sapaanPelanggan?: SapaanTebakan }
   | { kind: "eskalasi"; alasan: EscalationReason | "tidak_dikenal"; ringkasan: string; data: ModelSummaryData }
   | { kind: "tidak_valid"; detail: string };
 
@@ -36,6 +41,7 @@ const answerSchema = z.object({
   nama_pelanggan: z.string().max(80).nullable().optional(),
   kota_pelanggan: z.unknown().optional(), // bidang memori OPSIONAL: nilai buruk (terlalu panjang/bukan teks) tidak boleh menggagalkan jawaban; KODE yang menyaring (customer-facts)
   kualifikasi_pelanggan: z.unknown().optional(),
+  sapaan_pelanggan: z.unknown().optional(), // R70-05: enum "Pak"|"Bu"|null disaring KODE (sapaanTebakanOf); nilai lain diabaikan, bukan alasan menahan jawaban
 });
 const dataField = z.string().max(400).nullish();
 /** Data ringkasan opsional; bentuk yang salah TIDAK membatalkan eskalasi (diabaikan → "belum diberikan"). */
@@ -58,7 +64,7 @@ export function parseModelOutput(raw: string): ModelDecision {
     const kirimBrief = ans.data.kirim_brief === true;
     // Teks boleh kosong HANYA bila brief dikirim (brief disusun kode dari template kartu).
     if (!kirimBrief && ans.data.teks.trim() === "") return { kind: "tidak_valid", detail: "skema_tidak_sesuai" };
-    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(textOf(ans.data.kota_pelanggan) ? { kotaPelanggan: textOf(ans.data.kota_pelanggan) } : {}), ...(textOf(ans.data.kualifikasi_pelanggan) ? { kualifikasiPelanggan: textOf(ans.data.kualifikasi_pelanggan) } : {}) };
+    return { kind: "jawab", teks: ans.data.teks.trim(), program: ans.data.program?.trim() || null, kodeBatch: ans.data.kode_batch?.trim() || null, sertakanTautan: ans.data.sertakan_tautan === true, kirimBrief, sertakanAlamat: ans.data.sertakan_alamat === true, skema: ans.data.skema?.trim() || null, ...(ans.data.nama_pelanggan?.trim() ? { namaPelanggan: ans.data.nama_pelanggan.trim() } : {}), ...(textOf(ans.data.kota_pelanggan) ? { kotaPelanggan: textOf(ans.data.kota_pelanggan) } : {}), ...(textOf(ans.data.kualifikasi_pelanggan) ? { kualifikasiPelanggan: textOf(ans.data.kualifikasi_pelanggan) } : {}), ...(sapaanTebakanOf(ans.data.sapaan_pelanggan) ? { sapaanPelanggan: sapaanTebakanOf(ans.data.sapaan_pelanggan) } : {}) };
   }
   const esc = escalateSchema.safeParse(obj);
   if (esc.success) {
