@@ -30,7 +30,8 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
   { gate: 3, decision: "LANJUT TERBATAS", date: "3 Des 2026", tag: "tahap-3-diterima-terbatas" },
   // Tag & backup titik-kembali Gate 4 belum dibuat (gate-4.md, 24 Des 2026).
   { gate: 4, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
-  { gate: 5, decision: null, date: null, tag: null },
+  // Gate 5: keputusan pemilik 24 Des 2026 (gate-5.md); kode Tahap 5 menunggu merge PR #79, tag & backup belum dibuat.
+  { gate: 5, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
 ];
 
 /** Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4). */
@@ -134,7 +135,7 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     flag: "labels_pipelines",
     status: "simulasi",
     evidence: ["docs/reports/tahap-5.md", "docs/tahap-5/lembar-pencocokan-metrik.md"],
-    note: "Diuji dengan database nyata, browser, dan mock Meta. Uji dengan nomor uji belum dilakukan; Gate 5 belum diaudit.",
+    note: "Terbukti simulasi: database nyata, browser, dan mock Meta (laporan Tahap 5; lembar pencocokan metrik). Uji nyata dengan nomor uji belum dilakukan (G5-02). Gate 5 LANJUT TERBATAS (24 Des 2026); flag tetap mati sampai G6 nyata.",
   },
   {
     module: "Template & follow-up",

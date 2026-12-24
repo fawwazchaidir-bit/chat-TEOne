@@ -5,7 +5,7 @@
 ## 0. Pembaruan 24 Desember 2026 — penyesuaian dengan `main`
 Bagian 1–12 di bawah ditulis 29 Nov 2026 pada dasar `1d63982`. Bila berbeda, **bagian ini yang berlaku**.
 
-- **Gate masuk:** Gate 3 (3 Des) dan Gate 4 (24 Des, D-50/D-51) tercatat LANJUT TERBATAS. Temuan T5-O01 tertutup. Pembekuan D-32 dicabut oleh D-50(4).
+- **Gate masuk:** Gate 3 (3 Des) dan Gate 4 (24 Des, D-50/D-52) tercatat LANJUT TERBATAS. Temuan T5-O01 tertutup. Pembekuan D-32 dicabut oleh D-50(4).
 - **Branch:** `claude/beautiful-dijkstra-fykd70`, dari `main` `4a6e2de` (sesudah PR #75) digabung dengan `tahap-5-label-pipeline-laporan` `140a6f9`.
 - **Flag `labels_pipelines` tetap mati.** Staging tidak diubah. Belum ada tag dan belum ada audit.
 

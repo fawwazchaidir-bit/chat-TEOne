@@ -52,4 +52,4 @@ Keputusan di atas tidak berubah. Yang disesuaikan:
 - **Batas modul.** Tahap 4 sudah membuat `program-cards`, `knowledge`, dan `ai-agents` lewat ADR masing-masing. Larangan yang tersisa pada `architecture.test.ts`, `tahap2-units.test.ts`, dan `tahap4-struktur-units.test.ts` adalah modul Tahap 6: `follow-up` dan `templates`.
 - **Izin Tahap 4** pada `tahap5-units.test.ts` kini diperiksa "tersedia", sesuai keadaan `main`. `ai.audit` tetap "belum tersedia".
 - **CSV.** Pemeriksaan "satu penulis CSV" menerima `jadwal-aktif-manager.tsx` (Tahap 4), yang hanya mengunduh baris judul template. Isi unduhannya dikunci di test yang sama.
-- **Gate masuk.** Keputusan Gate 3 (3 Des) dan Gate 4 (24 Des, D-51) kini tercatat, keduanya LANJUT TERBATAS. D-23 sudah Diputuskan (28 Nov); D-11 dan D-17 masih ASUMSI.
+- **Gate masuk.** Keputusan Gate 3 (3 Des) dan Gate 4 (24 Des, D-50/D-52) kini tercatat, keduanya LANJUT TERBATAS. D-23 sudah Diputuskan (28 Nov); D-11 dan D-17 masih ASUMSI.

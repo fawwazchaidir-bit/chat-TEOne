@@ -1,7 +1,7 @@
 # Tahap 5 — Label, pipeline, dan laporan dasar
 
 > **Status jujur:** dibuat dan diuji dengan **database nyata + browser nyata + webhook bertanda tangan**, tetapi Meta diganti **mock** → seluruh bukti berstatus **Terbukti simulasi**. **Belum dapat diuji:** uji nyata dengan nomor uji (Meta asli). Semua fitur di balik flag **`labels_pipelines` (default MATI)**.
-> **Gate masuk (24 Des 2026):** Gate 3 dan Gate 4 tercatat **LANJUT TERBATAS** ([`gate-3.md`](../gates/gate-3.md), [`gate-4.md`](../gates/gate-4.md), D-50, D-51). Branch sudah disesuaikan dengan `main`. Tahap 5 **belum diaudit dan belum diterima**.
+> **Gate masuk (24 Des 2026):** Gate 3 dan Gate 4 tercatat **LANJUT TERBATAS** ([`gate-3.md`](../gates/gate-3.md), [`gate-4.md`](../gates/gate-4.md), D-50, D-52). Branch sudah disesuaikan dengan `main`. Tahap 5 **belum diaudit dan belum diterima**.
 > **Catatan saat dibangun (29 Nov):** prompt mensyaratkan "Gate 3 diterima", sedangkan `docs/gates/gate-3.md` tidak ada (Gate 2 baru "LANJUT TERBATAS" per keputusan pemilik 26 Nov 2026, `docs/gates/gate-2.md`). Dikerjakan atas **instruksi eksplisit pemilik di sesi pengerjaan ("LANJUT KERJAKAN GATE 5 DULU")**, tanpa tag penerimaan dan tanpa klaim gate (lihat ADR-0012).
 
 | Dokumen | Isi |
