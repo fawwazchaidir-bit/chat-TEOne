@@ -328,3 +328,66 @@ describe("@tahap-4 gerbang D-48 — perbaikan temuan review (kompensasi hitungan
     expect(salutationFor("Rina", ["Nama saya Rina"])).toBe("Bapak/Ibu");
   });
 });
+
+describe("@tahap-4 R70-05 (keputusan pemilik 12 Des 2026, D-38 pilihan (i)): sapaan pada teks gerbang sebagian = tebakan model dari nama, KODE yang menyusun teks", () => {
+  const sapa = async (nama: string, tebakan: unknown, pesan: string) => {
+    await gateWorld();
+    await turn(() => jawab("x", { nama_pelanggan: nama, sapaan_pelanggan: tebakan }), pesan);
+    return lastBody();
+  };
+  it("kriteria 1: 'Saya Rina' + model \"Bu\" → 'Terima kasih, Bu Rina 🙏 Boleh tahu Bu Rina dari kota mana?' persis", async () => {
+    expect(await sapa("Rina", "Bu", "Saya Rina, harga KPK-CONTOH berapa?")).toBe("Terima kasih, Bu Rina 🙏 Boleh tahu Bu Rina dari kota mana?");
+  });
+  it("kriteria 2: 'Saya Andi' + model \"Pak\" → 'Terima kasih, Pak Andi 🙏 Boleh tahu Pak Andi dari kota mana?'", async () => {
+    expect(await sapa("Andi", "Pak", "Saya Andi, harga KPK-CONTOH berapa?")).toBe("Terima kasih, Pak Andi 🙏 Boleh tahu Pak Andi dari kota mana?");
+  });
+  it("kriteria 3: model null / nilai tidak sah (huruf kecil, 'Bapak/Ibu', kalimat, angka, objek) → 'Bapak/Ibu <nama>'", async () => {
+    const bapakIbu = "Terima kasih, Bapak/Ibu Dewi 🙏 Boleh tahu Bapak/Ibu Dewi dari kota mana?";
+    for (const v of [null, undefined, "pak", "bu", "BU", "Bapak/Ibu", "Ibu", "Pak Andi", "Bu\nPak", 1, true, { a: "Bu" }, ["Bu"], ""]) {
+      await resetDb(); mock.reset(); resetAccessCacheForTests();
+      expect(await sapa("Dewi", v, "Nama saya Dewi, harga KPK-CONTOH?"), `nilai ${JSON.stringify(v)}`).toBe(bapakIbu);
+    }
+  });
+  it("kriteria 4: pelanggan menulis 'Bu Andi' sendiri, model menebak \"Pak\" → sebutan pelanggan menang: 'Bu Andi'", async () => {
+    expect(await sapa("Andi", "Pak", "Saya Bu Andi, harga KPK-CONTOH berapa?")).toBe("Terima kasih, Bu Andi 🙏 Boleh tahu Bu Andi dari kota mana?");
+  });
+  it("kriteria 4b: koreksi pelanggan di pesan berikutnya ('Maaf, saya Pak Rina') mengalahkan tebakan model dan sebutan sebelumnya", async () => {
+    await gateWorld();
+    await turn(() => jawab("x", { nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" }), "Saya Rina, harga KPK-CONTOH berapa?");
+    expect(lastBody()).toBe("Terima kasih, Bu Rina 🙏 Boleh tahu Bu Rina dari kota mana?");
+    await turn(() => jawab("x", { nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" }), "Maaf, saya Pak Rina");
+    expect(lastBody()).toBe("Terima kasih, Pak Rina 🙏 Boleh tahu Pak Rina dari kota mana?");
+  });
+  it("kriteria 5: teks resmi ke-1/ke-2, batas 2×, dan pengecualian eskalasi tidak berubah walau model menebak sapaan", async () => {
+    await gateWorld();
+    const t1 = await turn(() => jawab(JAWAB_HARGA, { ...HARGA, sapaan_pelanggan: "Bu" }), "Berapa harga KPK-CONTOH?");
+    expect(lastBody()).toBe(KE1); // tanpa nama: sapaan_pelanggan tidak dipakai
+    await turn(() => jawab(JAWAB_HARGA, { ...HARGA, sapaan_pelanggan: "Pak" }), "Berapa sih harganya?");
+    expect(lastBody()).toBe(KE2);
+    expect(await gateCount(t1.conv)).toBe(2);
+    const t3 = await turn(() => jawab("Baik, Bapak/Ibu, KPK-CONTOH berlangsung online via Zoom. Apakah Bapak/Ibu pengurus koperasi?", { sapaan_pelanggan: "Bu" }), "Mohon jawab saja");
+    expect(t3.r).toMatchObject({ status: "selesai" });
+    expect(lastBody()).toBe("Baik, Bapak/Ibu, KPK-CONTOH berlangsung online via Zoom. Apakah Bapak/Ibu pengurus koperasi?");
+    expect(await gateCount(t1.conv)).toBe(2); // tidak ada permintaan ke-3
+    await resetDb(); mock.reset(); resetAccessCacheForTests();
+    await gateWorld();
+    const te = await turn(() => ok(JSON.stringify({ keputusan: "eskalasi", alasan: "minta_manusia", ringkasan: "r", sapaan_pelanggan: "Bu" })), "Saya mau bicara dengan staf");
+    expect(te.r).toMatchObject({ status: "ditahan" });
+    expect(answerSends()).toHaveLength(0); // eskalasi berjalan biasa, gerbang tidak mengirim apa pun
+  });
+  it("teks tetap disusun KODE: tebakan hanya mengganti satu kata; teks model dibuang dan nama tanpa kata 'Bu'/'Pak' di luar templat tidak muncul", async () => {
+    await gateWorld();
+    await turn(() => jawab("Halo Bu Rina, harga KPK-CONTOH Rp9.999.999.", { ...HARGA, nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" }), "Saya Rina, harga KPK-CONTOH berapa?");
+    expect(lastBody()).not.toMatch(/Rp|KPK-CONTOH/);
+    expect(answerSends()).toHaveLength(1);
+  });
+  it("jalur jawaban biasa: perbaikan sapaan_nama memakai sapaan KODE (tebakan model, atau sebutan pelanggan bila ada) sebagai petunjuk", async () => {
+    await buildWorld(async () => undefined); // agent tanpa teks gerbang: gerbang mati
+    const SAPA = "Nama saya Rina, dari Bandung. Siapa yang menjabat sekarang?";
+    const t = await turn((n) => (n === 1 ? jawab("Saat ini, Rina menjabat sebagai kepala.", { nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" }) : jawab("Saat ini, Bu Rina menjabat sebagai kepala.", { nama_pelanggan: "Rina", sapaan_pelanggan: "Bu" })), SAPA);
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(koreksi(t.p.seen[1]!)).toContain('"Pak" atau "Bu"');
+    expect(koreksi(t.p.seen[1]!)).toContain('gunakan "Bu Rina"');
+    expect(lastBody()).toBe("Saat ini, Bu Rina menjabat sebagai kepala.");
+  });
+});

@@ -152,3 +152,42 @@ describe("@tahap-4 sapaan D-38 (penegasan 8 Des 2026, temuan U17-08): nama pelan
     for (const must of ['sapaan bawaan "Bapak/Ibu"', "WAJIB didahului \"Pak\"", "JANGAN PERNAH menulis nama tanpa", "Bapak/Ibu <nama>", "ikuti sebutan itu", '"nama_pelanggan"']) expect(sys, must).toContain(must);
   });
 });
+
+describe("@tahap-4 R70-05: sapaan_pelanggan = enum \"Pak\"|\"Bu\" yang disaring KODE", () => {
+  const ans = (extra: Record<string, unknown>) => parseModelOutput(JSON.stringify({ keputusan: "jawab", teks: "Halo.", ...extra }));
+  it("hanya 'Pak' dan 'Bu' persis yang diteruskan; selain itu tidak ada kuncinya dan jawaban tetap sah", () => {
+    expect(ans({ sapaan_pelanggan: "Pak" })).toMatchObject({ kind: "jawab", sapaanPelanggan: "Pak" });
+    expect(ans({ sapaan_pelanggan: "Bu" })).toMatchObject({ kind: "jawab", sapaanPelanggan: "Bu" });
+    for (const v of [null, "pak", "bu", "BU", "Bapak/Ibu", "Ibu", " Bu", "Bu ", "Pak Andi", 1, true, {}, [], ""]) {
+      const d = ans({ sapaan_pelanggan: v });
+      expect(d.kind, JSON.stringify(v)).toBe("jawab");
+      expect("sapaanPelanggan" in d, JSON.stringify(v)).toBe(false);
+    }
+    const d = ans({});
+    expect(d.kind === "jawab" && "sapaanPelanggan" in d).toBe(false);
+  });
+  it("sapaanTebakanOf: enum sempit", async () => {
+    const { sapaanTebakanOf } = await import("@/modules/automation/ai-output");
+    expect([sapaanTebakanOf("Pak"), sapaanTebakanOf("Bu"), sapaanTebakanOf("pak"), sapaanTebakanOf(null), sapaanTebakanOf(undefined), sapaanTebakanOf(0)]).toEqual(["Pak", "Bu", undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("@tahap-4 R70-05: urutan prioritas sapaan (sebutan pelanggan > tebakan model > Bapak/Ibu) dan prompt", () => {
+  it("salutationFor", async () => {
+    const { salutationFor } = await import("@/modules/automation/gerbang");
+    expect(salutationFor("Rina", ["Saya Rina"], "Bu")).toBe("Bu");
+    expect(salutationFor("Andi", ["Saya Andi"], "Pak")).toBe("Pak");
+    expect(salutationFor("Dewi", ["Saya Dewi"], null)).toBe("Bapak/Ibu");
+    expect(salutationFor("Dewi", ["Saya Dewi"])).toBe("Bapak/Ibu");
+    expect(salutationFor("Andi", ["Saya Bu Andi"], "Pak")).toBe("Bu"); // sebutan pelanggan menang
+    expect(salutationFor("Andi", ["Saya Pak Andi", "Maaf, saya Ibu Andi"], "Pak")).toBe("Bu"); // koreksi terakhir menang
+    expect(salutationFor("Andi", ["Saya Bapak Andi"], "Bu")).toBe("Pak");
+  });
+  it("prompt memuat field sapaan_pelanggan di format keluaran dan aturan tebakan; sebutan pelanggan mengalahkan tebakan", () => {
+    const rt: AgentRuntime = { agentId: "a", versionId: "v", config: cfg(), cards: [], knowledge: [], teamIds: [] } as unknown as AgentRuntime;
+    const sys = buildSystemPrompt(rt, [], []);
+    expect(sys).toContain('"sapaan_pelanggan":"Pak|Bu|null"');
+    expect(sys).toContain('Isi "sapaan_pelanggan" dengan TEBAKAN Anda');
+    expect(sys).toContain("sebutan yang diketik pelanggan sendiri selalu mengalahkan tebakan Anda");
+  });
+});
