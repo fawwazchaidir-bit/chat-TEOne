@@ -27,6 +27,8 @@ Bagian 1–12 di bawah ditulis 29 Nov 2026 pada dasar `1d63982`. Bila berbeda, *
 
 **Uji mutasi 20 mutan (§4) tidak diulang** pada pohon gabungan.
 
+**Catatan CI:** run pertama pada `0a76b00` **gagal** di satu test (`dashboard-module-status`). Keputusan Gate 4 sudah tercatat di `gate-4.md`, tetapi registri status di Beranda belum diperbarui; test penuh lokal saat itu dijalankan sebelum dokumen gate ditulis. Registri diperbarui (Gate 4 LANJUT TERBATAS tanpa tag, Tahap 5 berjalan, label/pipeline/laporan = Terbukti simulasi), lalu seluruh Vitest dan E2E diulang dengan hasil seperti tabel di atas.
+
 **Yang masih terbuka**
 - Uji nyata dengan nomor uji: **Belum dapat diuji**.
 - D-11 dan D-17 masih ASUMSI. D-23 sudah Diputuskan (28 Nov); isinya sama dengan yang dipakai kode.
