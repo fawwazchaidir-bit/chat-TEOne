@@ -1,5 +1,7 @@
 # Audit independen Gate 5 — Label, pipeline, laporan
 
+> **Keputusan pemilik 24 Des 2026: LANJUT TERBATAS** (formulir di bawah). D-11 dan D-17 tetap ASUMSI dengan pemakaian disetujui pemilik.
+
 **Tanggal:** 24 Desember 2026. **Commit diaudit:** `9254008e580820b85b8244729f65bf404f3ffc41` (branch `claude/beautiful-dijkstra-fykd70`, PR #79; dasar `main` `4a6e2de`).
 **Auditor:** sesi auditor proyek (sesi AI ini). **Independensi:**
 - Sesi ini tidak menulis maupun menggabungkan kode Tahap 5.
@@ -18,10 +20,10 @@ Sesi yang menggabungkan kode Tahap 5 (`session_01V7b55z8AAkzy…`) **tidak** men
 
 ```
 GATE 5 — Label, pipeline, laporan
-Tanggal rapat     :
+Tanggal rapat     : 24 Desember 2026, keputusan tertulis pemilik (bukan rapat)
 Commit diaudit    : 9254008e580820b85b8244729f65bf404f3ffc41 (PR #79)
 Auditor           : sesi auditor proyek, 24 Des 2026 (tidak membangun kode Tahap 5)
-Peserta rapat     :
+Peserta rapat     : pemilik proyek; auditor (sesi auditor proyek)
 
 Ringkasan bagian A : A1 A2 A4 A5 A7 A8 A9 ✅ · A3 🟡 (simulasi) · A6 A10 ⏳
 Ringkasan bagian B : B1 B2 B3 B4 B6 ✅ · B7 ⏳ · B5 B8 ❌
@@ -31,17 +33,22 @@ Temuan terbuka     : kritis 0 · tinggi 0 · sedang 3 · rendah 4
 Yang baru terbukti simulasi (belum nyata):
   - seluruh CCP 5.1–5.7; Golden G6 versi nyata (Meta asli, nomor uji) belum dijalankan
 Keputusan D-xx yang diambil di rapat ini:
-  - D-11 dan D-17 (masih ASUMSI) · keputusan atas T5-O02
+  - D-11 dan D-17: pemakaian ASUMSI disetujui pemilik (tetap ASUMSI, bukan keputusan final)
+  - T5-O02: belum diputuskan (tetap terbuka)
 
-KEPUTUSAN: [ ] LANJUT   [ ] LANJUT TERBATAS   [ ] TAHAN
+KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
+Diputuskan oleh   : pemilik proyek          Tanggal: 24 Desember 2026
 
 Jika LANJUT TERBATAS — bagian yang belum terbukti, PIC, tenggat:
-  -
+  - Merge PR #79 hanya setelah #79 di-merge dengan main tanpa duplikat D-51 dan CI PR hijau (G5-01) — developer
+  - Flag labels_pipelines tetap MATI di staging/production sampai G6 nyata dengan nomor uji di-commit (G5-02) — pemilik/operator
+  - T5-O02 diputuskan pemilik (G5-03) — pemilik
+  - G5-04 s.d. G5-07 sebelum Gate 6 — developer
 Jika TAHAN — syarat untuk gate ulang:
   -
 
-Tag yang dibuat    :
-Backup titik-kembali:
+Tag yang dibuat    : belum (dibuat sesudah PR #79 di-merge: tahap-5-diterima-terbatas)
+Backup titik-kembali: belum
 ```
 
 ## 1. Pemeriksaan yang dijalankan auditor dan hasil aktual
