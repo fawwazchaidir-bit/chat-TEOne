@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Badge } from "./ui";
 import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
+import { ChatLabelsPanel, ChatPipelinePanel, LabelChips, type LabelChipData } from "./chat-label-pipeline";
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
 export type Item = {
@@ -17,6 +18,8 @@ export type Item = {
   unread: number; aiStatus: "aktif" | "off"; aiOffReason: string | null; aiLabel: string; aiVersion: number;
   teamId: string | null; teamName: string | null; assigneeId: string | null; assigneeName: string | null; assignVersion: number;
   escalated: boolean; strayLead: boolean; reviewFlag: string | null; windowOpen: boolean; changeAt: string;
+  /** Tahap 5: label aktif yang boleh dilihat pengguna. */
+  labels?: LabelChipData[];
   pinned: boolean; markedUnread: boolean; match: string | null; // per pengguna (ADR-0035)
 };
 type Nav = {
@@ -42,7 +45,8 @@ type Detail = {
   aiEvents: { from: string; to: string; reason: string | null; version: number; actor: string | null; at: string | null }[];
   activity: { action: string; actor: string | null; result: string; at: string | null }[];
   routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] };
-  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean };
+  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean };
+  labelsEnabled?: boolean;
 };
 type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
@@ -92,6 +96,9 @@ export function InboxApp() {
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<"ok" | "putus">("ok");
   const [loading, setLoading] = useState(true);
+
+  // Tahap 5: tautan "buka chat" dari pipeline memakai /inbox?c=<id>. Hanya dibaca SEKALI saat dimuat; server tetap memeriksa akses (tanpa akses ⇒ 404 yang ditampilkan sebagai galat).
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get("c"); if (c && /^[0-9a-f-]{36}$/i.test(c)) setSelected(c); }, []);
 
   const filtersRef = useRef(filters); filtersRef.current = filters;
   const selectedRef = useRef(selected); selectedRef.current = selected;
@@ -290,6 +297,7 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
                     {i.unread > 0 ? <Badge kind="bad">{i.unread} baru</Badge> : i.markedUnread ? <Badge kind="bad">Belum dibaca</Badge> : null}
                   </span>
                   {i.match && <span className="match"><span className="lbl">Cocok di pesan:</span> <Hl text={i.match} term={filters.q} /></span>}
+                  <LabelChips labels={i.labels} />
                   <span className="meta">
                     {i.escalated && <Badge kind="bad">Eskalasi</Badge>}
                     {i.strayLead && <Badge kind="warn">Lead nyasar</Badge>}
@@ -641,6 +649,8 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
       {detail.leadSources.length > 0 && <div className="small" style={{ marginTop: ".3rem" }}><strong>Sumber lead</strong>{detail.leadSources.map((l, k) => <div key={k}>{l.sourceType ?? "—"}{l.headline ? ` · ${l.headline}` : ""}{l.sourceUrl ? <> · <a href={l.sourceUrl} target="_blank" rel="noopener noreferrer">tautan</a></> : null}</div>)}</div>}
 
       </section>
+      {detail.labelsEnabled && <section className="info-sec"><ChatLabelsPanel conversationId={c.id} canView={!!detail.can.labelView} canApply={!!detail.can.label} onChanged={onChanged} /></section>}
+      {detail.labelsEnabled && <section className="info-sec"><ChatPipelinePanel conversationId={c.id} canCreate={!!detail.can.pipeline} /></section>}
       {detail.otherChannels.length > 0 && (
         <section className="info-sec">
           <h3>Riwayat di channel lain</h3>

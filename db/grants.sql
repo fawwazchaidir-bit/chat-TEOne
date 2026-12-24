@@ -11,6 +11,10 @@ DO $$
 BEGIN
   IF to_regclass('public.conversation_ai_events') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON conversation_ai_events FROM teone_app; END IF;
   IF to_regclass('public.conversation_notes') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON conversation_notes FROM teone_app; END IF;
+  -- Tahap 5: riwayat label, versi aturan, dan riwayat data pipeline hanya bertambah (trigger di migrasi 0021 menegakkannya juga untuk pemilik).
+  IF to_regclass('public.conversation_label_events') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON conversation_label_events FROM teone_app; END IF;
+  IF to_regclass('public.label_rule_versions') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON label_rule_versions FROM teone_app; END IF;
+  IF to_regclass('public.pipeline_item_events') IS NOT NULL THEN REVOKE UPDATE, DELETE, TRUNCATE ON pipeline_item_events FROM teone_app; END IF;
 END
 $$;
 -- Tahap 4 butir 7: catatan pemakaian AI tidak boleh dihapus aplikasi (trigger di migrasi 0011 menegakkannya juga untuk pemilik; UPDATE tetap ada untuk menyelesaikan baris `berjalan`).

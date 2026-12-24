@@ -16,6 +16,7 @@ const FUTURE = {
 } satisfies Record<string, ShellItem>;
 const MENU_ICON: Record<string, string> = {
   "/inbox": "inbox", "/balasan-cepat": "reply", "/ai-agents": "bot", "/knowledge": "book", "/kartu-program": "card", "/jadwal-aktif": "calendar", "/simulator": "flask",
+  "/pipeline": "crm", "/label": "tag", "/laporan": "chart",
   "/pengaturan": "building", "/pengguna": "user", "/peran": "shield", "/tim": "team", "/channel": "channel", "/integrasi": "plug", "/audit": "log", "/kill-switch": "power",
 };
 const FUTURE_INBOX: ShellItem = { href: "/belum-tersedia/inbox", label: "Inbox", icon: "inbox", stage: 3 };
@@ -50,7 +51,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ...(cardsOn ? [] : [FUTURE.aiAgent, FUTURE.kartu]),
     FUTURE.templateFollowup,
   ];
-  const crmItems: ShellItem[] = [FUTURE.labelPipeline, FUTURE.laporan];
+  // Tahap 5: flag mati ⇒ tetap "Belum tersedia"; flag menyala ⇒ tautan nyata hanya untuk yang berizin.
+  const crmItems: ShellItem[] = (await isFeatureEnabled("labels_pipelines"))
+    ? items([
+        ["/pipeline", "Pipeline", p.canAny("pipeline.view")],
+        ["/label", "Label & aturan", ["label.view", "label.manage", "label.apply", "labelrule.view", "labelrule.manage", "labelrule.simulate"].some((k) => p.canAny(k))],
+        ["/laporan", "Laporan", p.canAny("report.view")],
+      ])
+    : [FUTURE.labelPipeline, FUTURE.laporan];
   const adminGroups: ShellGroup[] = [
     { title: "Organisasi", items: items([
       ["/pengaturan", "Pengaturan organisasi", ctx.user.isSuperAdmin || p.can("user.manage") || p.can("role.manage")],
@@ -72,7 +80,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const modules: ShellModule[] = [];
   if (chatItems.length) modules.push({ key: "chat", label: "Chat", title: "Chat & Inbox", icon: "chat", href: firstHref(chatItems), groups: [{ items: chatItems }] });
   modules.push({ key: "ai", label: "AI", title: "Otomasi AI", icon: "sparkles", href: firstHref(aiItems), groups: [{ items: aiItems }] });
-  modules.push({ key: "crm", label: "CRM", title: "CRM & Laporan", icon: "crm", href: firstHref(crmItems), groups: [{ items: crmItems }] });
+  if (crmItems.length) modules.push({ key: "crm", label: "CRM", title: "CRM & Laporan", icon: "crm", href: firstHref(crmItems), groups: [{ items: crmItems }] });
   const adminItems = adminGroups.flatMap((g) => g.items);
   if (adminItems.length) modules.push({ key: "admin", label: "Admin", title: "Pengaturan", icon: "settings", href: firstHref(adminItems), groups: adminGroups, bottom: true });
   // Beranda: ringkasan + pintasan ke semua menu yang dapat diakses (satu tempat untuk menemukan halaman).

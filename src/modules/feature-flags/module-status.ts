@@ -133,9 +133,9 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     module: "Label, pipeline & laporan",
     stage: 5,
     flag: "labels_pipelines",
-    status: "belum",
-    evidence: [],
-    note: "Kode belum di main: menunggu merge PR #79 (flag tetap mati).",
+    status: "simulasi",
+    evidence: ["docs/reports/tahap-5.md", "docs/tahap-5/lembar-pencocokan-metrik.md"],
+    note: "Terbukti simulasi: database nyata, browser, dan mock Meta (laporan Tahap 5; lembar pencocokan metrik). Uji nyata dengan nomor uji belum dilakukan (G5-02). Gate 5 LANJUT TERBATAS (24 Des 2026); flag tetap mati sampai G6 nyata.",
   },
   {
     module: "Template & follow-up",

@@ -141,6 +141,20 @@
       "when": 1796784839185,
       "tag": "0019_tahap4_data_pelanggan_percakapan",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798096195416,
+      "tag": "0020_tahap5_label_pipeline_laporan",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798096195969,
+      "tag": "0021_tahap5_penjaga_integritas",
+      "breakpoints": true
     }
   ]
 }
