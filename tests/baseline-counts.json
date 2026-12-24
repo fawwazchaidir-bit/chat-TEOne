@@ -12,7 +12,7 @@
     "playwright": 4
   },
   "@tahap-4": {
-    "vitest": 997,
+    "vitest": 999,
     "playwright": 4
   }
 }
