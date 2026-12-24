@@ -70,8 +70,9 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function checkFacts(rawText: string, scope: GuardScope, f: GuardFacts = {}): ValidationResult {
   // Sebutan nama pelanggan dari memori bersapaan ("Bu Mei") dibuang sebelum diuji: nama yang kebetulan nama bulan/kota bukan klaim tanggal/tempat dan tidak menjadi sumber sah apa pun.
-  const nama = f.nama?.trim();
-  const text = nama ? rawText.replace(new RegExp(String.raw`\b(?:pak|bapak|bpk|bu|ibu|mas|mbak|mba|kak)\s+${escapeRe(nama)}\b`, "gi"), " ") : rawText;
+  const namaToks = (f.nama ?? "").trim().split(/\s+/).filter(Boolean).map(escapeRe);
+  const alt = namaToks.join("|");
+  const text = namaToks.length ? rawText.replace(new RegExp(String.raw`\b(?:pak|bapak|bpk|bu|ibu|mas|mbak|mba|kak)\s+(?:${alt})(?:\s+(?:${alt}))*\b`, "gi"), " ") : rawText; // "Bu Mei" untuk nama "Mei Lestari" juga dibuang (sapaan dengan nama depan sah)
   const rows = scope.dateRows ?? (scope.valuesAllowed ? scope.rows : []);
   const customer = f.customerTexts ?? [];
   const refTexts = f.kartuTeks ? [f.kartuTeks] : [];

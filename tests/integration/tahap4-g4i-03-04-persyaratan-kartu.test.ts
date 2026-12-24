@@ -85,6 +85,20 @@ describe("@tahap-4 G4I-03 persyaratan kartu: jalur tulis kolom `requirements` (P
     expect(peringatan(pratinjau)).toBe(true);
     expect(peringatan(await importCard(w, card("1.2", "\n- Tambahan lagi.")))).toBe(true);
   });
+  it("peringatan pewarisan juga muncul pada cabang `versi_baru` (kartu sudah terbit), baik pratinjau maupun terapan", async () => {
+    const w = await world();
+    const peringatan = (r: R) => (r.body.warnings as string[]).some((x) => x.includes("Persyaratan untuk pelanggan"));
+    await importCard(w, card("1.0"));
+    const id = (await q("select id from program_cards"))[0].id as string;
+    await w.patch(`/api/v1/program-cards/${id}`, { requirements: "KTP dan ijazah SMA" });
+    expect((await w.post(`/api/v1/program-cards/${id}/publish`)).status).toBe(200);
+    const pratinjau = await w.post("/api/v1/program-card-imports", { text: card("1.1", "\n- Baru."), fileName: "kartu-contoh.md", dryRun: true });
+    expect(pratinjau.body).toMatchObject({ applied: false, action: "versi_baru" });
+    expect(peringatan(pratinjau)).toBe(true);
+    const terapan = await importCard(w, card("1.1", "\n- Baru."));
+    expect(terapan.body).toMatchObject({ applied: true, action: "versi_baru", versionNo: 2 });
+    expect(peringatan(terapan)).toBe(true);
+  });
   it("izin: tanpa programcard.manage PATCH ditolak (kolom persyaratan tidak membuka jalur baru)", async () => {
     const w = await world();
     await importCard(w, card());

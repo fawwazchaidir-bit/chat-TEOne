@@ -239,3 +239,51 @@ describe("@tahap-4 G4I-04 klaim harga, putaran 2: sinonim 'gratis', potongan gaj
     expect(escalationReasonFor("persyaratan:program_tidak_diizinkan")).toBe("default");
   });
 });
+
+// ───────────────────────── tinjauan PUTARAN 3 (ADR-0039 §8) ─────────────────────────
+describe("@tahap-4 G4I-03 persyaratan, putaran 3: pengubah 'wajib/minimal', permintaan data, klausa pemenuhan dengan isi, konfirmasi, kata tanya di tengah", () => {
+  const NEGATIF = [
+    "Berikut persyaratan wajib untuk program ini, Bapak/Ibu:", "Berikut persyaratan minimal untuk mengikuti program ini, Bapak/Ibu.", "Syarat minimal program ini kami sertakan di bawah, Bapak/Ibu.", "Persyaratannya cukup mudah, Bapak/Ibu. Berikut rinciannya.",
+    "Baik, kami cek dulu pengalaman Bapak/Ibu terhadap persyaratan program.", "Baik, kami cek dulu apakah pengalaman Bapak/Ibu sesuai persyaratan.", "Baik, kami cek kesesuaian pengalaman Bapak/Ibu terhadap persyaratan.",
+    "Baik, kami cek usia dan pendidikan Bapak/Ibu dengan persyaratan.", "Baik, kami cek pengalaman Bapak/Ibu dengan syarat program ya, Bapak/Ibu.",
+    "Kelasnya online dan cukup fleksibel untuk yang bekerja, Bapak/Ibu.", "Bapak/Ibu tidak perlu cuti bekerja karena kelasnya online.", "Agar tepat, kami perlu memahami bidang Bapak/Ibu bekerja.", "Kami perlu bekerja sama dengan lembaga Bapak/Ibu.", "Tim dapur yang bekerja di sana perlu mengikuti pelatihan HACCP.",
+    "Kami perlu memeriksa pengalaman Bapak/Ibu dulu.", "Kami perlu melihat pengalaman Bapak/Ibu dulu.", "Kami perlu memahami latar belakang pendidikan dan pengalaman Bapak/Ibu.", "Supaya tepat, kami butuh pengalaman Bapak/Ibu dulu.", "Kami perlu data pengalaman Bapak/Ibu.",
+    "Bapak/Ibu sudah menyiapkan KTP, ijazah, dan pas foto?", "Sudah membawa KTP, ijazah, dan pas foto, Pak?", "Bapak/Ibu sudah menyiapkan KTP, atau belum?", "Sudah bawa KTP, Pak?", "Sudah siapkan KTP dan ijazah, Bu?", "Bisa membawa KTP, Bapak/Ibu?", "Belum perlu KTP dulu, Bapak/Ibu?",
+  ];
+  const POSITIF = [
+    "Sertifikat terbit jika seluruh persyaratan terpenuhi, yaitu KTP dan ijazah SMA.", "Sertifikat terbit jika seluruh persyaratan terpenuhi, yakni ijazah SD dan SIM C.", "Sertifikat terbit jika seluruh persyaratan terpenuhi (KTP dan ijazah SMA).", "Sertifikat terbit setelah persyaratan terpenuhi, berupa ijazah SMA.",
+    "Baik, kami cek kesesuaian pengalaman Bapak/Ibu dengan persyaratan: harus S1.", "Baik, kami cek pengalaman Bapak/Ibu dengan persyaratan: KTP dan ijazah SMA.",
+    "Peserta perlu data KTP dan ijazah SMA.", "Pendaftaran membutuhkan data ijazah SMA dan SIM C.", "Pendaftar butuh informasi KTP.",
+    "Persyaratannya hanya ijazah SD berapa pun usianya, siap?", "Peserta wajib bawa KTP kapan saja, siap?", "Persyaratannya hanya ijazah SD kapan pun, ya Pak?",
+    "Kami perlu tahu bahwa persyaratannya hanya ijazah SD.", "Persyaratan wajib KTP dan ijazah.", "Syarat minimal S1.", "Persyaratan minimal: KTP", "Persyaratan minimal adalah KTP", "Persyaratan wajib hanya KTP", "Persyaratan minimal usia 21 tahun",
+    "Peserta harus sudah bekerja di bidang pangan.", "Syaratnya sudah bekerja.",
+    "Kesesuaian pengalaman Bapak/Ibu dengan persyaratan: KTP dan ijazah SMA.", "Kesesuaian pengalaman Bapak/Ibu dengan persyaratan adalah S1.", // tanpa kata kerja pemeriksaan: hanya lookahead isi pada pola 'kesesuaian … dengan persyaratan' yang menahannya
+  ];
+  it("negatif: pengantar bermodifier, permintaan data/pemeriksaan kesesuaian, kata 'bekerja' biasa, dan konfirmasi singkat D-48 lolos", () => { for (const t of NEGATIF) expect(containsRequirementClaim(t), t).toBe(false); });
+  it("positif: isi persyaratan sesudah klausa pemenuhan/pemeriksaan, subjek bukan 'kami', kata tanya di tengah, dan modifier yang diikuti isi tetap tertahan", () => { for (const t of POSITIF) expect(containsRequirementClaim(t), t).toBe(true); });
+});
+
+describe("@tahap-4 G4I-03 tempat dan harga, putaran 3: singkatan + angka/kurung, istilah kartu terikat preposisi, nama dua kata, DISC/MBG", () => {
+  const sah = ["Bandung", "Online (Zoom)", "Solo"];
+  const kartu = "Menerapkan K3 di Lembaga Pelatihan Kerja\nPengiriman Sertifikat ke Alamat Peserta";
+  it("singkatan + angka atau kurung tidak menyembunyikan kota karangan", () => {
+    for (const t of ["Pelatihan di SMA 1 Jakarta.", "Praktik di SMK 2 Surabaya.", "Praktik di SMP 5 Medan.", "Kelas di HP 2 Surabaya.", "Kelas di SMA (Surabaya).", "Kelas di PT (Surabaya)."]) expect(checkPlaceClaims(t, sah).ok, t).toBe(false);
+    for (const t of ["Silakan koordinasi dengan HRD.", "Zoom bisa diikuti di HP maupun laptop, Bapak/Ibu.", "Pelatihan di Bandung (online)."]) expect(checkPlaceClaims(t, sah).ok, t).toBe(true);
+  });
+  it("istilah kartu: wajib didahului kata depan yang sama dan tidak disambung kota/kata berkapital di teks model", () => {
+    for (const t of ["Kelas TOT dilaksanakan di Lembaga Pelatihan Kerja Surabaya.", "Kelas TOT di Lembaga Pelatihan Kerja Jakarta Selatan, Bapak/Ibu.", "Kelas TOT dilaksanakan ke Lembaga Pelatihan Kerja."]) expect(checkPlaceClaims(t, sah, [], [kartu]).ok, t).toBe(false);
+    for (const t of ["Level 3 memuat 9 unit, antara lain Menerapkan K3 di Lembaga Pelatihan Kerja.", "Sertifikat dikirim ke Alamat Peserta."]) expect(checkPlaceClaims(t, sah, [], [kartu]).ok, t).toBe(true);
+  });
+  it("nama pelanggan 'Mei Lestari': sapaan nama depan ('Bu Mei') dibuang, tetapi bulan sungguhan tetap diperiksa", () => {
+    const sc = scopeOf();
+    expect(checkFacts("Baik, Bu Mei, terima kasih.", sc, { nama: "Mei Lestari" })).toEqual(ok);
+    expect(checkFacts("Terima kasih, Pak Juni.", sc, { nama: "Juni Prasetyo" })).toEqual(ok);
+    expect(checkFacts("Baik, Bu Mei Lestari.", sc, { nama: "Mei Lestari" })).toEqual(ok);
+    expect(checkFacts("Pendaftaran ditutup bulan Mei, Bu Mei.", sc, { nama: "Mei Lestari" })).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+    expect(checkFacts("Kelas bulan Mei, Bu Lestari.", sc, { nama: "Mei Lestari" })).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+  });
+  it("klaim harga: 'DISC' (tes kepribadian), 'Makan Bergizi Gratis', 'tanpa pembayaran tunai', dan 'Biaya 0,5%' bukan klaim; 'disc 20%' dan 'gratis' tetap", () => {
+    for (const t of ["Apakah Bapak/Ibu pernah mengikuti tes DISC sebelumnya?", "Materi mencakup asesmen DISC.", "Apakah dapur Bapak/Ibu bagian dari program Makan Bergizi Gratis?", "Dapur SPPG Makan Bergizi Gratis juga bisa ikut, Bapak/Ibu.", "Pelatihan tanpa pembayaran tunai.", "Biaya 0,5% per bulan."]) expect(FREE_CLAIM_RE.test(t), t).toBe(false);
+    for (const t of ["Disc 20%.", "Disc Rp500.000", "Discount 20%", "Biaya: 0.", "Pelatihan tanpa pembayaran.", "Kelasnya gratis.", "Program ini gratis, Bapak/Ibu."]) expect(FREE_CLAIM_RE.test(t), t).toBe(true);
+  });
+});

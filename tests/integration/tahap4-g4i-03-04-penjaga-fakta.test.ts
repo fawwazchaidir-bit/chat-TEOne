@@ -196,6 +196,14 @@ describe("@tahap-4 G4I-03 pipeline (tinjauan): persyaratan resmi dari kartu, uru
     expect(answers()).toHaveLength(0);
     expect(await escalation(t.conv)).toMatchObject({ reason: "di_luar_knowledge", routed: true });
   });
+  it("kolom persyaratan berisi teks yang DITOLAK penjaga isi (janji waktu) → `persyaratan_validasi:*` dan dieskalasi di_luar_knowledge (bukan default)", async () => {
+    const x = await world(async (agent) => { await cardFull(agent, "VAL-CONTOH", { requirements: "KTP. Dokumen dikirim maksimal 3 hari sebelum kelas." }); await batchFull("VAL-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const t = await turn(x, "Apa persyaratannya?", () => jawab("Baik, Bapak/Ibu.", { program: "VAL-CONTOH", sertakan_persyaratan: true }));
+    expect(t.r).toMatchObject({ status: "ditahan" });
+    expect(String((t.r as { reason?: string }).reason)).toMatch(/^persyaratan_validasi:/);
+    expect(answers()).toHaveLength(0);
+    expect(await escalation(t.conv)).toMatchObject({ reason: "di_luar_knowledge", routed: true });
+  });
   it("teks akhir > 4096 karakter (persyaratan panjang + brief + tautan) ditahan `teks_terlalu_panjang` dan dieskalasi, bukan dikirim ke Meta lalu gagal tanpa jejak", async () => {
     const panjang = "KTP dan ijazah SMA. ".repeat(100).slice(0, 1990).trim();
     const brief = `Program {Program}\n${Array.from({ length: 48 }, () => "Kelas diselenggarakan sesuai jadwal resmi kami.").join("\n")}\nInvestasi: {Investasi}`;

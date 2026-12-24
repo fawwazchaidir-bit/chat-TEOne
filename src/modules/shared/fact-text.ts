@@ -311,13 +311,13 @@ export function moneyMentionsIn(raw: string): MoneyMention[] {
  * "tidak ada biaya/pungutan", "tidak dipungut biaya", "tidak memungut", "tidak berbayar", "tidak memerlukan biaya", "no cost/fee", "biaya nol", "murah", "termurah", "potongan" (kecuali potongan pajak/gaji: PPh, PPN, BPJS, …),
  * "disc", "hemat N%", "harga miring/spesial/khusus/istimewa". `diskon/promo/potongan harga/cashback/kuota terbatas` juga ditegakkan `PROMO_RE`.
  */
-export const FREE_CLAIM_RE = /\b(?:gratis+|gratisan|free|cuma-?cuma|bebas\s+(?:biaya|bayar|pungutan)|tanpa\s+(?:biaya|bayar|pembayaran|pungutan|dipungut(?:\s+biaya)?)|(?:tidak|tak|nggak|gak|ga)\s+(?:ada\s+(?:biaya|pungutan)|dipungut(?:\s+biaya)?|memungut|dikenakan\s+biaya|berbiaya|berbayar|(?:perlu|usah)\s+(?:bayar|biaya)|(?:memerlukan|membutuhkan)\s+biaya)|no\s?(?:cost|fee)|zero\s?cost|biaya(?:nya)?\s*:?\s*(?:nol|0\b)|nol\s+rupiah|murah|termurah|potongan(?!\s+(?:pph|ppn|pajak|gaji|bpjs|upah|lembur|jaminan))|disc|hemat\s+\d+\s?%|harga\s+(?:miring|spesial|khusus|istimewa))(?![\p{L}])/iu;
+export const FREE_CLAIM_RE = /\b(?:(?<!bergizi\s)gratis+|gratisan|free|cuma-?cuma|bebas\s+(?:biaya|bayar|pungutan)|tanpa\s+(?:biaya|bayar|pembayaran(?!\s+tunai)|pungutan|dipungut(?:\s+biaya)?)|(?:tidak|tak|nggak|gak|ga)\s+(?:ada\s+(?:biaya|pungutan)|dipungut(?:\s+biaya)?|memungut|dikenakan\s+biaya|berbiaya|berbayar|(?:perlu|usah)\s+(?:bayar|biaya)|(?:memerlukan|membutuhkan)\s+biaya)|no\s?(?:cost|fee)|zero\s?cost|biaya(?:nya)?\s*:?\s*(?:nol|0(?!\d|[.,]\d))|nol\s+rupiah|murah|termurah|potongan(?!\s+(?:pph|ppn|pajak|gaji|bpjs|upah|lembur|jaminan))|disc(?:ount)?(?=\s*(?:\d|rp|%))|hemat\s+\d+\s?%|harga\s+(?:miring|spesial|khusus|istimewa))(?![\p{L}])/iu;
 
 // ───────────────────────────── Tempat ─────────────────────────────
 /** "kata" → "[Kk]ata": penanda tempat tidak peka huruf besar, tetapi NAMA sesudahnya wajib berawalan kapital (flag `i` akan membuat \p{Lu} ikut menerima huruf kecil). */
 const anyCase = (w: string) => w.split("").map((ch) => (/\p{L}/u.test(ch) ? `[${ch.toUpperCase()}${ch.toLowerCase()}]` : ch.replace(/[.\\]/g, "\\$&"))).join("");
 const alt = (ws: string[]) => `(?:${ws.map(anyCase).join("|")})`;
-const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2})`;
+const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:\s+(?:\p{Lu}[\p{L}'’-]*|\d{1,3}(?!\d))){0,2})`; // angka diizinkan di tengah nama ("SMA 1 Jakarta"); words() mengabaikannya
 const VENUE_RE = new RegExp(String.raw`\b${alt(["hotel", "gedung", "aula", "auditorium", "kampus", "universitas", "politeknik", "balai", "wisma", "resort", "villa", "ballroom", "plaza", "mall", "menara", "tower", "stasiun", "bandara", "terminal", "jl", "jalan", "gang", "gg"])}\b\.?\s+(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3})`, "gu");
 const PLACE_PREP_RE = new RegExp(String.raw`\b${alt(["di", "ke", "kota", "wilayah", "area", "daerah"])}\s+${NAME}`, "gu");
 /** "Lokasi: X", "Lokasinya X", "Tempat adalah X": label tempat + nama berkapital (tanpa pemisah, "Tempat Uji Kompetensi" bukan klaim). */
@@ -336,31 +336,39 @@ const NOT_A_PLACE = new Set([
 const ADMIN_WORDS = new Set(["kota", "kabupaten", "kab", "provinsi", "wilayah", "area", "daerah"]);
 const words = (s: string) => s.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? [];
 
-/** Nama tempat/lokasi pelaksanaan yang dinyatakan teks: penanda tempat ("Hotel X", "Jl. X", "Stasiun X"), "di/ke/kota <Kapital>" (beserta daftar lanjutannya "di Bandung dan Surabaya"), dan "Lokasi: X". */
-export function placeClaimsIn(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(VENUE_RE)) out.push(m[1]!);
-  for (const m of text.matchAll(PLACE_LABEL_RE)) out.push(m[1]!);
+type PlaceClaim = { name: string; kind: "venue" | "label" | "prep" | "tail" | "paren"; /** kata depan (di/ke/kota/…), hanya untuk kind "prep" */ prep?: string; /** sisa teks sesudah nama */ after: string };
+const PAREN_RE = new RegExp(String.raw`^\s*\(\s*${NAME}\s*\)`, "u");
+
+function placeClaims(text: string): PlaceClaim[] {
+  const out: PlaceClaim[] = [];
+  const keep = (c: PlaceClaim) => { const toks = words(c.name); if (toks.length > 0 && !toks.every((t) => NOT_A_PLACE.has(t) || ADMIN_WORDS.has(t))) out.push(c); };
+  for (const m of text.matchAll(VENUE_RE)) keep({ name: m[1]!, kind: "venue", after: text.slice(m.index! + m[0].length) });
+  for (const m of text.matchAll(PLACE_LABEL_RE)) keep({ name: m[1]!, kind: "label", after: text.slice(m.index! + m[0].length) });
   for (const m of text.matchAll(PLACE_PREP_RE)) {
-    out.push(m[1]!);
     let rest = text.slice(m.index! + m[0].length);
+    keep({ name: m[1]!, kind: "prep", prep: m[0].split(/\s+/)[0]!, after: rest });
+    const pr = PAREN_RE.exec(rest); // "di PT (Surabaya)": nama dalam kurung sesudah singkatan
+    if (pr) keep({ name: pr[1]!, kind: "paren", after: rest.slice(pr[0].length) });
     for (let i = 0; i < 6; i++) { // daftar lanjutan sesudah tempat pertama
       const t = PLACE_TAIL_RE.exec(rest);
       if (!t) break;
-      out.push(t[1]!);
       rest = rest.slice(t[0].length);
+      keep({ name: t[1]!, kind: "tail", after: rest });
     }
   }
-  return out.filter((c) => { const toks = words(c); return toks.length > 0 && !toks.every((t) => NOT_A_PLACE.has(t) || ADMIN_WORDS.has(t)); });
+  return out;
 }
+
+/** Nama tempat/lokasi pelaksanaan yang dinyatakan teks: penanda tempat ("Hotel X", "Jl. X", "Stasiun X"), "di/ke/kota <Kapital>" (beserta daftar lanjutannya "di Bandung dan Surabaya" dan nama dalam kurung), dan "Lokasi: X". */
+export function placeClaimsIn(text: string): string[] { return placeClaims(text).map((c) => c.name); }
 
 const OFFICE_CUE_RE = /\b(?:kantor|alamat|sekretariat|kunjung\w*|berkunjung|mampir)\b/i;
 
 /**
  * Setiap nama tempat pada teks harus tersusun dari kata yang ada pada `allowedTexts` (kota/metode/lokasi ujian/program/skema baris terpilih, lokasi dan nama kartu, kota/nama yang diketik pelanggan sendiri).
  * `officeTexts` (alamat kantor resmi) hanya sah untuk KALIMAT yang membicarakan kantor/alamat; untuk lokasi PELAKSANAAN pelatihan, kota kantor tidak otomatis sah.
- * `referenceTexts` (teks Kartu Program yang dibahas): frasa BERKATA JAMAK berkapital sesudah "di/ke" yang tertulis persis di sana ("Menerapkan K3 di Lembaga Pelatihan Kerja", "Pengiriman Sertifikat ke Alamat Peserta")
- * adalah istilah kartu, bukan tempat; nama SATU kata (kota) tetap harus berasal dari sumber di atas.
+ * `referenceTexts` (teks Kartu Program yang dibahas): frasa BERKATA JAMAK sesudah kata depan yang tertulis persis di sana dengan kata depan yang sama ("di Lembaga Pelatihan Kerja", "ke Alamat Peserta")
+ * adalah istilah kartu, bukan tempat — kecuali nama itu masih disambung kata berkapital lain di teks model ("… Lembaga Pelatihan Kerja Surabaya"); nama SATU kata (kota) tetap harus berasal dari sumber di atas.
  */
 export function checkPlaceClaims(text: string, allowedTexts: readonly (string | null | undefined)[], officeTexts: readonly (string | null | undefined)[] = [], referenceTexts: readonly (string | null | undefined)[] = []): FactCheck {
   const base = new Set(allowedTexts.flatMap((t) => (t ? words(t) : [])));
@@ -368,11 +376,14 @@ export function checkPlaceClaims(text: string, allowedTexts: readonly (string | 
   const reference = referenceTexts.filter((t): t is string => !!t);
   for (const sentence of splitSentences(text)) {
     const allowed = OFFICE_CUE_RE.test(sentence) ? new Set([...base, ...office]) : base;
-    for (const claim of placeClaimsIn(sentence)) {
-      const toks = words(claim).filter((t) => !NOT_A_PLACE.has(t) && !ADMIN_WORDS.has(t));
+    for (const claim of placeClaims(sentence)) {
+      const toks = words(claim.name).filter((t) => !NOT_A_PLACE.has(t) && !ADMIN_WORDS.has(t));
       if (toks.length === 0) continue;
       if (toks.every((t) => allowed.has(t))) continue;
-      if (toks.length >= 2 && reference.some((r) => r.includes(claim))) continue; // istilah kartu berkata jamak
+      if (claim.kind === "prep" && toks.length >= 2 && !/^\s+\p{Lu}/u.test(claim.after)) {
+        const phrase = new RegExp(String.raw`\b${claim.prep!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\s+${claim.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+        if (reference.some((r) => phrase.test(r))) continue; // istilah kartu berkata jamak
+      }
       return { ok: false, detail: "tempat" };
     }
   }
@@ -385,13 +396,24 @@ const REQ_PREDICATE_RE = /\b(?:adalah|ialah|yaitu|yakni|hanya|cukup|meliputi|ber
 /** Anak kalimat relatif pada kalimat PENGANTAR ("persyaratan yang perlu disiapkan", "yang harus dipenuhi"): bukan isi persyaratan. */
 /** Frasa pengantar tanpa isi ("Berikut adalah persyaratan…", "…adalah sebagai berikut:"): "adalah" di sini bukan predikat isi. */
 const REQ_INTRO_RE = /\b(?:berikut\s+adalah|(?:adalah|ialah)\s+(?:sebagai\s+)?berikut(?:\s+ini)?|sebagai\s+berikut)\b/gi;
-/** Klausa pemenuhan ("jika seluruh persyaratan terpenuhi saat audit"): bukan isi persyaratan. */
-const REQ_FULFIL_RE = /\b(?:jika|apabila|bila|kalau|setelah)\s+(?:seluruh\s+|semua\s+)?(?:persyaratan|syarat)\w*\s+(?:sudah\s+|telah\s+)?(?:terpenuhi|dipenuhi)\b(?!\s*:)/gi;
-/** Permintaan DATA kepada pelanggan ("kami perlu tahu pengalaman Bapak/Ibu", "cek kesesuaian pengalaman Bapak/Ibu dengan persyaratan") bukan klaim isi persyaratan. */
-const REQ_DATA_REQUEST_RE = /\b(?:perlu|butuh|membutuhkan|ingin|mau)\s+(?:tahu|mengetahui|mengecek|cek|data|informasi|menanyakan)\b|\bkesesuaian\s+(?:[\p{L}/]+\s+){1,5}dengan\s+(?:persyaratan|syarat)\w*/giu;
+/** Sisa kalimat yang memuat pemisah ISI ("…terpenuhi, yaitu KTP", "(KTP dan ijazah)", ": …"): pelucutan klausa di bawah TIDAK dilakukan bila isi menyusul. */
+const NO_CONTENT_AFTER = String.raw`(?![^.!?]*(?::|\b(?:yaitu|yakni|adalah|ialah|hanya|berupa|meliputi|terdiri|seperti)\b|[(]))`;
+/** Klausa pemenuhan ("jika seluruh persyaratan terpenuhi saat audit"): bukan isi persyaratan, kecuali isinya disebut sesudahnya. */
+const REQ_FULFIL_RE = new RegExp(String.raw`\b(?:jika|apabila|bila|kalau|setelah)\s+(?:seluruh\s+|semua\s+)?(?:persyaratan|syarat)\w*\s+(?:sudah\s+|telah\s+)?(?:terpenuhi|dipenuhi)\b${NO_CONTENT_AFTER}`, "gi");
+/**
+ * Permintaan DATA kepada pelanggan, bukan klaim isi persyaratan: "kami perlu tahu/memeriksa pengalaman Bapak/Ibu", "kami butuh data pendidikan Bapak/Ibu", "kami perlu pengalaman Bapak/Ibu dulu",
+ * "cek kesesuaian pengalaman Bapak/Ibu dengan persyaratan", "kami cek pengalaman Bapak/Ibu terhadap persyaratan" (yang terakhir hanya bila isi persyaratan TIDAK menyusul). "Peserta perlu data KTP" (subjek bukan kami) tetap klaim.
+ */
+const REQ_DATA_REQUEST_RE = new RegExp([
+  String.raw`\b(?:perlu|butuh|membutuhkan|ingin|mau)\s+(?:tahu|mengetahui|mengecek|cek|memeriksa|melihat|memastikan|memahami|mencatat|menanyakan)\b`,
+  String.raw`\b(?:kami|saya|kita|admin|tim)\s+(?:\p{L}+\s+){0,2}(?:perlu|butuh|membutuhkan|ingin|mau)\s+(?:data|informasi)\b`,
+  String.raw`\b(?:kami|saya|kita|admin|tim)\s+(?:\p{L}+\s+){0,2}(?:perlu|butuh|membutuhkan)\s+(?:[\p{L}/]+\s+){0,4}(?:bapak/ibu|anda|bapak|ibu)\b`,
+  String.raw`\bkesesuaian\s+(?:[\p{L}/]+\s+){1,5}dengan\s+(?:persyaratan|syarat)\w*${NO_CONTENT_AFTER}`,
+  String.raw`\b(?:cek|periksa|mengecek|memeriksa|mencocokkan|verifikasi|memverifikasi|menilai|memastikan)\s+(?:[\p{L}/]+\s+){0,6}?(?:terhadap|dengan|sesuai(?:\s+dengan)?)\s+(?:persyaratan|syarat)\w*${NO_CONTENT_AFTER}`,
+].join("|"), "giu");
 const REQ_RELATIVE_RE = /\byang\s+(?:perlu|harus|wajib|mesti|diminta|dibutuhkan|diperlukan|dipersyaratkan)(?:\s+(?:dipenuhi|disiapkan|dibawa|dilengkapi|diketahui|dicek|diperhatikan|dilampirkan))?\b/gi;
 /** Dokumen/kualifikasi yang lazim menjadi isi persyaratan. */
-const DOC = String.raw`(?:ktp|kk|npwp|sim(?:\s*[a-c])?|skck|ijazah|transkrip|sertifikat|slhs|nib|fotokopi|pas\s?foto|surat\s+(?:keterangan|pengantar|izin|tugas)|sd|smp|sma|smk|d[1-4]|s[1-3]|usia|umur|berusia|berumur|pengalaman|berpengalaman|pendidikan|sehat|vaksin|bekerja)`;
+const DOC = String.raw`(?:ktp|kk|npwp|sim(?:\s*[a-c])?|skck|ijazah|transkrip|sertifikat|slhs|nib|fotokopi|pas\s?foto|surat\s+(?:keterangan|pengantar|izin|tugas)|sd|smp|sma|smk|d[1-4]|s[1-3]|usia|umur|berusia|berumur|pengalaman|berpengalaman|pendidikan|sehat|vaksin|(?:sudah|telah)\s+bekerja|bekerja\s+(?:minimal|min\.?))`;
 const REQ_DOC_RE = new RegExp(String.raw`\b${DOC}\b`, "i");
 const NEED = String.raw`(?:wajib|diwajibkan|harus|mesti|perlu|memerlukan|membutuhkan|butuh|dibutuhkan|diperlukan|dipersyaratkan|bawa|membawa|siapkan|menyiapkan|lampirkan|melampirkan|sertakan|menyertakan|cukup)`;
 const REQ_CONTENT_RE = new RegExp([
@@ -404,12 +426,16 @@ const REQ_CONTENT_RE = new RegExp([
   String.raw`\blulusan\s+(?:SD|SMP|SMA|SMK|D[1-4]|S[1-3])\b`,
   String.raw`\bterbuka\s+untuk\s+(?:umum|semua|siapa\s+saja)\b`,
 ].join("|"), "iu");
-/** Kata tanya yang membuka anak kalimat PERTANYAAN ("Apakah Bapak/Ibu sudah memiliki KTP, …"): anak kalimat itu tidak dinilai. Kata seperti "sudah/belum/bisa/dapat" TIDAK termasuk (pernyataan "…yang sudah dilegalisir, apakah Bapak punya?" tetap dinilai). */
-const QUESTION_MARK_RE = /\b(?:apakah|adakah|bagaimana|berapa|kapan|siapa|mengapa|kenapa)\b|\b\p{L}+kah\b/iu;
+/** Kata tanya yang MEMBUKA anak kalimat PERTANYAAN ("Apakah Bapak/Ibu sudah memiliki KTP, …"; sampai dua kata sebelum kata tanya): anak kalimat itu tidak dinilai. Kata tanya di tengah ("…berapa pun usianya, siap?") tidak membebaskan pernyataan. */
+const QUESTION_MARK_RE = /^\s*(?:\p{L}+\s+){0,2}(?:apakah|adakah|bagaimana|berapa|kapan|siapa|mengapa|kenapa|\p{L}+kah)\b/iu;
+/** Konfirmasi singkat D-48 tanpa "apakah" ("Sudah bawa KTP, Pak?", "Bapak/Ibu sudah menyiapkan ijazah SMA, atau belum?"): dibuka sudah/belum/pernah/masih/bisa/dapat dan tanpa penanda isi. */
+const CONFIRM_OPEN_RE = /^\s*(?:(?:bapak\/ibu|bapak|ibu|anda)\s+)?(?:sudah|belum|pernah|masih|bisa|dapat)\b/i;
+const CONTENT_MARK_RE = /\b(?:minimal|maksimal|wajib|harus|adalah|hanya|yaitu|yakni|berupa|meliputi)\b|:|\byang\s+(?:sudah|belum)\b/i;
 
 const isRequirementClaim = (clause: string): boolean => {
   const c = clause.replace(REQ_RELATIVE_RE, " ").replace(REQ_INTRO_RE, " ").replace(REQ_FULFIL_RE, " ").replace(REQ_DATA_REQUEST_RE, " "); // pengantar/klausa pemenuhan/permintaan data bukan klaim; isinya (sesudah ":") tetap dinilai
-  if (REQ_WORD_RE.test(c) && (REQ_PREDICATE_RE.test(c) || REQ_DOC_RE.test(c))) return true;
+  const forPredicate = c.replace(/\b((?:syarat|persyaratan|prasyarat)\w*)\s+(?:wajib|minimal|cukup)\b/gi, "$1"); // "persyaratan wajib/minimal", "persyaratannya cukup mudah": pengubah, bukan predikat isi
+  if (REQ_WORD_RE.test(c) && (REQ_PREDICATE_RE.test(forPredicate) || REQ_DOC_RE.test(c))) return true;
   return REQ_CONTENT_RE.test(clause.replace(REQ_DATA_REQUEST_RE, " ").replace(REQ_FULFIL_RE, " "));
 };
 
@@ -426,7 +452,7 @@ export function containsRequirementClaim(text: string): boolean {
     if (!s) continue;
     if (s.endsWith("?")) {
       const clauses = s.slice(0, -1).split(/[,;]|\s[-–—]\s/);
-      for (const c of clauses.slice(0, -1)) if (!QUESTION_MARK_RE.test(c) && isRequirementClaim(c)) return true; // pernyataan di depan pertanyaan penutup
+      for (const c of clauses.slice(0, -1)) if (!QUESTION_MARK_RE.test(c) && !(CONFIRM_OPEN_RE.test(c) && !CONTENT_MARK_RE.test(c)) && isRequirementClaim(c)) return true; // pernyataan di depan pertanyaan penutup
       continue; // klausa penutup (inti pertanyaan) tidak dinilai
     }
     if (isRequirementClaim(s)) return true;
