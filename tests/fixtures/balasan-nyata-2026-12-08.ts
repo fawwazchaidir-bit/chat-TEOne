@@ -23,7 +23,11 @@ export const BALASAN_NYATA_8_DES: Balasan[] = [
   { id: "U6-b2b-3", sumber: "u1-u9-bukti.md 11:22:08", baris: null, teks: "Kapan rencana pelatihannya, dan boleh tahu nama serta kota asal Bapak/Ibu?" },
 ];
 
-/** Baris jadwal (rekonstruksi dari bukti): harga, DP, tautan resmi, tanggal diklat, tutup pendaftaran 13 Des 2026 23:59 WIB, kota/metode. */
+/**
+ * Baris jadwal REKONSTRUKSI untuk menguji penjaga (bukan salinan data staging). Dari BUKTI 8 Des: tanggal diklat, harga, DP, tautan resmi KPK/KPW, kota "Online"/"Jakarta", dan tutup pendaftaran KPK17 (13 Des 2026 23:59 WIB).
+ * ASUMSI UJI (tidak tercatat di bukti): tutup pendaftaran KPW17 (13 Des) dan PHACCP_JKT19 (14 Des), metode "Tatap muka" PHACCP, dan `registrationUrl` PHACCP = null (baris asli memuat tautan, tetapi tidak ada balasan fixture yang menyebutnya).
+ * Tidak satu pun balasan fixture menyebut tutup pendaftaran, metode PHACCP, atau tautan PHACCP, sehingga asumsi itu tidak memengaruhi hasil tes.
+ */
 export const BARIS_8_DES = {
   KPK17: { priceText: "Rp1.999.000", dpText: null, registrationUrl: "https://trilogikaedutama.id/program/diklat-dan-sertifikasi-bnsp-ketua-pengurus-koperasi", trainingDates: "16-17 Des 2026", cutoffAt: new Date("2026-12-13T16:59:00Z"), kota: "Online", method: "Online (Zoom)" },
   KPW17: { priceText: "Rp2.500.000", dpText: null, registrationUrl: "https://trilogikaedutama.id/program/diklat-dan-sertifikasi-bnsp-ketua-pengawas-koperasi", trainingDates: "16-17 Des 2026", cutoffAt: new Date("2026-12-13T16:59:00Z"), kota: "Online", method: "Online (Zoom)" },

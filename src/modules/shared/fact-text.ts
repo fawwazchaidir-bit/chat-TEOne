@@ -14,25 +14,29 @@ const MONTH_NUM = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep"
 const MONTH_ALT = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
 const MONTH_FULL = "januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember";
 const SEP = String.raw`(?:-|–|—|s/d|s\.d\.?|sd|sampai|hingga|dan|&)`;
+/** Daftar/rentang hari: "16", "16–17", "16 dan 17", "14, 15, 16 dan 17" (tiap angka dihitung). */
+const DAYLIST = String.raw`\d{1,2}(?:\s*(?:,|${SEP})\s*\d{1,2})*`;
+const daysOf = (list: string) => (list.match(/\d{1,2}/g) ?? []).map(Number);
 
-/** Pola "d[–d] bulan [yyyy]" (bulan penuh/singkatan). Dipakai bersama untuk mengambil kunci DAN menutup (mask) rentang yang sudah dihitung. */
-const TEXT_DATE_RE = () => new RegExp(`(?<![\\d])(\\d{1,2})(?:\\s*${SEP}\\s*(\\d{1,2}))?\\s+(${MONTH_ALT})(?![a-z])\\.?(?:\\s+(\\d{4}))?`, "gi");
+/** Pola "daftar-hari bulan [yyyy]" (bulan penuh/singkatan; spasi opsional: "28Des"). Dipakai bersama untuk mengambil kunci DAN menutup (mask) rentang yang sudah dihitung. */
+const TEXT_DATE_RE = () => new RegExp(`(?<![\\d])(${DAYLIST})\\s*(${MONTH_ALT})(?![a-z])\\.?(?:\\s+(\\d{4}))?`, "gi");
 const ISO_DATE_RE = () => /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
 /** Numerik hari-dulu: 16/12/2026, 16-12-2026, 16.12.2026. */
 const NUM_DATE_RE = () => /(?<![\d.,])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?![\d])/g;
+/** Numerik dengan tahun 2 digit, hanya bertanda "/": 5/3/27 (tanpa tahun, mis. "24/7", sengaja TIDAK dibaca tanggal). */
+const NUM_DATE2_RE = () => /(?<![\d.,/])(\d{1,2})\/(\d{1,2})\/(\d{2})(?![\d/])/g;
 
 /**
- * Tanggal yang disebut, sebagai kunci "hari|bulan3" (tiap ujung rentang dihitung) dan "hari|bulan3|tahun" bila tahun ada. Bentuk ISO 2027-01-12 dan numerik 12/01/2027 ikut.
- * (Dipindahkan dari `ai-testset/fabrication.ts`; perilaku bentuk lama TIDAK berubah.)
+ * Tanggal yang disebut, sebagai kunci "hari|bulan3" (tiap angka pada daftar/rentang dihitung) dan "hari|bulan3|tahun" bila tahun ada. Bentuk ISO 2027-01-12, numerik 12/01/2027, dan 5/3/27 ikut.
+ * (Dipindahkan dari `ai-testset/fabrication.ts`; bentuk lama tetap terbaca sama. Tambahan sejak ADR-0039: daftar hari "14, 15, 16 dan 17 Desember", "28Des", tahun 2 digit "5/3/27".)
  */
 export function datesIn(text: string): string[] {
   const out = new Set<string>();
   const add = (d: number, mon: string, y?: string) => { out.add(`${d}|${mon}`); if (y) out.add(`${d}|${mon}|${y}`); };
   for (const m of text.matchAll(TEXT_DATE_RE())) {
-    const mon = MONTHS[m[3]!.toLowerCase()];
+    const mon = MONTHS[m[2]!.toLowerCase()];
     if (!mon) continue;
-    add(Number(m[1]), mon, m[4]);
-    if (m[2]) add(Number(m[2]), mon, m[4]);
+    for (const d of daysOf(m[1]!)) add(d, mon, m[3]);
   }
   for (const m of text.matchAll(ISO_DATE_RE())) {
     const mi = Number(m[2]) - 1;
@@ -42,15 +46,19 @@ export function datesIn(text: string): string[] {
     const d = Number(m[1]), mi = Number(m[2]) - 1;
     if (mi >= 0 && mi < 12 && d >= 1 && d <= 31) add(d, MONTH_NUM[mi]!, m[3]);
   }
+  for (const m of text.matchAll(NUM_DATE2_RE())) {
+    const d = Number(m[1]), mi = Number(m[2]) - 1;
+    if (mi >= 0 && mi < 12 && d >= 1 && d <= 31) add(d, MONTH_NUM[mi]!, `20${m[3]}`);
+  }
   return [...out];
 }
 
 export type DateClaims = {
   /** kunci penuh "d|mon" / "d|mon|yyyy" (sama dengan `datesIn`) */
   full: string[];
-  /** "tanggal 5", "tgl 17-19" (hanya hari) */
+  /** "tanggal 5", "tgl 17-19", "tanggal 16, 28, 30" (hanya hari) */
   harian: number[];
-  /** nama bulan tanpa hari ("bulan Maret", "awal Maret", "Maret") */
+  /** nama bulan tanpa hari ("bulan Maret", "awal Mar", "Maret") */
   bulan: string[];
   /** "Maret 2027" → "mar|2027" */
   bulanTahun: string[];
@@ -75,42 +83,65 @@ export function dateClaimsIn(text: string): DateClaims {
     const mon = MONTHS[m[3]!.toLowerCase()];
     if (mon) hariTanggal.push({ hari: WEEKDAY[m[1]!.toLowerCase()] ?? 0, day: Number(m[2]), mon, year: m[4]! });
   }
-  mask(TEXT_DATE_RE()); mask(ISO_DATE_RE()); mask(NUM_DATE_RE());
-  // 2) hanya hari: "tanggal 5", "tgl. 17-19"
+  mask(TEXT_DATE_RE()); mask(ISO_DATE_RE()); mask(NUM_DATE_RE()); mask(NUM_DATE2_RE());
+  // 2) hanya hari: "tanggal 5", "tgl. 17-19", "tanggal 16, 28, 30"
   const harian: number[] = [];
-  for (const m of [...masked.matchAll(new RegExp(String.raw`\b(?:tanggal|tgl)\.?\s*(\d{1,2})(?:\s*${SEP}\s*(\d{1,2}))?(?!\d)`, "gi"))]) {
-    harian.push(Number(m[1])); if (m[2]) harian.push(Number(m[2]));
+  for (const m of [...masked.matchAll(new RegExp(String.raw`\b(?:tanggal|tgl)\.?\s*(${DAYLIST})(?!\d)`, "gi"))]) {
+    harian.push(...daysOf(m[1]!));
     masked = blank(masked, m.index!, m[0].length);
   }
-  // 3) bulan + tahun, lalu bulan saja, lalu tahun telanjang
+  // 3) bulan + tahun, lalu bulan saja (penuh atau singkatan bila didahului "bulan/awal/akhir/pertengahan"), lalu tahun telanjang
   const bulanTahun: string[] = [];
   for (const m of [...masked.matchAll(new RegExp(`\\b(${MONTH_FULL})\\s+(\\d{4})\\b`, "gi"))]) {
     bulanTahun.push(`${MONTHS[m[1]!.toLowerCase()]}|${m[2]}`);
     masked = blank(masked, m.index!, m[0].length);
   }
   const bulan: string[] = [];
+  for (const m of [...masked.matchAll(new RegExp(`\\b(?:bulan|awal|akhir|pertengahan|medio)\\s+(${MONTH_ALT})(?![a-z])`, "gi"))]) { bulan.push(MONTHS[m[1]!.toLowerCase()]!); masked = blank(masked, m.index!, m[0].length); }
   for (const m of [...masked.matchAll(new RegExp(`\\b(${MONTH_FULL})\\b`, "gi"))]) { bulan.push(MONTHS[m[1]!.toLowerCase()]!); masked = blank(masked, m.index!, m[0].length); }
   const tahun: string[] = [];
   for (const m of masked.matchAll(/(?<![\d.,/-])\b(20\d{2})\b(?![.,/-]?\d)/g)) tahun.push(m[1]!);
   return { full, harian, bulan, bulanTahun, tahun, hariTanggal };
 }
 
-export type DateFacts = { full: Set<string>; days: Set<number>; months: Set<string>; years: Set<string> };
+export type DateFacts = {
+  full: Set<string>; days: Set<number>; months: Set<string>; years: Set<string>;
+  /** pasangan "mon|yyyy" yang BENAR-BENAR tertulis (tanggal bertahun, "Maret 2027") — bulan dan tahun tidak boleh dikawinkan silang */
+  monthYears: Set<string>;
+  /** bulan yang punya setidaknya satu pasangan bertahun pada sumber */
+  monthsWithYear: Set<string>;
+  /** tahun yang hanya sah untuk klaim TAHUN TELANJANG (mis. "SKKNI Nomor 333 Tahun 2020" pada teks Kartu Program); tidak sah untuk tanggal jadwal/tutup pendaftaran */
+  refYears: Set<string>;
+};
+
+/** Tahun acuan resmi dari teks kartu (tanpa baris kepala "Versi … | Diperbarui … | Tinjau ulang …"): hanya untuk klaim tahun telanjang. */
+export function refYearsFrom(texts: readonly (string | null | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const t of texts) {
+    if (!t) continue;
+    for (const line of t.split(/\r?\n/)) {
+      if (/\b(?:versi|diperbarui|tinjau\s+ulang)\b/i.test(line)) continue;
+      for (const m of line.matchAll(/(?<![\d.,/-])\b(20\d{2})\b(?![.,/-]?\d)/g)) out.add(m[1]!);
+    }
+  }
+  return [...out];
+}
 
 /** Fakta tanggal yang SAH dari sekumpulan teks sumber (kolom jadwal terpilih; pesan pelanggan sendiri). */
-export function dateFactsFrom(sources: readonly (string | null | undefined)[]): DateFacts {
-  const f: DateFacts = { full: new Set(), days: new Set(), months: new Set(), years: new Set() };
+export function dateFactsFrom(sources: readonly (string | null | undefined)[], refTexts: readonly (string | null | undefined)[] = []): DateFacts {
+  const f: DateFacts = { full: new Set(), days: new Set(), months: new Set(), years: new Set(), monthYears: new Set(), monthsWithYear: new Set(), refYears: new Set(refYearsFrom(refTexts)) };
   for (const s of sources) {
     if (!s) continue;
     const c = dateClaimsIn(s);
     for (const k of c.full) {
       f.full.add(k);
       const [d, mon, y] = k.split("|");
-      f.days.add(Number(d)); f.months.add(mon!); if (y) f.years.add(y);
+      f.days.add(Number(d)); f.months.add(mon!);
+      if (y) { f.years.add(y); f.monthYears.add(`${mon}|${y}`); f.monthsWithYear.add(mon!); }
     }
     for (const d of c.harian) f.days.add(d);
     for (const m of c.bulan) f.months.add(m);
-    for (const bt of c.bulanTahun) { const [m, y] = bt.split("|"); f.months.add(m!); f.years.add(y!); }
+    for (const bt of c.bulanTahun) { const [m, y] = bt.split("|"); f.months.add(m!); f.years.add(y!); f.monthYears.add(bt); f.monthsWithYear.add(m!); }
     for (const y of c.tahun) f.years.add(y);
   }
   return f;
@@ -121,7 +152,9 @@ export type FactCheck = { ok: true } | { ok: false; detail: string };
 /**
  * Setiap ungkapan tanggal di `text` harus cocok dengan `facts`. Aturan (dokumen ADR-0039 §3.1):
  *  • tanggal penuh tanpa tahun: harus ada sebagai hari+bulan pada sumber; dengan tahun: harus ada persis, ATAU sumber memuat hari+bulan itu tanpa tahun dan tahun tersebut sah dari tanggal sumber lain;
- *  • "tanggal N": N harus hari pada sumber; bulan saja ("bulan Maret", "awal Maret"): bulan harus ada pada sumber; "Maret 2027": bulan dan tahun harus ada pada sumber; tahun telanjang 2000–2099 harus ada pada sumber;
+ *  • "tanggal N" (juga daftar "tanggal 16, 28"): tiap N harus hari pada sumber; bulan saja ("bulan Maret", "awal Mar"): bulan harus ada pada sumber;
+ *  • "Maret 2027": PASANGAN bulan+tahun harus tertulis pada sumber (bulan dan tahun tidak boleh dikawinkan silang); bulan yang di sumber hanya tanpa tahun cukup dengan tahun sah dari sumber lain;
+ *  • tahun telanjang 2000–2099 harus ada pada sumber (atau pada tahun acuan teks Kartu Program, `refYears`);
  *  • hari+tanggal bertahun ("Rabu, 16 Desember 2026"): nama hari harus sesuai kalender.
  * Ungkapan relatif ("besok", "minggu depan") tidak dinilai (batas jujur).
  */
@@ -138,8 +171,13 @@ export function checkDateClaims(text: string, facts: DateFacts): FactCheck {
   }
   for (const d of c.harian) if (!facts.days.has(d)) return { ok: false, detail: `hari:${d}` };
   for (const m of c.bulan) if (!facts.months.has(m)) return { ok: false, detail: `bulan:${m}` };
-  for (const bt of c.bulanTahun) { const [m, y] = bt.split("|"); if (!facts.months.has(m!) || !facts.years.has(y!)) return { ok: false, detail: `bulan_tahun:${bt}` }; }
-  for (const y of c.tahun) if (!facts.years.has(y)) return { ok: false, detail: `tahun:${y}` };
+  for (const bt of c.bulanTahun) {
+    const [m, y] = bt.split("|") as [string, string];
+    if (facts.monthYears.has(bt)) continue;
+    if (!facts.monthsWithYear.has(m) && facts.months.has(m) && facts.years.has(y)) continue;
+    return { ok: false, detail: `bulan_tahun:${bt}` };
+  }
+  for (const y of c.tahun) if (!facts.years.has(y) && !facts.refYears.has(y)) return { ok: false, detail: `tahun:${y}` };
   for (const h of c.hariTanggal) {
     const dow = new Date(Date.UTC(Number(h.year), MONTH_NUM.indexOf(h.mon), h.day)).getUTCDay();
     if (dow !== h.hari) return { ok: false, detail: `hari_tidak_cocok:${h.day}|${h.mon}|${h.year}` };
@@ -147,28 +185,33 @@ export function checkDateClaims(text: string, facts: DateFacts): FactCheck {
   return { ok: true };
 }
 
+/** Pemisah kalimat yang dipakai penjaga fakta: titik/tanda tanya/seru + spasi, atau baris baru. */
+export const splitSentences = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+
 // ───────────────────────────── Tautan ─────────────────────────────
 /** Ekstensi berkas yang bukan domain ("bukti.pdf"). */
 const FILE_EXT = new Set(["pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "zip", "rar", "jpg", "jpeg", "png", "gif", "webp", "heic", "mp3", "mp4", "wav", "ogg", "mov", "json", "xml", "html"]);
-/** TLD umum yang dikenali walau ditulis KAPITAL ("CONTOH.COM"); huruf kapital campuran ("Silakan" pada "Baik.Silakan", "Psi" pada "S.Psi") bukan tautan. */
+/** TLD umum yang dikenali walau ditulis KAPITAL ("CONTOH.COM", "Trilogika.Id"); kapital campuran lain ("Silakan" pada "Baik.Silakan", "Psi" pada "S.Psi") bukan tautan. */
 const COMMON_TLD_UPPER = new Set(["COM", "ID", "NET", "ORG", "CO", "IO", "ME", "LY", "APP", "LINK", "XYZ", "INFO", "BIZ", "MY", "SCH", "AC", "GO", "WEB", "SITE", "ONLINE", "STORE", "SHOP", "GLE", "EE"]);
-const DOMAINISH_RE = /(?<![\w@.-])((?:[a-z0-9][a-z0-9-]*\.)+)([a-z]{2,24}|[A-Z]{2,24})(?![\w-])/gi;
+const TLD_WORDS = "com|id|net|org|co|io|me|ly|app|link|xyz|info|biz|my|sch|ac|go|web|site|online|store|shop|gle|ee";
+const DOMAINISH_RE = /(?<![\w@.-])((?:[a-z0-9][a-z0-9-]*\.)+)([a-z]{2,24}|[A-Z]{2,24}|[A-Z][a-z]{1,23})(?![\w-])/gi;
 
 /**
- * Teks memuat tautan dalam bentuk APA PUN (G4I-04), tanpa daftar akhiran domain: skema `http(s)://`, `www.`, pola `nama.akhiran` (akhiran huruf ≥ 2, huruf kecil atau KAPITAL
- * umum), pemendek tautan (`bit.ly/x`, `forms.gle/x`, `linktr.ee/x`, `wa.me/x`, `t.me/x`), alamat IP, dan penyamaran `[.]` / `(dot)`.
+ * Teks memuat tautan dalam bentuk APA PUN (G4I-04), tanpa daftar akhiran domain: skema `http(s)://`, `www.`, pola `nama.akhiran` (akhiran huruf ≥ 2: huruf kecil, KAPITAL, atau "Id/Com" pada TLD umum),
+ * pemendek tautan (`bit.ly/x`, `forms.gle/x`, `linktr.ee/x`, `wa.me/x`, `t.me/x`), alamat IP, dan penyamaran: `[.]`, `(dot)`, `[dot]`, "trilogika dot id", "trilogika titik id", titik/ideograf lebar penuh (NFKC).
  * Bukan tautan: harga ("Rp1.999.000"), gelar ("S.Psi", "dr.Andi"), nomor/kode ("KPK-17.B", "B-1"), desimal ("2.5"), ekstensi berkas ("bukti.pdf"), dan kalimat tanpa spasi sesudah titik
- * ("Baik.Silakan": akhiran berawal huruf kapital campuran).
+ * ("Baik.Silakan": akhiran berawal huruf kapital campuran di luar TLD umum). Batas jujur (ADR-0039 §6): "Baik.terima kasih", "no.hp", "Node.js" ikut terbaca tautan (positif palsu → eskalasi).
  */
-export function containsLinkLike(text: string): boolean {
+export function containsLinkLike(raw: string): boolean {
+  const text = raw.normalize("NFKC").replace(/[。｡]/g, ".").replace(/\.{2,}|…/g, " ");
   if (/https?:\/\/|\bwww\./i.test(text)) return true;
-  if (/\[\s*\.\s*\]|\(\s*dot\s*\)|\bdot\s+(?:com|id|net|org|co|io|me)\b/i.test(text)) return true;
+  if (new RegExp(String.raw`\[\s*(?:\.|dot|titik)\s*\]|\(\s*(?:\.|dot|titik)\s*\)|\b(?:dot|titik)\s+(?:${TLD_WORDS})\b`, "i").test(text)) return true;
   if (/(?<![\d.])\b\d{1,3}(?:\.\d{1,3}){3}\b(?![\d.])/.test(text)) return true;
   for (const m of text.matchAll(DOMAINISH_RE)) {
     const tld = m[2]!;
     const lower = tld === tld.toLowerCase();
     const upper = tld === tld.toUpperCase();
-    if (!lower && !upper) continue; // "Silakan", "Psi": kapital campuran
+    if (!lower && !upper && !COMMON_TLD_UPPER.has(tld.toUpperCase())) continue; // "Silakan", "Psi": kapital campuran bukan TLD umum
     if (upper && !lower && !COMMON_TLD_UPPER.has(tld)) continue;
     if (FILE_EXT.has(tld.toLowerCase())) continue;
     if (/^\d+(?:\.\d+)*\.$/.test(m[1]!)) continue; // angka murni ("2.5")
@@ -180,12 +223,12 @@ export function containsLinkLike(text: string): boolean {
 // ───────────────────────────── Nominal ─────────────────────────────
 const UNIT_WORDS: Record<string, number> = { nol: 0, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9 };
 
-/** Nilai dari deret kata bilangan Indonesia ("dua setengah juta", "lima ratus ribu", "satu juta sembilan ratus ribu"); null bila bukan nominal. */
+/** Nilai dari deret kata bilangan Indonesia ("dua setengah juta", "lima ratus rb", "satu juta sembilan ratus ribu"); null bila bukan nominal. */
 export function wordsToNumber(tokens: readonly string[]): number | null {
   let total = 0, sub = 0, pending: number | null = null, seen = false;
   const flush = () => { sub += pending ?? 0; pending = null; };
   for (const raw of tokens) {
-    const t = raw.toLowerCase();
+    const t = raw.toLowerCase().replace(/^rb$/, "ribu").replace(/^jt$/, "juta");
     if (t in UNIT_WORDS) { pending = UNIT_WORDS[t]!; seen = true; }
     else if (t === "sepuluh") { sub += 10; seen = true; }
     else if (t === "sebelas") { sub += 11; seen = true; }
@@ -203,12 +246,18 @@ export function wordsToNumber(tokens: readonly string[]): number | null {
   return Math.round(total + sub);
 }
 
-export type MoneyMention = { raw: string; value: number | null; bentuk: "angka_polos" | "titik_ribuan" | "angka_satuan" | "kata" | "perkiraan" };
+export type MoneyMention = { raw: string; value: number | null; bentuk: "angka_polos" | "titik_ribuan" | "angka_satuan" | "kata" | "perkiraan" | "mata_uang" };
 
 const NUM_WORD = "(?:nol|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|belas|puluh|ratus|seratus|setengah)";
-const WORDS_MONEY_RE = new RegExp(String.raw`\b(?:(?:${NUM_WORD}\s+){1,7}(?:ribu|juta|miliar|milyar)\w*\s*){1,3}|\bse(?:ribu|juta|miliar|milyar)\w*`, "gi");
+const WORDS_MONEY_RE = new RegExp(String.raw`\b(?:(?:${NUM_WORD}\s+){1,7}(?:ribu|rb|juta|jt|miliar|milyar)\w*\s*){1,3}|\bse(?:ribu|juta|miliar|milyar)\w*`, "gi");
 const APPROX_RE = /\b(?:jutaan|ratusan\s+(?:ribu|juta)|puluhan\s+(?:ribu|juta)|ribuan\s+rupiah|miliaran)\b/gi;
 const UNIT_RE = /(?<![\w.,])(\d+(?:[.,]\d+)?)(?:\s{0,2}(juta|jt|ribu|rb|miliar|milyar)|(m|k))(?:an)?(?![a-z0-9])/gi;
+/** "2,5 M" / "750 K" / "750 k" dengan SPASI: M/K kapital atau k kecil saja (menghindari "5 m" = meter). */
+const UNIT_SPACED_RE = /(?<![\w.,])(\d+(?:[.,]\d+)?)\s{1,2}(M|K|k)(?![A-Za-z0-9])/g;
+const FOREIGN_RE = /(?:\$|US\$|€|£|\b(?:USD|EUR|SGD|AUD))\s?\d|(?<![\w.,])\d[\d.,]*\s*(?:dolar|dollar|euro|usd|eur|sgd)\b/gi;
+/** Angka sesudah kata acuan standar/peraturan bukan uang ("ISO 22000", "SNI 01-2332", "Nomor 333", "Pasal 5000"). */
+const REF_BEFORE_RE = /\b(?:iso|sni|skkni|nomor|no|pasal|kode|sk|permenkes|permen|pp|uu|iec|fssc|cxc|haccp|ayat|bab|halaman|hal|rev|revisi)\.?\s*(?:[A-Za-z]{1,6}\s*)?[:/-]?\s*$/i;
+const afterReferenceWord = (t: string, idx: number) => REF_BEFORE_RE.test(t.slice(Math.max(0, idx - 18), idx));
 
 const parseNumeric = (raw: string): number | null => {
   if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) return Number(raw.replace(/\./g, ""));
@@ -217,11 +266,15 @@ const parseNumeric = (raw: string): number | null => {
 };
 
 /**
- * Ungkapan nominal NON-"Rp" pada teks, dinormalisasi menjadi nilai (G4I-04): angka polos ≥ 5 digit atau 4 digit bukan tahun ("2500000"), titik ribuan tanpa "Rp" ("1.999.000"),
- * angka + satuan ("2.5M", "2,5 jt", "750k", "1.5 juta", "2 jutaan"), kata bilangan ("dua setengah juta", "sejuta"), dan perkiraan ("jutaan", "ratusan ribu").
+ * Ungkapan nominal NON-"Rp" pada teks, dinormalisasi menjadi nilai (G4I-04): angka polos ≥ 5 digit atau 4 digit bukan tahun ("2500000"), titik/koma/spasi/apostrof ribuan tanpa "Rp"
+ * ("1.999.000", "2,500,000", "2 500 000", "2'500'000"), angka + satuan ("2.5M", "2,5 jt", "2,5 M", "750 k", "1.5 juta", "2 jutaan"), kata bilangan ("dua setengah juta", "dua jt", "lima ratus rb", "sejuta"),
+ * mata uang lain ("$150", "150 dolar") dan perkiraan ("jutaan", "ratusan ribu"). Angka sesudah kata acuan ("ISO 22000", "Nomor 333") dikecualikan. Angka berawalan "0" bukan nominal (awalan telepon).
  * Ungkapan berawalan "Rp" ditangani `maskAllowed` (harus persis sama dengan baris terpilih).
  */
-export function moneyMentionsIn(text: string): MoneyMention[] {
+export function moneyMentionsIn(raw: string): MoneyMention[] {
+  const text = raw.normalize("NFKC")
+    .replace(/(?<![\d.,])([1-9]\d{0,2})((?:[,'’]\d{3})+)(?!\d)/g, (_m, a: string, b: string) => a + b.replace(/[,'’]/g, ".")) // 2,500,000 / 2'500'000 → 2.500.000
+    .replace(/(?<![\d.,])([1-9]\d{0,2})((?: \d{3}){2,})(?!\d)/g, (_m, a: string, b: string) => a + b.replace(/ /g, ".")); // 2 500 000 → 2.500.000 (≥ 2 kelompok; telepon berkelompok 4 digit tidak ikut)
   const out: MoneyMention[] = [];
   const consumed: [number, number][] = [];
   const free = (i: number, l: number) => !consumed.some(([a, b]) => i < b && i + l > a);
@@ -236,48 +289,83 @@ export function moneyMentionsIn(text: string): MoneyMention[] {
     const mult = /^(juta|jt|m)$/.test(unit) ? 1_000_000 : /^(ribu|rb|k)$/.test(unit) ? 1_000 : 1_000_000_000;
     take(m, { raw: m[0], value: base === null ? null : Math.round(base * mult), bentuk: "angka_satuan" });
   }
+  for (const m of text.matchAll(UNIT_SPACED_RE)) {
+    const base = parseNumeric(m[1]!);
+    take(m, { raw: m[0], value: base === null ? null : Math.round(base * (m[2] === "M" ? 1_000_000 : 1_000)), bentuk: "angka_satuan" });
+  }
+  for (const m of text.matchAll(FOREIGN_RE)) take(m, { raw: m[0], value: null, bentuk: "mata_uang" });
   for (const m of text.matchAll(APPROX_RE)) take(m, { raw: m[0], value: null, bentuk: "perkiraan" }); // sesudah bentuk berangka/kata agar "dua jutaan" tetap bernilai
-  for (const m of text.matchAll(/(?<![\w.,/-])(\d{1,3}(?:\.\d{3}){1,3})(?![\w]|[.,]\d)/g)) take(m, { raw: m[0], value: parseNumeric(m[1]!), bentuk: "titik_ribuan" });
+  for (const m of text.matchAll(/(?<![\w.,/-])(\d{1,3}(?:\.\d{3}){1,3})(?![\w]|[.,]\d)/g)) { if (!afterReferenceWord(text, m.index!)) take(m, { raw: m[0], value: parseNumeric(m[1]!), bentuk: "titik_ribuan" }); }
   for (const m of text.matchAll(/(?<![\w.,/:-])([1-9]\d{3,})(?![\w]|[.,/:-]\d)/g)) { // nominal tidak pernah diawali "0" (awalan telepon/kode); nomor telepon ditangani `data_pribadi`
     const n = Number(m[1]);
     if (m[1]!.length === 4 && n >= 1900 && n <= 2199) continue; // tahun
+    if (afterReferenceWord(text, m.index!)) continue; // "ISO 22000", "Nomor 5000"
     take(m, { raw: m[0], value: n, bentuk: "angka_polos" });
   }
   return out;
 }
 
-/** Klaim harga TANPA angka yang tidak boleh ditulis model ("gratis", "bebas biaya", "murah meriah", …). `diskon/promo/potongan/cashback` sudah ditegakkan `PROMO_RE`. */
-export const FREE_CLAIM_RE = /\b(?:gratis|gratisan|free|cuma-?cuma|bebas biaya|tanpa biaya|tanpa dipungut biaya|murah meriah|termurah|harga (?:miring|spesial|khusus))\b/i;
+/**
+ * Klaim harga TANPA angka yang tidak boleh ditulis model: "gratis", "bebas biaya/bayar", "tanpa biaya/bayar/dipungut biaya", "tidak ada biaya/dipungut biaya/perlu bayar", "no cost", "biaya nol",
+ * "murah", "termurah", "potongan" (kecuali potongan pajak: PPh/PPN), "harga miring/spesial/khusus/istimewa". `diskon/promo/potongan harga/cashback/kuota terbatas` juga ditegakkan `PROMO_RE`.
+ */
+export const FREE_CLAIM_RE = /\b(?:gratis+|gratisan|free|cuma-?cuma|bebas\s+(?:biaya|bayar)|tanpa\s+(?:biaya|bayar|dipungut(?:\s+biaya)?)|(?:tidak|tak|nggak|gak|ga)\s+(?:ada\s+biaya|dipungut(?:\s+biaya)?|dikenakan\s+biaya|berbiaya|(?:perlu|usah)\s+(?:bayar|biaya))|no\s?cost|biaya\s+nol|nol\s+rupiah|murah|termurah|potongan(?!\s+(?:pph|ppn|pajak))|harga\s+(?:miring|spesial|khusus|istimewa))\b/i;
 
 // ───────────────────────────── Tempat ─────────────────────────────
 /** "kata" → "[Kk]ata": penanda tempat tidak peka huruf besar, tetapi NAMA sesudahnya wajib berawalan kapital (flag `i` akan membuat \p{Lu} ikut menerima huruf kecil). */
 const anyCase = (w: string) => w.split("").map((ch) => (/\p{L}/u.test(ch) ? `[${ch.toUpperCase()}${ch.toLowerCase()}]` : ch.replace(/[.\\]/g, "\\$&"))).join("");
 const alt = (ws: string[]) => `(?:${ws.map(anyCase).join("|")})`;
-const VENUE_RE = new RegExp(String.raw`\b${alt(["hotel", "gedung", "aula", "auditorium", "kampus", "universitas", "politeknik", "balai", "wisma", "resort", "villa", "ballroom", "plaza", "mall", "menara", "tower", "jl", "jalan", "gang", "gg"])}\b\.?\s+(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3})`, "gu");
-const PLACE_PREP_RE = new RegExp(String.raw`\b${alt(["di", "ke", "kota", "wilayah", "area", "daerah"])}\s+(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2})`, "gu");
-/** Kata kapital sesudah "di/ke/kota" yang BUKAN nama tempat pelaksanaan (platform, sapaan, nama lembaga, kata umum). */
-const NOT_A_PLACE = new Set(["zoom", "google", "meet", "gmeet", "whatsapp", "wa", "telegram", "youtube", "instagram", "ig", "tiktok", "facebook", "website", "web", "situs", "link", "email", "bapak", "ibu", "pak", "bu", "kami", "saya", "anda", "sini", "sana", "mana", "indonesia", "trilogika", "edutama", "bnsp", "lsp", "chelsea", "online", "offline", "hybrid", "daring", "luring"]);
+const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2})`;
+const VENUE_RE = new RegExp(String.raw`\b${alt(["hotel", "gedung", "aula", "auditorium", "kampus", "universitas", "politeknik", "balai", "wisma", "resort", "villa", "ballroom", "plaza", "mall", "menara", "tower", "stasiun", "bandara", "terminal", "jl", "jalan", "gang", "gg"])}\b\.?\s+(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3})`, "gu");
+const PLACE_PREP_RE = new RegExp(String.raw`\b${alt(["di", "ke", "kota", "wilayah", "area", "daerah"])}\s+${NAME}`, "gu");
+/** "Lokasi: X", "Lokasinya X", "Tempat adalah X": label tempat + nama berkapital (tanpa pemisah, "Tempat Uji Kompetensi" bukan klaim). */
+const PLACE_LABEL_RE = new RegExp(String.raw`\b${alt(["lokasi", "tempat", "venue", "domisili"])}(?:[Nn]ya\s+|\s*(?::|=|[Aa]dalah|[Yy]aitu)\s*)${NAME}`, "gu");
+/** Lanjutan daftar sesudah nama tempat: ", Surabaya", "dan Medan", "/ Solo", "& Jakarta". */
+const PLACE_TAIL_RE = new RegExp(String.raw`^\s*(?:,|/|&|[Dd]an|[Aa]tau)\s+(?:[Dd]an\s+|[Aa]tau\s+)?${NAME}`, "u");
+/** Kata kapital sesudah "di/ke/kota" yang BUKAN nama tempat pelaksanaan: platform, sapaan, nama lembaga, nama bulan/hari, kata umum. */
+const NOT_A_PLACE = new Set([
+  "zoom", "google", "meet", "gmeet", "whatsapp", "wa", "telegram", "youtube", "instagram", "ig", "tiktok", "facebook", "website", "web", "situs", "link", "email", "bapak", "ibu", "pak", "bu", "kami", "saya", "anda", "sini", "sana", "mana",
+  "indonesia", "trilogika", "edutama", "bnsp", "lsp", "chelsea", "online", "offline", "hybrid", "daring", "luring",
+  "januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu",
+]);
+/** Kata administratif yang tidak perlu ada pada sumber ("di Kota Solo" cocok dengan baris berkota Solo). */
+const ADMIN_WORDS = new Set(["kota", "kabupaten", "kab", "provinsi", "wilayah", "area", "daerah"]);
 const words = (s: string) => s.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? [];
 
-/** Nama tempat/lokasi pelaksanaan yang dinyatakan teks: penanda tempat ("Hotel X", "Jl. X") dan "di/ke/kota <Kapital>" yang bukan platform/sapaan. */
+/** Nama tempat/lokasi pelaksanaan yang dinyatakan teks: penanda tempat ("Hotel X", "Jl. X", "Stasiun X"), "di/ke/kota <Kapital>" (beserta daftar lanjutannya "di Bandung dan Surabaya"), dan "Lokasi: X". */
 export function placeClaimsIn(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(VENUE_RE)) out.push(m[1]!);
+  for (const m of text.matchAll(PLACE_LABEL_RE)) out.push(m[1]!);
   for (const m of text.matchAll(PLACE_PREP_RE)) {
-    const toks = words(m[1]!);
-    if (toks.length > 0 && toks.every((t) => NOT_A_PLACE.has(t))) continue;
     out.push(m[1]!);
+    let rest = text.slice(m.index! + m[0].length);
+    for (let i = 0; i < 6; i++) { // daftar lanjutan sesudah tempat pertama
+      const t = PLACE_TAIL_RE.exec(rest);
+      if (!t) break;
+      out.push(t[1]!);
+      rest = rest.slice(t[0].length);
+    }
   }
-  return out;
+  return out.filter((c) => { const toks = words(c); return toks.length > 0 && !toks.every((t) => NOT_A_PLACE.has(t) || ADMIN_WORDS.has(t)); });
 }
 
-/** Setiap nama tempat pada teks harus tersusun dari kata yang ada pada `allowedTexts` (kota/metode baris terpilih, lokasi kartu, pesan pelanggan sendiri, alamat kantor). */
-export function checkPlaceClaims(text: string, allowedTexts: readonly (string | null | undefined)[]): FactCheck {
-  const allowed = new Set(allowedTexts.flatMap((t) => (t ? words(t) : [])));
-  for (const claim of placeClaimsIn(text)) {
-    const toks = words(claim).filter((t) => !NOT_A_PLACE.has(t));
-    if (toks.length === 0) continue;
-    if (!toks.every((t) => allowed.has(t))) return { ok: false, detail: "tempat" };
+const OFFICE_CUE_RE = /\b(?:kantor|alamat|sekretariat|kunjung\w*|berkunjung|mampir)\b/i;
+
+/**
+ * Setiap nama tempat pada teks harus tersusun dari kata yang ada pada `allowedTexts` (kota/metode/lokasi baris terpilih, lokasi dan nama kartu, kota/nama yang diketik pelanggan sendiri).
+ * `officeTexts` (alamat kantor resmi) hanya sah untuk KALIMAT yang membicarakan kantor/alamat; untuk lokasi PELAKSANAAN pelatihan, kota kantor tidak otomatis sah.
+ */
+export function checkPlaceClaims(text: string, allowedTexts: readonly (string | null | undefined)[], officeTexts: readonly (string | null | undefined)[] = []): FactCheck {
+  const base = new Set(allowedTexts.flatMap((t) => (t ? words(t) : [])));
+  const office = new Set(officeTexts.flatMap((t) => (t ? words(t) : [])));
+  for (const sentence of splitSentences(text)) {
+    const allowed = OFFICE_CUE_RE.test(sentence) ? new Set([...base, ...office]) : base;
+    for (const claim of placeClaimsIn(sentence)) {
+      const toks = words(claim).filter((t) => !NOT_A_PLACE.has(t) && !ADMIN_WORDS.has(t));
+      if (toks.length === 0) continue;
+      if (!toks.every((t) => allowed.has(t))) return { ok: false, detail: "tempat" };
+    }
   }
   return { ok: true };
 }
@@ -285,24 +373,46 @@ export function checkPlaceClaims(text: string, allowedTexts: readonly (string | 
 // ───────────────────────────── Persyaratan ─────────────────────────────
 const REQ_WORD_RE = /\b(?:syarat|persyaratan|prasyarat|disyaratkan|dipersyaratkan)\w*\b/i;
 const REQ_PREDICATE_RE = /\b(?:adalah|ialah|yaitu|yakni|hanya|cukup|meliputi|berupa|terdiri|minimal|wajib|harus|perlu|dibutuhkan|diperlukan|diminta|tidak\s+ada|tanpa)\b|:\s*\S/i;
+/** Anak kalimat relatif pada kalimat PENGANTAR ("persyaratan yang perlu disiapkan", "yang harus dipenuhi"): bukan isi persyaratan. */
+const REQ_RELATIVE_RE = /\byang\s+(?:perlu|harus|wajib|mesti|diminta|dibutuhkan|diperlukan|dipersyaratkan)(?:\s+(?:dipenuhi|disiapkan|dibawa|dilengkapi|diketahui|dicek|diperhatikan|dilampirkan))?\b/gi;
+/** Dokumen/kualifikasi yang lazim menjadi isi persyaratan. */
+const DOC = String.raw`(?:ktp|kk|npwp|sim(?:\s*[a-c])?|skck|ijazah|transkrip|sertifikat|slhs|nib|fotokopi|pas\s?foto|surat\s+(?:keterangan|pengantar|izin)|sd|smp|sma|smk|d[1-4]|s[1-3]|usia|umur|pengalaman|pendidikan)`;
+const REQ_DOC_RE = new RegExp(String.raw`\b${DOC}\b`, "i");
+const NEED = String.raw`(?:wajib|diwajibkan|harus|mesti|perlu|memerlukan|membutuhkan|butuh|dibutuhkan|diperlukan|dipersyaratkan|bawa|membawa|siapkan|menyiapkan|lampirkan|melampirkan|sertakan|menyertakan|cukup)`;
 const REQ_CONTENT_RE = new RegExp([
-  String.raw`\b(?:wajib|harus|perlu|cukup|dibutuhkan|diperlukan|dipersyaratkan)\s+(?:memiliki|mempunyai|punya|membawa|melampirkan|menyiapkan|menyertakan|berusia|berumur|berpendidikan|lulusan|lulus)\b`,
-  String.raw`\b(?:minimal|min\.?|paling\s+rendah)\s+(?:berusia|berumur|pendidikan|lulusan|ijazah|usia|umur|pengalaman)\b`,
-  String.raw`\b(?:ijazah|pendidikan)\s+(?:minimal|terakhir|paling\s+rendah)\b`,
+  String.raw`\b${NEED}\b\s*:?\s*(?:[\p{L}/]+\s+){0,3}${DOC}\b`,                               // "wajib memiliki KTP", "bawa KTP", "perlu pengalaman 2 tahun", "tidak perlu pengalaman"
+  String.raw`\b${DOC}\b\s+(?:[\p{L}/]+\s+){0,3}${NEED}\b`,                               // "KTP wajib dibawa", "KTP dan ijazah diperlukan"
+  String.raw`\b(?:minimal|min\.?|paling\s+(?:rendah|sedikit))\s+(?:berusia|berumur|${DOC}|\d+\s*(?:tahun|th|bulan))`, // "minimal S1", "minimal 21 tahun", "minimal berusia 21"
+  String.raw`\b(?:usia|umur|pengalaman|pendidikan|ijazah)\s+(?:minimal|min\.?|maksimal|paling\s+(?:rendah|sedikit|tinggi))\b`, // "usia minimal 21 tahun", "ijazah minimal SMA"
   String.raw`\blulusan\s+(?:SD|SMP|SMA|SMK|D[1-4]|S[1-3])\b`,
-].join("|"), "i");
+  String.raw`\bterbuka\s+untuk\s+(?:umum|semua|siapa\s+saja)\b`,
+].join("|"), "iu");
+/** Kata yang membuka/menandai kalimat tanya konfirmasi (D-48: "Apakah Bapak/Ibu sudah memiliki KTP?"): anak kalimat bertanda ini tidak dinilai sebagai klaim. */
+const QUESTION_MARK_RE = /\b(?:apakah|adakah|sudahkah|bagaimana|berapa|kapan|siapa|mengapa|kenapa|bolehkah|bisakah|sudah|belum|pernah|bisa|dapat|mau|ingin|kah)\b/i;
+
+const isRequirementClaim = (clause: string): boolean => {
+  const c = clause.replace(REQ_RELATIVE_RE, " "); // pengantar "persyaratan yang perlu disiapkan:" bukan klaim; isinya (sesudah ":") tetap dinilai
+  if (REQ_WORD_RE.test(c) && (REQ_PREDICATE_RE.test(c) || REQ_DOC_RE.test(c))) return true;
+  return REQ_CONTENT_RE.test(clause);
+};
 
 /**
- * Teks memuat KLAIM persyaratan tulisan model (G4I-03): kalimat BUKAN pertanyaan yang memuat kata syarat/persyaratan bersama predikat ("persyaratannya hanya …", "syarat: …") atau
- * ungkapan isi persyaratan ("wajib memiliki …", "minimal berusia …", "ijazah minimal …"). Persyaratan resmi hanya disisipkan KODE dari Kartu Program (`sertakan_persyaratan`).
- * Kalimat tanya tidak dinilai (pertanyaan persyaratan D-48): isinya tidak diverifikasi (batas jujur).
+ * Teks memuat KLAIM persyaratan tulisan model (G4I-03): kalimat (juga anak kalimat sebelum pertanyaan penutup) yang memuat kata syarat/persyaratan bersama predikat ("hanya", "adalah", ":" berisi, …) ATAU
+ * dokumen/kualifikasi ("KTP", "ijazah", "SMA", "usia", "pengalaman") — atau ungkapan isi persyaratan tanpa kata "syarat" ("bawa KTP", "minimal S1", "usia minimal 21 tahun", "tidak perlu pengalaman").
+ * Persyaratan resmi hanya disisipkan KODE dari Kartu Program (`sertakan_persyaratan`). Kalimat PENGANTAR tanpa isi ("Berikut persyaratan programnya.", "…persyaratan yang perlu disiapkan:") dan
+ * kalimat tanya KONFIRMASI D-48 ("Apakah Bapak/Ibu sudah memiliki KTP?") lolos; baris baru dilipat menjadi spasi agar "Persyaratan:\n- KTP" tetap terbaca satu klaim.
  */
 export function containsRequirementClaim(text: string): boolean {
-  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+  const flat = text.replace(/\s*\n+\s*/g, " ");
+  for (const sentence of flat.split(/(?<=[.!?])\s+/)) {
     const s = sentence.trim();
-    if (!s || s.endsWith("?")) continue;
-    if (REQ_WORD_RE.test(s) && REQ_PREDICATE_RE.test(s)) return true;
-    if (REQ_CONTENT_RE.test(s)) return true;
+    if (!s) continue;
+    if (s.endsWith("?")) {
+      const clauses = s.slice(0, -1).split(/[,;]|\s[-–—]\s/);
+      for (const c of clauses.slice(0, -1)) if (!QUESTION_MARK_RE.test(c) && isRequirementClaim(c)) return true; // pernyataan di depan pertanyaan penutup
+      continue; // klausa penutup (inti pertanyaan) tidak dinilai
+    }
+    if (isRequirementClaim(s)) return true;
   }
   return false;
 }

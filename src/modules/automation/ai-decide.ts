@@ -8,7 +8,7 @@
  */
 import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
-import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
+import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, withoutBriefTemplate, type BatchRow } from "@/modules/program-cards";
 import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { reconcileEscalationReason } from "./complaint-signals";
@@ -33,6 +33,11 @@ export type DecideInput = {
    * (`buildContextFromTurns(..., { offerRows })`) agar penjaga keluaran memeriksa terhadap jadwal yang benar-benar dilihat model. Tidak menulis apa pun.
    */
   offerRows?: readonly BatchRow[];
+  /**
+   * Teks riwayat dari lembar uji (catatan konteks "Riwayat") sebagai sumber TAMBAHAN yang sah untuk tanggal/tempat: pada pipeline nyata riwayat itu adalah giliran pelanggan sungguhan (ikut `ctx.turns`), tetapi harness
+   * hanya menempelkannya pada system prompt. HANYA purpose "set_uji"; tidak dipakai untuk data pelanggan (nama/kota/kualifikasi), hanya penjaga fakta G4I-03.
+   */
+  extraCustomerTexts?: readonly string[];
   /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
   createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
@@ -68,6 +73,7 @@ function correctionFor(rule: string, nama: string | null, known: CustomerFacts, 
 export async function decideReply(i: DecideInput): Promise<Decided> {
   const { rt, ctx, now } = i;
   if (i.offerRows !== undefined && i.purpose !== "set_uji") throw new Error(`Jadwal penimpa hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
+  if (i.extraCustomerTexts !== undefined && i.purpose !== "set_uji") throw new Error(`Teks riwayat tambahan hanya sah untuk purpose "set_uji" (purpose: ${i.purpose})`);
   const model = pickModel(i);
   const run = (messages: Array<{ role: "system" | "user" | "assistant"; content: string }>) => runCompletion({
     purpose: i.purpose, createdBy: i.createdBy ?? null, agentId: rt.agentId, agentVersionId: rt.versionId, sourceVersions: ctx.sourceVersions, provider: i.provider,
@@ -135,7 +141,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const known = mergeFacts(ctx.facts, derived);
   const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
   // G4I-03: fakta yang SAH untuk tanggal dan tempat = baris terpilih (di `scope`), lokasi Kartu Program yang dibahas, kota yang diketik/diingat dari pelanggan, alamat kantor resmi.
-  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts, kartuLokasi: card?.lokasi ?? null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
+  // Nama pelanggan dari memori (sah walau pesan aslinya lewat dari batas giliran) ikut sebagai teks pelanggan, agar nama yang kebetulan nama bulan/kota tidak ditahan sebagai klaim tanggal/tempat.
+  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts: [...customerTexts, ...(i.extraCustomerTexts ?? []), ...(known.nama ? [known.nama] : [])], kartuLokasi: card?.lokasi ?? null, kartuNama: card?.nama ?? null, kartuTeks: card?.sourceText ? withoutBriefTemplate(card.sourceText) : null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;
@@ -161,6 +168,15 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
 
   const pick = scope.valuesAllowed && narrowed.length === 1 ? narrowed[0]! : null;
   let finalText = teks;
+  // Persyaratan resmi (G4I-03; D-48: persyaratan dulu, harga/tautan paling akhir ⇒ SEBELUM brief): disisipkan KODE dari kolom persyaratan Kartu Program aktif; model tidak pernah menulis isinya (penjaga menahan klaim persyaratan tulisan model). Kolom kosong ⇒ tahan → eskalasi di_luar_knowledge.
+  if (decision.sertakanPersyaratan) {
+    if (!card) return hold("persyaratan:program_tidak_diizinkan");
+    const req = (card.persyaratan ?? "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!req) return hold("persyaratan:kosong", { program: decision.program });
+    const pv = guardComposed(`Persyaratan: ${req}`, scope); // teks pemilik (kartu): aturan isi, bukan batas gaya
+    if (!pv.ok) return hold(`persyaratan_validasi:${pv.rule}`, { program: decision.program });
+    finalText = finalText ? `${finalText}\nPersyaratan: ${req}` : `Persyaratan: ${req}`;
+  }
   let brief: { kode: string; kodeBatch: string | null } | null = null;
   if (decision.kirimBrief) {
     if (!card) return hold("brief:program_tidak_diizinkan");
@@ -169,17 +185,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (!r.ok) return hold(`brief:${r.reason}`, { program: decision.program });
     const bv = guardComposed(r.text, scope);
     if (!bv.ok) return hold(`brief_validasi:${bv.rule}`, { program: decision.program });
-    finalText = teks ? `${teks}\n\n${r.text}` : r.text;
+    finalText = finalText ? `${finalText}\n\n${r.text}` : r.text; // sesudah teks model dan (bila ada) baris persyaratan
     brief = { kode: card.kode[0] ?? decision.program!, kodeBatch: pick?.batchCode ?? null };
-  }
-  // Persyaratan resmi (G4I-03): disisipkan KODE dari kolom persyaratan Kartu Program aktif; model tidak pernah menulis isinya (penjaga menahan klaim persyaratan tulisan model). Kolom kosong ⇒ tahan → eskalasi di_luar_knowledge.
-  if (decision.sertakanPersyaratan) {
-    if (!card) return hold("persyaratan:program_tidak_diizinkan");
-    const req = (card.persyaratan ?? "").replace(/\n{3,}/g, "\n\n").trim();
-    if (!req) return hold("persyaratan:kosong", { program: decision.program });
-    const pv = guardComposed(`Persyaratan: ${req}`, scope); // teks pemilik (kartu): aturan isi, bukan batas gaya
-    if (!pv.ok) return hold(`persyaratan_validasi:${pv.rule}`, { program: decision.program });
-    finalText = `${finalText}\nPersyaratan: ${req}`;
   }
   let link: { kode: string; kodeBatch: string } | null = null;
   if (decision.sertakanTautan) {

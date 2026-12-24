@@ -104,10 +104,13 @@ describe("@tahap-4 G4I-03 lokasi: nama tempat hanya dari sumber resmi", () => {
     for (const t of ["Pelatihan di Hotel Contoh Surabaya.", "Lokasi di Jl. Sudirman No. 5.", "Bertempat di Gedung Merdeka.", "Kami ada di Surabaya.", "Di Medan juga ada."]) expect(checkPlaceClaims(t, allowed), t).toMatchObject({ ok: false });
     for (const t of ["Pelatihan di Bandung.", "Via Zoom ya.", "Secara online di Zoom atau Google Meet.", "Kami di Bekasi? Baik.", "Saya Chelsea dari Trilogika Edutama.", "Boleh tahu kota asal Bapak/Ibu?", "Kami layani di Indonesia."]) expect(checkPlaceClaims(t, allowed), t).toEqual(ok);
   });
-  it("alamat kantor resmi dan lokasi Kartu Program ikut sebagai sumber sah", () => {
-    expect(checkFacts("Kami berada di Sleman.", scopeOf(), { alamatKantor: ALAMAT_KANTOR_8_DES })).toEqual(ok);
-    expect(checkFacts("Kami berada di Sleman.", scopeOf())).toEqual({ ok: false, rule: "lokasi_tidak_sesuai" });
+  it("alamat kantor resmi sah HANYA untuk kalimat tentang kantor/alamat (bukan untuk lokasi pelaksanaan); lokasi dan nama Kartu Program ikut sebagai sumber sah", () => {
+    expect(checkFacts("Kantor kami berada di Sleman.", scopeOf(), { alamatKantor: ALAMAT_KANTOR_8_DES })).toEqual(ok);
+    expect(checkFacts("Kantor kami berada di Sleman.", scopeOf())).toEqual({ ok: false, rule: "lokasi_tidak_sesuai" });
+    // ASERSI LAMA (PR ini, sebelum tinjauan) menganggap "Kami berada di Sleman." sah dari alamat kantor; kini kota kantor tidak otomatis menjadi lokasi PELAKSANAAN (temuan tinjauan F6).
+    expect(checkFacts("Pelatihan tatap muka di Sleman.", scopeOf(), { alamatKantor: ALAMAT_KANTOR_8_DES })).toEqual({ ok: false, rule: "lokasi_tidak_sesuai" });
     expect(checkFacts("Lokasi di Hotel Mulia Jakarta.", scopeOf(), { kartuLokasi: "Hotel Mulia Jakarta" })).toEqual(ok);
+    expect(checkFacts("Program Demi Chef wilayah Jawa dibuka.", scopeOf(), { kartuNama: "Program Demi Chef (Wilayah Jawa)" })).toEqual(ok);
   });
 });
 
@@ -202,12 +205,23 @@ describe("@tahap-4 G4I-03/04 balasan AI NYATA 8 Des 2026 (fixture) — 0 penahan
       expect(checkFacts(m.text, scope, { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES }), `${id} tanggal/tempat`).toEqual(ok);
     }
   });
-  it("seluruh penjaga lengkap: 10 dari 14 lolos penuh; 4 sisanya ditahan HANYA oleh aturan lama `pertanyaan_bertumpuk`, bukan oleh penjaga baru", () => {
+  it("dengan batas gaya 3/40/2 dan TANPA opsi nama/known/alamat (seluruh penjaga lengkap): 10 dari 14 lolos penuh; 4 sisanya ditahan HANYA oleh aturan lama `pertanyaan_bertumpuk`, bukan oleh penjaga baru", () => {
     for (const b of BALASAN_NYATA_8_DES) {
       const rows = b.baris ? [BARIS_8_DES[b.baris] as GuardRow] : [];
       const r = guardAnswer(b.teks, CFG, scopeOf(rows, rows.length > 0), { fakta: { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
       if (DITAHAN_ATURAN_LAMA.has(b.id)) expect(r, `${b.id}`).toMatchObject({ ok: false, rule: "pertanyaan_bertumpuk" });
       else expect(r, `${b.id} (${b.sumber})`).toEqual(ok);
+    }
+  });
+  it("dengan opsi PRODUKSI (batas gaya 2/15/1, nama pelanggan, sertakan_alamat): tahanan apa pun hanya oleh aturan gaya/mutu LAMA, TIDAK PERNAH oleh tiga aturan fakta baru", () => {
+    const FAKTA_BARU = new Set(["tanggal_tidak_sesuai", "persyaratan_dari_model", "lokasi_tidak_sesuai", "klaim_harga", "nominal_dari_model", "url_dari_model"]);
+    const PROD: AgentConfigV1 = { ...CFG, batasGaya: { maksKalimat: 2, maksKataPerKalimat: 15, maksPertanyaan: 1 } };
+    for (const b of BALASAN_NYATA_8_DES) {
+      const rows = b.baris ? [BARIS_8_DES[b.baris] as GuardRow] : [];
+      for (const opts of [{ nama: "Andi" }, { sertakanAlamat: true }, {}]) {
+        const r = guardAnswer(b.teks, PROD, scopeOf(rows, rows.length > 0), { ...opts, fakta: { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
+        if (!r.ok) expect(FAKTA_BARU.has(r.rule), `${b.id} ditahan oleh aturan fakta baru: ${r.rule}`).toBe(false);
+      }
     }
   });
   it("teks akhir yang dirakit KODE (tautan resmi + alamat kantor) lolos pemeriksaan akhir", () => {

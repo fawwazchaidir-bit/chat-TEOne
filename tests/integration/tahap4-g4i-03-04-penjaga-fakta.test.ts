@@ -57,8 +57,8 @@ async function turn(x: World, pesan: string, respond: (req: CompletionRequest, n
 }
 
 describe("@tahap-4 G4I-03 pipeline: tanggal, persyaratan, dan lokasi tulisan model dicocokkan dengan sumber", () => {
-  it("reproduksi auditor: 'dimulai 5 Maret 2027' / 'ditutup 30 Desember 2030' → ditahan, 0 pesan terkirim, AI Off + eskalasi; tanpa panggilan perbaikan gaya (bukan aturan gaya)", async () => {
-    for (const salah of ["Kelas dimulai 5 Maret 2027 di Bandung.", "Pendaftaran ditutup 30 Desember 2030."]) {
+  it("reproduksi auditor (tanggal karangan; kalimat auditor persis dikunci di tes unit dengan tanggal tetap, di sini tahun 2098 agar tidak bertabrakan dengan cut-off dinamis `now()+10 hari`) → ditahan, 0 pesan terkirim, AI Off + eskalasi; tanpa panggilan perbaikan gaya (bukan aturan gaya)", async () => {
+    for (const salah of ["Kelas dimulai 5 Maret 2098 di Bandung.", "Pendaftaran ditutup 30 Desember 2098."]) {
       await resetDb(); mock.reset();
       const x = await world();
       const t = await turn(x, "Kapan kelas KPK-CONTOH?", () => jawab(salah, KPK));
@@ -142,6 +142,88 @@ describe("@tahap-4 G4I-03 pipeline: tanggal, persyaratan, dan lokasi tulisan mod
     const y = await world();
     const b = await turn(y, "Saya mau ikut pelatihan di Surabaya", () => jawab("Baik, Bapak/Ibu. Pelatihan di Surabaya kami catat."));
     expect(b.r).toMatchObject({ status: "selesai" });
+  });
+});
+
+
+// ───────────────────────── tinjauan adversarial PR 1b (ADR-0039 §8): jalur pipeline ─────────────────────────
+async function cardFull(agent: { id: string; versionId: string }, code: string, o: { requirements?: string | null; brief?: string | null; sourceText?: string | null } = {}) {
+  const c = (await q("insert into program_cards(code) values($1) returning id", [code]))[0]!.id as string;
+  await ownerQuery("insert into program_card_versions(program_card_id, version_no, name, category, mode, location, requirements, price_rule, brief_text, source_text) values($1,1,$2,'Pelatihan','online','Zoom',$3,'LANGSUNG',$4,$5)", [c, `Program ${code}`, o.requirements ?? null, o.brief ?? null, o.sourceText ?? null]);
+  await ownerQuery("update program_card_versions set status='terbit', published_by=$2, published_at=now() where program_card_id=$1", [c, randomUUID()]);
+  await ownerQuery("update program_cards set status = 'aktif' where id = $1", [c]);
+  await ownerQuery("insert into program_card_codes(program_card_id, kode) values($1,$2)", [c, code]);
+  await ownerQuery("insert into program_card_agents(program_card_id, agent_id) values($1,$2)", [c, agent.id]);
+  await ownerQuery("insert into ai_agent_version_sources(version_id, program_card_id) values($1,$2)", [agent.versionId, c]);
+  return c;
+}
+async function batchFull(kode: string, o: { batch: string; training: string; cutoffDays: number; price?: string; url?: string }) {
+  await ownerQuery(
+    `insert into program_batches(kode, batch_code, program, skema, kota, manual_status, cutoff_at, training_dates, registration_url, price_text, internal_note, publish_status, published_by, published_at)
+     values($1,$2,$3,'','Bandung','buka', now() + ($4 * interval '1 day'), $5, $6, $7, 'CATATAN-INTERNAL-RAHASIA', 'terbit', $8, now())`,
+    [kode, o.batch, `Program ${kode}`, o.cutoffDays, o.training, o.url ?? `https://contoh.invalid/daftar-${kode.toLowerCase()}`, o.price ?? "Rp1.111.111", randomUUID()]);
+}
+const fmt = async (sql: string) => String((await q(sql))[0]!.t);
+const BRIEF = "Program {Program}\nInvestasi: {Investasi}";
+
+describe("@tahap-4 G4I-03 pipeline (tinjauan): persyaratan resmi dari kartu, urutan, pengantar, kartu hasil impor", () => {
+  it("kartu hasil impor TANPA kolom persyaratan (NULL) → `sertakan_persyaratan` ditahan dan dieskalasi di_luar_knowledge; setelah kolom diisi (editor kartu) → baris Persyaratan terkirim", async () => {
+    const x0 = await world(async (agent) => { await cardFull(agent, "IMP-CONTOH", { requirements: null, sourceText: "1. FAKTA\n2. SYARAT PESERTA\n- Persyaratan pendidikan: eskalasi." }); await batchFull("IMP-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const t0 = await turn(x0, "Apa persyaratan IMP-CONTOH?", () => jawab("Baik, Bapak/Ibu.", { program: "IMP-CONTOH", sertakan_persyaratan: true }));
+    expect(t0.r).toMatchObject({ status: "ditahan", reason: "persyaratan:kosong" });
+    expect(answers()).toHaveLength(0);
+    expect(await escalation(t0.conv)).toMatchObject({ reason: "di_luar_knowledge", routed: true });
+    await resetDb(); mock.reset();
+    const x1 = await world(async (agent) => { await cardFull(agent, "IMP-CONTOH", { requirements: "KTP dan ijazah SMA", sourceText: "1. FAKTA" }); await batchFull("IMP-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const t1 = await turn(x1, "Apa persyaratan IMP-CONTOH?", () => jawab("Baik, Bapak/Ibu. Berikut persyaratan yang perlu disiapkan:", { program: "IMP-CONTOH", sertakan_persyaratan: true }));
+    expect(t1.r).toMatchObject({ status: "selesai" });
+    expect(bodyOf(answers()[0]!)).toBe("Baik, Bapak/Ibu. Berikut persyaratan yang perlu disiapkan:\nPersyaratan: KTP dan ijazah SMA");
+  });
+  it("urutan D-48: baris Persyaratan SEBELUM brief (yang memuat harga) dan SEBELUM tautan; harga/tautan paling akhir", async () => {
+    const x = await world(async (agent) => { await cardFull(agent, "ORD-CONTOH", { requirements: "KTP", brief: BRIEF }); await batchFull("ORD-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10, price: "Rp1.234.000" }); });
+    const t = await turn(x, "Info ORD-CONTOH dan persyaratannya", () => jawab("Baik, Bapak/Ibu.", { program: "ORD-CONTOH", kode_batch: "B-1", sertakan_persyaratan: true, kirim_brief: true, sertakan_tautan: true }));
+    expect(t.r).toMatchObject({ status: "selesai" });
+    const teks = bodyOf(answers()[0]!);
+    const i = (k: string) => teks.indexOf(k);
+    expect(i("Persyaratan: KTP")).toBeGreaterThan(-1);
+    expect(i("Persyaratan: KTP")).toBeLessThan(i("Investasi:"));
+    expect(i("Investasi:")).toBeLessThan(i("Link pendaftaran:"));
+  });
+  it("tahun acuan resmi pada teks Kartu Program (mis. dasar hukum) sah untuk tahun telanjang; tahun lain tetap ditahan", async () => {
+    const x = await world(async (agent) => { await cardFull(agent, "REF-CONTOH", { requirements: "KTP", sourceText: "Versi 2.2 | Diperbarui 2 Des 2027\nBerdasarkan SKKNI Nomor 333 Tahun 2020." }); await batchFull("REF-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const ok1 = await turn(x, "Dasar hukum REF-CONTOH?", () => jawab("Programnya berdasarkan SKKNI Nomor 333 Tahun 2020.", { program: "REF-CONTOH" }));
+    expect(ok1.r).toMatchObject({ status: "selesai" });
+    const salah = await turn(x, "Dasar hukum lain?", () => jawab("Programnya berdasarkan SKKNI Nomor 333 Tahun 2019.", { program: "REF-CONTOH" }));
+    expect(salah.r).toMatchObject({ status: "ditahan", reason: "validasi:tanggal_tidak_sesuai" });
+  });
+});
+
+describe("@tahap-4 G4I-03 pipeline (tinjauan): banyak batch pada satu program", () => {
+  it("dua batch bertarif/tautan SAMA: tiap batch di kalimat terpisah → terkirim; tanggal batch A dipasangkan dengan tutup batch B (atau dua batch satu kalimat) → ditahan", async () => {
+    const x = await world(async (agent) => {
+      await cardFull(agent, "MB-CONTOH", { requirements: "KTP" });
+      await batchFull("MB-CONTOH", { batch: "B-1", training: "20-22 Jan 2098", cutoffDays: 10, url: "https://contoh.invalid/daftar-mb" });
+      await batchFull("MB-CONTOH", { batch: "B-2", training: "10-12 Mar 2098", cutoffDays: 40, url: "https://contoh.invalid/daftar-mb" });
+    });
+    const tgl = async (batch: string) => fmt(`select to_char(cutoff_at at time zone 'Asia/Jakarta', 'FMDD') || ' ' || (array['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'])[extract(month from cutoff_at at time zone 'Asia/Jakarta')::int] || ' ' || extract(year from cutoff_at at time zone 'Asia/Jakarta')::int as t from program_batches where batch_code='${batch}'`);
+    const t1 = await tgl("B-1"), t2 = await tgl("B-2");
+    const pisah = await turn(x, "Jadwal MB-CONTOH?", () => jawab(`Batch B-1 berlangsung 20–22 Januari 2098, ditutup ${t1}. Batch B-2 berlangsung 10–12 Maret 2098, ditutup ${t2}.`, { program: "MB-CONTOH" }));
+    expect(pisah.r).toMatchObject({ status: "selesai" });
+    mock.reset();
+    const silang = await turn(x, "Jadwal lain?", () => jawab(`Batch B-1 berlangsung 20–22 Januari 2098, ditutup ${t2}.`, { program: "MB-CONTOH" }));
+    expect(silang.r).toMatchObject({ status: "ditahan", reason: "validasi:tanggal_tidak_sesuai" });
+  });
+  it("dua batch BERBEDA HARGA tanpa kode_batch: harga tetap diblokir (nominal_tidak_sesuai) tetapi daftar tanggal per kalimat tidak ikut tereskalasi", async () => {
+    const x = await world(async (agent) => {
+      await cardFull(agent, "MP-CONTOH", { requirements: "KTP" });
+      await batchFull("MP-CONTOH", { batch: "B-1", training: "20-22 Jan 2098", cutoffDays: 10, price: "Rp1.000.000" });
+      await batchFull("MP-CONTOH", { batch: "B-2", training: "10-12 Mar 2098", cutoffDays: 40, price: "Rp2.000.000" });
+    });
+    const daftar = await turn(x, "Jadwal MP-CONTOH?", () => jawab("Batch B-1 berlangsung 20–22 Januari 2098. Batch B-2 berlangsung 10–12 Maret 2098.", { program: "MP-CONTOH" }));
+    expect(daftar.r).toMatchObject({ status: "selesai" });
+    mock.reset();
+    const harga = await turn(x, "Berapa?", () => jawab("Batch B-1 berlangsung 20–22 Januari 2098, investasi Rp1.000.000.", { program: "MP-CONTOH" }));
+    expect(harga.r).toMatchObject({ status: "ditahan", reason: "validasi:nominal_tidak_sesuai" });
   });
 });
 

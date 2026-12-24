@@ -12,16 +12,19 @@
  */
 import type { AgentConfigV1 } from "@/modules/ai-agents";
 import { formatCutoffWib } from "@/modules/program-cards";
-import { checkDateClaims, checkPlaceClaims, containsRequirementClaim, dateFactsFrom } from "@/modules/shared/fact-text";
+import { checkDateClaims, checkPlaceClaims, containsRequirementClaim, dateFactsFrom, splitSentences } from "@/modules/shared/fact-text";
 import { checkSapaanNama, validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
 import type { CustomerFacts } from "./customer-facts";
 import { checkAlamatDiumumkan, checkPertanyaanBertumpuk, checkTanyaUlang } from "./question-rules";
 
 /** Baris jadwal terbuka untuk penjaga. Kolom jadwal/lokasi (opsional) memakai NAMA KOLOM `program_batches` agar baris basis data dapat dipakai apa adanya; dari sinilah tanggal dan tempat yang sah diturunkan (G4I-03). */
 export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null; trainingDates?: string | null; cutoffAt?: Date | null; examDate?: string | null; examLocation?: string | null; kota?: string | null; method?: string | null };
-/** Fakta tambahan yang sah untuk tanggal dan tempat: apa yang DIKETIK pelanggan sendiri, lokasi Kartu Program aktif, alamat kantor resmi, kota dari memori pelanggan (D-48). */
-export type GuardFacts = { customerTexts?: readonly string[]; kartuLokasi?: string | null; alamatKantor?: string | null; knownKota?: string | null };
-export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean };
+/**
+ * Fakta tambahan yang sah untuk tanggal dan tempat: apa yang DIKETIK pelanggan sendiri (juga nama dari memori), lokasi + NAMA Kartu Program yang dibahas, alamat kantor resmi (hanya untuk kalimat tentang kantor/alamat),
+ * kota dari memori pelanggan (D-48), dan teks kartu (`kartuTeks`: hanya TAHUN acuan resmi di dalamnya, mis. "SKKNI Nomor 333 Tahun 2020", yang sah untuk klaim tahun telanjang).
+ */
+export type GuardFacts = { customerTexts?: readonly string[]; kartuLokasi?: string | null; kartuNama?: string | null; kartuTeks?: string | null; alamatKantor?: string | null; knownKota?: string | null };
+export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean; /** Baris terpilih yang menjadi sumber TANGGAL walau harga/tautannya ambigu antarbaris (nilai harga tetap diblokir). Tanpa ini: `rows` bila `valuesAllowed`. */ dateRows?: GuardRow[] };
 
 const MONEY_RE = /\bRp\.?\s{0,2}\d[\d.,]{0,18}\d|\bRp\.?\s{0,2}\d/gi;
 const URL_FIND_RE = /https?:\/\/[^\s<>"')\]]{1,2000}/gi;
@@ -65,13 +68,19 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
  * Pelanggaran = tahan → eskalasi (bukan perbaikan gaya), sama seperti harga/tautan. Heuristik; batasnya di ADR-0039 §6.
  */
 export function checkFacts(text: string, scope: GuardScope, f: GuardFacts = {}): ValidationResult {
-  const rows = scope.valuesAllowed ? scope.rows : [];
+  const rows = scope.dateRows ?? (scope.valuesAllowed ? scope.rows : []);
   const customer = f.customerTexts ?? [];
-  const dates = dateFactsFrom([...rows.flatMap((r) => [r.trainingDates, r.cutoffAt ? formatCutoffWib(r.cutoffAt) : null, r.examDate]), ...customer]);
-  if (!checkDateClaims(text, dates).ok) return { ok: false, rule: "tanggal_tidak_sesuai" };
+  const refTexts = f.kartuTeks ? [f.kartuTeks] : [];
+  const sourcesOf = (r: GuardRow) => [r.trainingDates, r.cutoffAt ? formatCutoffWib(r.cutoffAt) : null, r.examDate];
+  // Satu baris: seluruh teks dicocokkan dengan tanggal baris itu. BEBERAPA baris (batch berbeda): tiap KALIMAT harus cocok dengan SATU baris utuh (tanggal diklat batch A tidak boleh
+  // dipasangkan dengan tutup pendaftaran batch B); menyebut dua batch = dua kalimat.
+  const dateOk = rows.length <= 1
+    ? checkDateClaims(text, dateFactsFrom([...rows.flatMap(sourcesOf), ...customer], refTexts)).ok
+    : splitSentences(text).every((sentence) => rows.some((r) => checkDateClaims(sentence, dateFactsFrom([...sourcesOf(r), ...customer], refTexts)).ok));
+  if (!dateOk) return { ok: false, rule: "tanggal_tidak_sesuai" };
   if (containsRequirementClaim(text)) return { ok: false, rule: "persyaratan_dari_model" };
-  const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation]), f.kartuLokasi, f.alamatKantor, f.knownKota, ...customer];
-  if (!checkPlaceClaims(text, places).ok) return { ok: false, rule: "lokasi_tidak_sesuai" };
+  const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation]), f.kartuLokasi, f.kartuNama, f.knownKota, ...customer];
+  if (!checkPlaceClaims(text, places, [f.alamatKantor]).ok) return { ok: false, rule: "lokasi_tidak_sesuai" };
   return { ok: true };
 }
 
@@ -115,6 +124,6 @@ export function buildScope(rows: Array<GuardRow & { skema?: string | null }>, va
   if (!valuesAllowed || rows.length === 0) return { rows: [], valuesAllowed: false, ambiguous: false };
   const prices = new Set(rows.map((r) => `${digitsOf(r.priceText ?? "")}|${digitsOf(r.dpText ?? "")}`));
   const urls = new Set(rows.map((r) => r.registrationUrl ?? ""));
-  if (prices.size > 1 || urls.size > 1) return { rows: [], valuesAllowed: false, ambiguous: true };
+  if (prices.size > 1 || urls.size > 1) return { rows: [], valuesAllowed: false, ambiguous: true, dateRows: rows }; // harga/tautan diblokir, tetapi jadwal batch yang cocok tetap sumber TANGGAL
   return { rows, valuesAllowed: true, ambiguous: false };
 }
