@@ -189,6 +189,22 @@ describe("@tahap-4 G4I-03 pipeline (tinjauan): persyaratan resmi dari kartu, uru
     expect(i("Persyaratan: KTP")).toBeLessThan(i("Investasi:"));
     expect(i("Investasi:")).toBeLessThan(i("Link pendaftaran:"));
   });
+  it("model menulis persyaratan SENDIRI padahal kolom persyaratan kartu KOSONG → ditahan `persyaratan:kosong` dan dieskalasi di_luar_knowledge (bukan eskalasi default)", async () => {
+    const x = await world(async (agent) => { await cardFull(agent, "KSG-CONTOH", { requirements: null, sourceText: "2. SYARAT PESERTA\n- WNI." }); await batchFull("KSG-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const t = await turn(x, "Apa persyaratannya?", () => jawab("Persyaratannya hanya ijazah SD dan SIM C.", { program: "KSG-CONTOH" }));
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "persyaratan:kosong" });
+    expect(answers()).toHaveLength(0);
+    expect(await escalation(t.conv)).toMatchObject({ reason: "di_luar_knowledge", routed: true });
+  });
+  it("teks akhir > 4096 karakter (persyaratan panjang + brief + tautan) ditahan `teks_terlalu_panjang` dan dieskalasi, bukan dikirim ke Meta lalu gagal tanpa jejak", async () => {
+    const panjang = "KTP dan ijazah SMA. ".repeat(100).slice(0, 1990).trim();
+    const brief = `Program {Program}\n${Array.from({ length: 48 }, () => "Kelas diselenggarakan sesuai jadwal resmi kami.").join("\n")}\nInvestasi: {Investasi}`;
+    const x = await world(async (agent) => { await cardFull(agent, "LNG-CONTOH", { requirements: panjang, brief }); await batchFull("LNG-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
+    const t = await turn(x, "Info LNG-CONTOH dan persyaratannya", () => jawab("Baik, Bapak/Ibu.", { program: "LNG-CONTOH", kode_batch: "B-1", sertakan_persyaratan: true, kirim_brief: true, sertakan_tautan: true }));
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "teks_terlalu_panjang" });
+    expect(answers()).toHaveLength(0);
+    expect(await escalation(t.conv)).toMatchObject({ reason: "default", routed: true });
+  });
   it("tahun acuan resmi pada teks Kartu Program (mis. dasar hukum) sah untuk tahun telanjang; tahun lain tetap ditahan", async () => {
     const x = await world(async (agent) => { await cardFull(agent, "REF-CONTOH", { requirements: "KTP", sourceText: "Versi 2.2 | Diperbarui 2 Des 2027\nBerdasarkan SKKNI Nomor 333 Tahun 2020." }); await batchFull("REF-CONTOH", { batch: "B-1", training: "20-22 Jan 2099", cutoffDays: 10 }); });
     const ok1 = await turn(x, "Dasar hukum REF-CONTOH?", () => jawab("Programnya berdasarkan SKKNI Nomor 333 Tahun 2020.", { program: "REF-CONTOH" }));

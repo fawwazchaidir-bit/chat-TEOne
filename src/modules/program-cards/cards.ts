@@ -94,9 +94,15 @@ export async function importCard(ctx: Ctx, input: { fileName?: string; text: str
   const c = parsed.card;
   const view = { code: c.code, name: c.name, programType: c.programType, priceRule: c.priceRule, codes: c.codes, sourceVersion: c.sourceVersion, reviewDueOn: c.reviewDueOn, placeholderCount: c.placeholderCount };
   const plan = await planCardImport(getDb(), c);
-  if (input.dryRun || plan.conflicts.length > 0) return { ok: true, applied: false, action: plan.action, conflicts: plan.conflicts, warnings: parsed.warnings, card: view };
+  const warnings = [...parsed.warnings];
+  if (plan.cardId && (plan.action === "versi_baru" || plan.action === "draft_diperbarui")) {
+    // Persyaratan untuk pelanggan tidak berasal dari berkas impor: ia diwarisi dari versi sebelumnya dan TIDAK ikut berubah bila teks kartu berubah. Ingatkan pemilik meninjaunya sebelum menerbitkan.
+    const [prev] = await getDb().select({ requirements: programCardVersions.requirements }).from(programCardVersions).where(eq(programCardVersions.programCardId, plan.cardId)).orderBy(desc(programCardVersions.versionNo)).limit(1);
+    if (prev?.requirements?.trim()) warnings.push("Kolom \"Persyaratan untuk pelanggan\" diwarisi dari versi sebelumnya dan TIDAK diperbarui otomatis oleh impor; tinjau kolom itu di editor kartu sebelum menerbitkan.");
+  }
+  if (input.dryRun || plan.conflicts.length > 0) return { ok: true, applied: false, action: plan.action, conflicts: plan.conflicts, warnings, card: view };
   const r = await getDb().transaction((tx) => applyCardImport(tx, actorOf(ctx), c, input.fileName ?? "berkas.md"));
-  return { ok: true, applied: true, action: r.action, conflicts: [], warnings: parsed.warnings, card: view, cardId: r.cardId, versionNo: r.versionNo };
+  return { ok: true, applied: true, action: r.action, conflicts: [], warnings, card: view, cardId: r.cardId, versionNo: r.versionNo };
 }
 
 // ───────────── daftar dan detail ─────────────
@@ -208,7 +214,7 @@ export async function createCard(ctx: Ctx, i: CardInput) {
 }
 
 /** `requirements` = teks persyaratan untuk PELANGGAN yang disisipkan KODE apa adanya saat model memilih `sertakan_persyaratan` (G4I-03; kosong ⇒ AI mengeskalasi `di_luar_knowledge`). Bukan instruksi untuk AI: instruksi tetap di `sourceText`. */
-export const REQUIREMENTS_MAX = 4000;
+export const REQUIREMENTS_MAX = 2000;
 export type DraftPatch = { name?: string; programType?: ProgramType; priceRule?: PriceRule | null; reviewDueOn?: string | null; sourceText?: string | null; sourceVersion?: string | null; requirements?: string | null };
 
 /** Mengubah draft. Bila belum ada draft, draft BARU dibuat sebagai salinan versi terbit (versi terbit tidak pernah diubah langsung). */

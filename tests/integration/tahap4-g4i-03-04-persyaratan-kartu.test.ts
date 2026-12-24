@@ -38,14 +38,14 @@ describe("@tahap-4 G4I-03 persyaratan kartu: jalur tulis kolom `requirements` (P
     expect(await reqOf()).toEqual([{ version_no: 1, status: "draft", requirements: "KTP\nIjazah SMA" }]);
     expect((await w.get(`/api/v1/program-cards/${id}`)).body.draft.requirements).toBe("KTP\nIjazah SMA");
   });
-  it("kosong/null menghapus; lebih dari 4000 karakter ditolak; audit mencatat NAMA kolom tanpa isinya", async () => {
+  it("kosong/null menghapus; lebih dari 2000 karakter ditolak; audit mencatat NAMA kolom tanpa isinya", async () => {
     const w = await world();
     await importCard(w, card());
     const id = (await q("select id from program_cards"))[0].id as string;
     expect((await w.patch(`/api/v1/program-cards/${id}`, { requirements: "RAHASIA-ISI-SYARAT" })).status).toBe(200);
     expect((await w.patch(`/api/v1/program-cards/${id}`, { requirements: "   " })).status).toBe(200);
     expect((await reqOf())[0]!.requirements).toBeNull();
-    expect((await w.patch(`/api/v1/program-cards/${id}`, { requirements: "x".repeat(4001) })).status).toBe(400);
+    expect((await w.patch(`/api/v1/program-cards/${id}`, { requirements: "x".repeat(2001) })).status).toBe(400);
     expect((await w.patch(`/api/v1/program-cards/${id}`, { requirements: "RAHASIA-ISI-SYARAT" })).status).toBe(200);
     const audits = await q("select metadata from audit_log where action = 'programcard.updated' order by id");
     expect(audits.length).toBeGreaterThanOrEqual(3);
@@ -73,6 +73,17 @@ describe("@tahap-4 G4I-03 persyaratan kartu: jalur tulis kolom `requirements` (P
     expect((await w.post(`/api/v1/program-cards/${id}/publish`)).status).toBe(200);
     expect((await importCard(w, card("1.2", "\n- Tambahan lagi."))).body).toMatchObject({ action: "versi_baru", versionNo: 2 });
     expect(await reqOf()).toEqual([{ version_no: 1, status: "terbit", requirements: "KTP dan ijazah SMA" }, { version_no: 2, status: "draft", requirements: "KTP dan ijazah SMA" }]);
+  });
+  it("impor ulang yang akan mewarisi persyaratan MENGINGATKAN pemilik (pratinjau dan terapan); tanpa persyaratan tersimpan tidak ada peringatan", async () => {
+    const w = await world();
+    const peringatan = (r: R) => (r.body.warnings as string[]).some((x) => x.includes("Persyaratan untuk pelanggan"));
+    expect(peringatan(await importCard(w, card("1.0")))).toBe(false);
+    const id = (await q("select id from program_cards"))[0].id as string;
+    expect(peringatan(await importCard(w, card("1.1", "\n- Tambahan.")))).toBe(false); // belum ada persyaratan tersimpan
+    await w.patch(`/api/v1/program-cards/${id}`, { requirements: "KTP dan ijazah SMA" });
+    const pratinjau = await w.post("/api/v1/program-card-imports", { text: card("1.2", "\n- Tambahan lagi."), fileName: "kartu-contoh.md", dryRun: true });
+    expect(peringatan(pratinjau)).toBe(true);
+    expect(peringatan(await importCard(w, card("1.2", "\n- Tambahan lagi.")))).toBe(true);
   });
   it("izin: tanpa programcard.manage PATCH ditolak (kolom persyaratan tidak membuka jalur baru)", async () => {
     const w = await world();

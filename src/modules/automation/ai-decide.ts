@@ -17,6 +17,9 @@ import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./ger
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 
+/** Batas teks pesan WhatsApp (`send.ts` memakai angka yang sama untuk balasan manual). */
+const MAX_WA_TEXT = 4096;
+
 export type DecideInput = {
   rt: AgentRuntime;
   ctx: BuiltContext;
@@ -141,8 +144,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const known = mergeFacts(ctx.facts, derived);
   const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
   // G4I-03: fakta yang SAH untuk tanggal dan tempat = baris terpilih (di `scope`), lokasi Kartu Program yang dibahas, kota yang diketik/diingat dari pelanggan, alamat kantor resmi.
-  // Nama pelanggan dari memori (sah walau pesan aslinya lewat dari batas giliran) ikut sebagai teks pelanggan, agar nama yang kebetulan nama bulan/kota tidak ditahan sebagai klaim tanggal/tempat.
-  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts: [...customerTexts, ...(i.extraCustomerTexts ?? []), ...(known.nama ? [known.nama] : [])], kartuLokasi: card?.lokasi ?? null, kartuNama: card?.nama ?? null, kartuTeks: card?.sourceText ? withoutBriefTemplate(card.sourceText) : null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
+  // Nama pelanggan dari memori (sah walau pesan aslinya lewat dari batas giliran) dikecualikan dari penjaga fakta bila disebut bersapaan ("Bu Mei"), agar nama yang kebetulan nama bulan/kota tidak ditahan; nama TIDAK menjadi sumber sah tanggal/tempat.
+  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts: [...customerTexts, ...(i.extraCustomerTexts ?? [])], nama: known.nama ?? null, kartuLokasi: card?.lokasi ?? null, kartuNama: card?.nama ?? null, kartuTeks: card?.sourceText ? withoutBriefTemplate(card.sourceText) : null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;
@@ -164,7 +167,11 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
       }
     }
   }
-  if (!v.ok) return hold(`validasi:${v.rule}`, repairRunId ? { repairRunId } : {});
+  if (!v.ok) {
+    // Model menulis persyaratan sendiri padahal kolom persyaratan kartu KOSONG: tidak ada sumber resmi ⇒ eskalasi di_luar_knowledge (sama dengan `sertakan_persyaratan` pada kolom kosong), bukan eskalasi default.
+    if (v.rule === "persyaratan_dari_model" && card && !(card.persyaratan ?? "").trim()) return hold("persyaratan:kosong", { program: decision.program, ...(repairRunId ? { repairRunId } : {}) });
+    return hold(`validasi:${v.rule}`, repairRunId ? { repairRunId } : {});
+  }
 
   const pick = scope.valuesAllowed && narrowed.length === 1 ? narrowed[0]! : null;
   let finalText = teks;
@@ -204,6 +211,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (!alamat) return hold("alamat:belum_diatur");
     finalText = `${finalText}\nAlamat kantor: ${alamat}`;
   }
+  // Batas teks WhatsApp (4096): pesan yang melewatinya akan ditolak Meta tanpa eskalasi ⇒ tahan sekarang agar tereskalasi (mis. persyaratan panjang + brief + tautan).
+  if (finalText.length > MAX_WA_TEXT) return hold("teks_terlalu_panjang", { panjang: finalText.length });
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);

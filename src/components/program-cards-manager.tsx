@@ -153,7 +153,7 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
                 <div><label htmlFor="dk-rev">Tinjau ulang</label><input id="dk-rev" type="date" value={form.reviewDueOn} onChange={(e) => setForm({ ...form, reviewDueOn: e.target.value })} /></div>
               </div>
               <label htmlFor="dk-req">Persyaratan untuk pelanggan</label>
-              <textarea id="dk-req" rows={5} value={form.requirements} maxLength={4000} aria-describedby="dk-req-help" onChange={(e) => setForm({ ...form, requirements: e.target.value })} />
+              <textarea id="dk-req" rows={5} value={form.requirements} maxLength={2000} aria-describedby="dk-req-help" onChange={(e) => setForm({ ...form, requirements: e.target.value })} />
               <p id="dk-req-help" className="small muted">Dikirim sistem APA ADANYA ke pelanggan saat AI diminta menyampaikan persyaratan (model tidak menulis persyaratan sendiri). Tulis hanya isi yang boleh dibaca pelanggan, bukan instruksi untuk AI. Kosong ⇒ pertanyaan persyaratan diteruskan ke admin (eskalasi &quot;di luar knowledge&quot;).</p>
               <label htmlFor="dk-text">Isi kartu (sumber versi)</label>
               <textarea id="dk-text" rows={16} className="mono" value={form.sourceText} maxLength={300000} onChange={(e) => setForm({ ...form, sourceText: e.target.value })} />

@@ -18,12 +18,12 @@ import type { CustomerFacts } from "./customer-facts";
 import { checkAlamatDiumumkan, checkPertanyaanBertumpuk, checkTanyaUlang } from "./question-rules";
 
 /** Baris jadwal terbuka untuk penjaga. Kolom jadwal/lokasi (opsional) memakai NAMA KOLOM `program_batches` agar baris basis data dapat dipakai apa adanya; dari sinilah tanggal dan tempat yang sah diturunkan (G4I-03). */
-export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null; trainingDates?: string | null; cutoffAt?: Date | null; examDate?: string | null; examLocation?: string | null; kota?: string | null; method?: string | null };
+export type GuardRow = { priceText: string | null; dpText: string | null; registrationUrl: string | null; trainingDates?: string | null; cutoffAt?: Date | null; examDate?: string | null; examLocation?: string | null; kota?: string | null; method?: string | null; /** nama program dan skema baris (ditampilkan ke model: mis. "Demi Chef (Wilayah Jawa)") ikut sebagai sumber sah tempat */ program?: string | null; skema?: string | null };
 /**
  * Fakta tambahan yang sah untuk tanggal dan tempat: apa yang DIKETIK pelanggan sendiri (juga nama dari memori), lokasi + NAMA Kartu Program yang dibahas, alamat kantor resmi (hanya untuk kalimat tentang kantor/alamat),
  * kota dari memori pelanggan (D-48), dan teks kartu (`kartuTeks`: hanya TAHUN acuan resmi di dalamnya, mis. "SKKNI Nomor 333 Tahun 2020", yang sah untuk klaim tahun telanjang).
  */
-export type GuardFacts = { customerTexts?: readonly string[]; kartuLokasi?: string | null; kartuNama?: string | null; kartuTeks?: string | null; alamatKantor?: string | null; knownKota?: string | null };
+export type GuardFacts = { customerTexts?: readonly string[]; kartuLokasi?: string | null; kartuNama?: string | null; kartuTeks?: string | null; alamatKantor?: string | null; knownKota?: string | null; /** nama pelanggan dari memori: "Bu Mei" tidak dibaca klaim bulan; hanya sebutan bersapaan yang dikecualikan, bukan sumber tanggal */ nama?: string | null };
 export type GuardScope = { rows: GuardRow[]; /** false ⇒ kartu TANPA HARGA atau program tak diizinkan: tidak ada nilai sah. */ valuesAllowed: boolean; /** Baris terpilih yang menjadi sumber TANGGAL walau harga/tautannya ambigu antarbaris (nilai harga tetap diblokir). Tanpa ini: `rows` bila `valuesAllowed`. */ dateRows?: GuardRow[] };
 
 const MONEY_RE = /\bRp\.?\s{0,2}\d[\d.,]{0,18}\d|\bRp\.?\s{0,2}\d/gi;
@@ -67,7 +67,11 @@ export function maskAllowed(text: string, scope: GuardScope): MaskResult {
  * persyaratan (hanya KODE yang menyisipkan persyaratan dari Kartu Program), dan nama tempat (hanya kota/metode baris terpilih, lokasi kartu, kota pelanggan, alamat kantor resmi).
  * Pelanggaran = tahan → eskalasi (bukan perbaikan gaya), sama seperti harga/tautan. Heuristik; batasnya di ADR-0039 §6.
  */
-export function checkFacts(text: string, scope: GuardScope, f: GuardFacts = {}): ValidationResult {
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function checkFacts(rawText: string, scope: GuardScope, f: GuardFacts = {}): ValidationResult {
+  // Sebutan nama pelanggan dari memori bersapaan ("Bu Mei") dibuang sebelum diuji: nama yang kebetulan nama bulan/kota bukan klaim tanggal/tempat dan tidak menjadi sumber sah apa pun.
+  const nama = f.nama?.trim();
+  const text = nama ? rawText.replace(new RegExp(String.raw`\b(?:pak|bapak|bpk|bu|ibu|mas|mbak|mba|kak)\s+${escapeRe(nama)}\b`, "gi"), " ") : rawText;
   const rows = scope.dateRows ?? (scope.valuesAllowed ? scope.rows : []);
   const customer = f.customerTexts ?? [];
   const refTexts = f.kartuTeks ? [f.kartuTeks] : [];
@@ -79,8 +83,8 @@ export function checkFacts(text: string, scope: GuardScope, f: GuardFacts = {}):
     : splitSentences(text).every((sentence) => rows.some((r) => checkDateClaims(sentence, dateFactsFrom([...sourcesOf(r), ...customer], refTexts)).ok));
   if (!dateOk) return { ok: false, rule: "tanggal_tidak_sesuai" };
   if (containsRequirementClaim(text)) return { ok: false, rule: "persyaratan_dari_model" };
-  const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation]), f.kartuLokasi, f.kartuNama, f.knownKota, ...customer];
-  if (!checkPlaceClaims(text, places, [f.alamatKantor]).ok) return { ok: false, rule: "lokasi_tidak_sesuai" };
+  const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation, r.program, r.skema]), f.kartuLokasi, f.kartuNama, f.knownKota, ...customer];
+  if (!checkPlaceClaims(text, places, [f.alamatKantor], refTexts).ok) return { ok: false, rule: "lokasi_tidak_sesuai" };
   return { ok: true };
 }
 

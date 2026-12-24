@@ -160,3 +160,82 @@ describe("@tahap-4 G4I-04 tautan: penyamaran, lebar penuh, dan kapital TLD umum 
     for (const t of ["Baik.terima kasih", "no.hp", "dr.andi", "Node.js dan ASP.NET"]) expect(containsLinkLike(t), t).toBe(true);
   });
 });
+
+// ───────────────────────── tinjauan PUTARAN 2 (ADR-0039 §8) ─────────────────────────
+describe("@tahap-4 G4I-03 persyaratan, putaran 2: pengantar 'adalah sebagai berikut', klausa pemenuhan, permintaan data, kualifikasi lain, pernyataan di depan pertanyaan", () => {
+  const POSITIF = [
+    "Persyaratannya adalah sebagai berikut: KTP dan ijazah.", "Persyaratannya adalah KTP dan ijazah.",
+    "Persyaratannya adalah KTP dan ijazah yang sudah dilegalisir, apakah Bapak punya?", "Persyaratannya hanya KTP yang belum kedaluwarsa, apakah sesuai?", "Hanya lulusan SMA yang bisa ikut, apakah Bapak lulusan SMA?",
+    "Peserta wajib punya sertifikat dasar yang sudah berlaku, apakah Bapak punya?", "Ikut program ini hanya perlu ijazah SD dan SIM C yang sudah ada, apakah Bapak berminat?",
+    "Peserta harus sehat jasmani.", "Pesertanya harus berusia di atas 21 tahun.", "Peserta harus sudah bekerja di bidang pangan.", "Peserta wajib sudah vaksin.", "Wajib membawa surat tugas.", "Syaratnya sudah bekerja.",
+    "Dokumen yang wajib dibawa: KTP.", "Yang perlu disiapkan: KTP dan ijazah.", "Syaratnya sertifikat K3.", "Minimal 6 bulan pengalaman.", "Peserta minimal 2 tahun.",
+  ];
+  const NEGATIF = [
+    "Berikut adalah persyaratan programnya, Bapak/Ibu.", "Persyaratan programnya adalah sebagai berikut, Bapak/Ibu.", "Persyaratannya adalah sebagai berikut:", "Berikut persyaratannya:",
+    "Audit sekitar 6 minggu, setelah sistem diterapkan minimal 1 bulan.", "Sertifikat terbit jika seluruh persyaratan terpenuhi saat audit, Bapak/Ibu.",
+    "Baik, kami cek dulu kesesuaian pengalaman Bapak/Ibu dengan persyaratan.", "Baik, kami cek kesesuaian pendidikan dan pengalaman Bapak/Ibu dengan syarat program ya.",
+    "Kami perlu tahu pengalaman Bapak/Ibu dulu sebelum menyampaikan investasinya.", "Agar tepat, saya perlu tahu pengalaman mengajar Bapak/Ibu dulu.", "Kami butuh data pendidikan dan pengalaman Bapak/Ibu untuk rekomendasi jenjang.",
+    "Sudah punya KTP, Pak?", "Apakah sudah memiliki KTP, ijazah, atau SIM?",
+  ];
+  it("positif: klaim yang sebelumnya lolos kini tertahan", () => { for (const t of POSITIF) expect(containsRequirementClaim(t), t).toBe(true); });
+  it("negatif: kutipan JAWABAN CEPAT kartu HACCP, pengantar idiomatik, permintaan data, dan pertanyaan konfirmasi lolos", () => { for (const t of NEGATIF) expect(containsRequirementClaim(t), t).toBe(false); });
+  it("batas jujur yang dikunci: 'Sertifikat ini tidak wajib' (jawaban FAQ 'Wajib?') ikut tertahan (positif palsu → eskalasi)", () => {
+    expect(containsRequirementClaim("Sertifikat ini tidak wajib, Bapak/Ibu, tetapi menjadi nilai tambah.")).toBe(true);
+  });
+});
+
+describe("@tahap-4 G4I-03 tempat dan tanggal, putaran 2: singkatan umum, label 'Kota', daftar bersambung, program/skema, istilah kartu, nama bersapaan, rentang tahun", () => {
+  const sah = ["Bandung", "Online (Zoom)", "Solo"];
+  const kartu = "Menerapkan K3 di Lembaga Pelatihan Kerja\nPengiriman Sertifikat ke Alamat Peserta";
+  it("singkatan umum sesudah di/ke bukan tempat (naskah alur kartu pemilik tidak ditahan)", () => {
+    for (const t of ["Saat ini Bapak/Ibu bekerja di bidang apa, sudah di HRD/SDM atau ingin beralih ke sana?", "Zoom bisa diikuti di HP maupun laptop, Bapak/Ibu.", "Materi bisa diakses di LMS setelah mendaftar.", "Apakah dapur Bapak/Ibu di SPPG, hotel, atau restoran?", "Bapak/Ibu bekerja di BUMN atau perusahaan swasta?"]) {
+      expect(checkPlaceClaims(t, sah).ok, t).toBe(true);
+    }
+  });
+  it("label 'Kota' dan daftar bersambung ('serta', 'maupun', 'juga', '/' tanpa spasi) ditahan", () => {
+    for (const t of ["Kota: Surabaya.", "Kota pelaksanaan: Surabaya.", "Kotanya Surabaya.", "Pelatihan di Bandung/Jakarta.", "Pelatihan di Bandung serta Jakarta.", "di Bandung maupun Jakarta", "di Bandung dan juga Jakarta"]) {
+      expect(checkPlaceClaims(t, sah).ok, t).toBe(false);
+    }
+  });
+  it("istilah kartu berkata jamak yang tertulis persis di teks Kartu Program bukan tempat; kota satu kata tetap harus dari sumber", () => {
+    expect(checkPlaceClaims("Level 3 memuat 9 unit, antara lain Menerapkan K3 di Lembaga Pelatihan Kerja.", sah).ok).toBe(false);
+    expect(checkPlaceClaims("Level 3 memuat 9 unit, antara lain Menerapkan K3 di Lembaga Pelatihan Kerja.", sah, [], [kartu]).ok).toBe(true);
+    expect(checkPlaceClaims("Sertifikat dikirim lewat Pengiriman Sertifikat ke Alamat Peserta.", sah, [], [kartu]).ok).toBe(true);
+    expect(checkPlaceClaims("Pelatihan di Surabaya.", sah, [], ["Pelatihan di Surabaya dan Medan"]).ok).toBe(false);
+  });
+  it("nama program dan skema baris jadwal menjadi sumber sah tempat ('Demi Chef (Wilayah Jawa)'), tetapi wilayah lain tetap ditahan", () => {
+    const chef = row({ program: "DIKLAT & SERTIFIKASI BNSP DEMI CHEF (WILAYAH JAWA)", skema: "Demi Chef", kota: "Solo", method: null });
+    expect(checkFacts("Jadwal Demi Chef wilayah Jawa tersedia di Solo, Bapak/Ibu.", scopeOf([chef]))).toEqual(ok);
+    expect(checkFacts("Jadwal Demi Chef wilayah Bali tersedia di Solo, Bapak/Ibu.", scopeOf([chef]))).toEqual({ ok: false, rule: "lokasi_tidak_sesuai" });
+  });
+  it("nama pelanggan dari memori disebut bersapaan ('Bu Mei') tidak dibaca klaim bulan, TANPA menjadi sumber tanggal sah (R2-J04)", () => {
+    expect(checkFacts("Baik, Bu Mei, terima kasih.", scopeOf(), { nama: "Mei" })).toEqual(ok);
+    expect(checkFacts("Baik, Pak Mei, jadwalnya sudah kami catat.", scopeOf(), { nama: "Mei" })).toEqual(ok);
+    expect(checkFacts("Kelas dimulai Mei 2027, Bu Mei.", scopeOf(), { nama: "Mei" })).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+    expect(checkFacts("Kelas berikutnya dibuka bulan Mei.", scopeOf(), { nama: "Mei" })).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+  });
+  it("rentang tahun ('2026-2029', '2027/2028') diperiksa; kode batch bertahun ('KPK-2026-2027') bukan rentang", () => {
+    const f = dateFactsFrom(["16-17 Des 2026"]);
+    for (const t of ["Berlaku 2026-2029.", "Pelatihan 2027/2028.", "Sertifikat 2026-2031."]) expect(checkDateClaims(t, f).ok, t).toBe(false);
+    expect(checkDateClaims("Program KPK-2026-2027 dibuka.", f).ok).toBe(true);
+    expect(checkDateClaims("Pelatihan 2026.", f).ok).toBe(true);
+  });
+});
+
+describe("@tahap-4 G4I-04 klaim harga, putaran 2: sinonim 'gratis', potongan gaji/BPJS, dan eskalasi persyaratan_validasi", () => {
+  it("sinonim langsung ditahan", () => {
+    for (const t of ["Kelasnya tidak berbayar.", "Kelasnya tanpa pungutan.", "Kelasnya tidak ada pungutan.", "Kelasnya tidak memungut biaya.", "Kelasnya tidak memerlukan biaya.", "Kelasnya no fee.", "Biayanya nol.", "Biaya: 0.", "Hemat 20%.", "Disc 20%.", "Kelasnya tanpa pembayaran.", "Kelasnya bebas pungutan."]) {
+      expect(FREE_CLAIM_RE.test(t), t).toBe(true);
+    }
+  });
+  it("istilah penggajian dan kata mirip tidak ditahan", () => {
+    for (const t of ["Pembayaran lewat transfer.", "Materi pengupahan mencakup potongan gaji dan PPh 21.", "Materi penggajian mencakup potongan BPJS.", "Disclaimer berlaku.", "Biaya sertifikasi sudah termasuk ujian."]) {
+      expect(FREE_CLAIM_RE.test(t), t).toBe(false);
+    }
+  });
+  it("batas jujur yang dikunci: 'Program ini tidak gratis' ikut tertahan; persyaratan_validasi:* → di_luar_knowledge", () => {
+    expect(FREE_CLAIM_RE.test("Program ini tidak gratis, Bapak/Ibu.")).toBe(true);
+    expect(escalationReasonFor("persyaratan_validasi:janji_waktu")).toBe("di_luar_knowledge");
+    expect(escalationReasonFor("persyaratan:program_tidak_diizinkan")).toBe("default");
+  });
+});
