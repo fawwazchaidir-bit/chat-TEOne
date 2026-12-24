@@ -10,7 +10,7 @@ const PLACEHOLDERS = [
   { id: "G3 (NYATA — Meta asli, nomor uji, staging HTTPS)", stage: 3, title: "Admin membalas dari inbox lewat nomor uji; status pesan sesuai bukti provider nyata; AI Off pada chat itu (versi SIMULASI/mock kini nyata di g3.spec.ts)" },
   { id: "G4", stage: 4, title: "AI menjawab dari Kartu Program; peserta minta manusia → eskalasi ke tim yang benar; AI Off" },
   { id: "G5 (bagian jawaban AI NYATA)", stage: 4, title: "Admin mengaktifkan AI kembali; pesan lama tidak dijawab; pesan baru dijawab OLEH AI SUNGGUHAN (bagian aktivasi versi SIMULASI kini nyata di g3.spec.ts)" },
-  { id: "G6", stage: 5, title: "Label kata kunci diterapkan tanpa mengirim pesan; data pipeline dibuat dari chat dan terhubung benar" },
+  { id: "G6 (NYATA — Meta asli, nomor uji, staging HTTPS)", stage: 5, title: "Peserta uji mengirim pesan yang cocok aturan → label pada chat yang benar → data pipeline dari chat → status & PIC diubah → chat dibuka dari pipeline → semua tercatat di audit (versi SIMULASI/mock kini nyata di g6.spec.ts; versi dengan Meta asli belum dapat diuji)" },
   { id: "G7", stage: 6, title: "FU-1 terjadwal; peserta membalas → jadwal lama dibatalkan; AI Off → tidak ada follow-up terkirim" },
   { id: "G8 (NYATA — pengiriman otomatis nyata)", stage: 3, title: "Kill switch global menghentikan pengiriman otomatis NYATA dalam < 1 menit dan tidak menyala sendiri (versi SIMULASI/mock kini nyata di g3.spec.ts)" },
 ];

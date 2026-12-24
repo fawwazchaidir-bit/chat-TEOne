@@ -7,13 +7,16 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { conversationNotes, conversationPins, conversationReads, conversations } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { badRequest, notFound } from "@/lib/errors";
-import { requireFeature } from "@/modules/feature-flags";
+import { isFeatureEnabled, requireFeature } from "@/modules/feature-flags";
 import { canAccessConversation, conversationAccessSql, permittedChannelIds, evaluateWindow, getConversationForAction, maskIdentity, AI_OFF_LABEL, type AiOffReason } from "@/modules/conversations-messages";
 import { getEngagedKillSwitches } from "@/modules/kill-switch";
+import { labelChipsFor, labelFilterSql, type LabelChip } from "@/modules/labels";
 import type { Ctx } from "@/modules/shared/context";
 
 export type ListFilters = {
   channelId?: string; teamId?: string; assignee?: "me" | "none" | string; unread?: boolean; aiStatus?: "aktif" | "off"; escalated?: boolean; strayLead?: boolean; review?: boolean; q?: string;
+  /** Tahap 5: hanya percakapan yang memakai label ini (dan yang labelnya boleh dilihat pengguna). */
+  labelId?: string;
 };
 export type ListItem = {
   id: string; channelId: string; channelName: string; contactName: string | null; identity: string | null; lastMessageAt: string | null;
@@ -23,6 +26,8 @@ export type ListItem = {
   escalated: boolean; strayLead: boolean; reviewFlag: string | null; windowOpen: boolean; changeAt: string;
   /** Per pengguna (ADR-0035): disematkan, ditandai belum dibaca manual, dan potongan pesan yang cocok dengan pencarian (hanya bila ada kata kunci). */
   pinned: boolean; markedUnread: boolean; match: string | null;
+  /** Tahap 5: label aktif (hanya yang boleh dilihat pengguna; kosong bila fitur mati). */
+  labels?: LabelChip[];
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,6 +119,12 @@ function toItem(r: Row, searchTerm: string | null = null): ListItem {
   };
 }
 
+/** Menempelkan chip label (Tahap 5) pada item daftar: satu kueri, hanya label yang boleh dilihat pengguna; fitur mati ⇒ tanpa chip. */
+async function withLabels(ctx: Ctx, items: ListItem[]): Promise<ListItem[]> {
+  const chips = await labelChipsFor(ctx, items.map((i) => i.id));
+  return items.map((i) => ({ ...i, labels: chips.get(i.id) ?? [] }));
+}
+
 const needInbox = async (ctx: Ctx) => { await requireFeature("inbox"); void ctx; };
 
 /** Daftar percakapan (kursor keyset: yang disematkan pengguna dulu, lalu terbaru dulu). Jumlah `total` memakai akses + filter yang sama. */
@@ -121,7 +132,7 @@ export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { curs
   await needInbox(ctx);
   const db = getDb();
   const limit = Math.min(Math.max(o.limit ?? 30, 1), 100);
-  const where = [await conversationAccessSql(ctx, "view"), ...filterSql(ctx, f)];
+  const where = [await conversationAccessSql(ctx, "view"), ...filterSql(ctx, f), ...(f.labelId ? [await labelFilterSql(ctx, f.labelId)] : [])];
   const base = sql.join(where, sql` AND `);
   const [tot] = (await db.execute(sql`SELECT count(*)::int AS n FROM conversations WHERE ${base}`)).rows as { n: number }[];
   const page = [...where];
@@ -139,7 +150,7 @@ export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { curs
   const term = messageSearchTerm(f.q);
   const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id, term)} WHERE ${sql.join(page, sql` AND `)} ORDER BY ${pinned} DESC, ${conversations.lastMessageAt} DESC NULLS LAST, ${conversations.id} DESC LIMIT ${limit + 1}`)).rows as Row[];
   const more = rows.length > limit;
-  const items = rows.slice(0, limit).map((r) => toItem(r, term));
+  const items = await withLabels(ctx, rows.slice(0, limit).map((r) => toItem(r, term)));
   const last = items[items.length - 1];
   return { items, total: tot?.n ?? 0, nextCursor: more && last ? `${last.pinned ? 1 : 0}|${last.lastMessageAt ?? "-"}|${last.id}` : null };
 }
@@ -178,7 +189,7 @@ export async function inboxChanges(ctx: Ctx, since: string | null) {
   if (!since || Number.isNaN(new Date(since).getTime())) return { serverTime, items: [] as ListItem[], truncated: false, resync: true, killSwitches };
   const where = [await conversationAccessSql(ctx, "view"), sql`${conversations.changeAt} > ${new Date(since)}`];
   const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${sql.join(where, sql` AND `)} ORDER BY ${conversations.changeAt} ASC LIMIT 101`)).rows as Row[];
-  return { serverTime, items: rows.slice(0, 100).map((r) => toItem(r)), truncated: rows.length > 100, resync: false, killSwitches };
+  return { serverTime, items: await withLabels(ctx, rows.slice(0, 100).map((r) => toItem(r))), truncated: rows.length > 100, resync: false, killSwitches };
 }
 
 /** Membuka/membaca percakapan: batas baca = sekarang dan penanda "belum dibaca" manual dihapus. */
@@ -233,7 +244,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
   const db = getDb();
   const [row] = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${conversations.id} = ${id}::uuid`)).rows as Row[];
   if (!row) throw notFound("Percakapan tidak ditemukan.");
-  const item = toItem(row);
+  const item = (await withLabels(ctx, [toItem(row)]))[0] as ListItem;
   const [contact] = (await db.execute(sql`SELECT c.id, c.public_ref, c.display_name FROM contacts c WHERE c.id = ${conv.contactId}::uuid`)).rows as { id: string; public_ref: string; display_name: string | null }[];
   const identities = (await db.execute(sql`SELECT identity_type, identity_value FROM contact_identities WHERE contact_id = ${conv.contactId}::uuid ORDER BY created_at`)).rows as { identity_type: string; identity_value: string }[];
   const leadSources = (await db.execute(sql`SELECT source_type, source_id, source_url, headline, created_at FROM lead_sources WHERE conversation_id = ${id}::uuid ORDER BY created_at LIMIT 5`)).rows as Row[];
@@ -251,6 +262,8 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
   const can = {
     reply: await canAccessConversation(ctx, id, "reply"), note: await canAccessConversation(ctx, id, "note"), ai: await canAccessConversation(ctx, id, "ai"),
     assign: await canAccessConversation(ctx, id, "assign"), transfer: await canAccessConversation(ctx, id, "transfer"),
+    // Tahap 5: hanya bermakna bila fitur menyala (UI menyembunyikan panel label/pipeline saat mati).
+    label: await canAccessConversation(ctx, id, "label"), labelView: await canAccessConversation(ctx, id, "label_view"), pipeline: await canAccessConversation(ctx, id, "pipeline"),
   };
   // Data routing hanya untuk yang berhak memakainya (nama tim/anggota adalah informasi internal).
   let routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] } = { teams: [], allTeams: [] };
@@ -271,7 +284,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
-    can, routing,
+    can, routing, labelsEnabled: await isFeatureEnabled("labels_pipelines"),
     aiEvents: aiEvents.map((e) => ({ from: e.from_status, to: e.to_status, reason: e.reason, version: e.version, actor: e.actor_label, at: iso(e.created_at) })),
     activity: activity.map((a) => ({ action: a.action, actor: a.actor_label, result: a.result, at: iso(a.created_at) })),
   };

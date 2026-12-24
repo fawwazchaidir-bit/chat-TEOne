@@ -17,7 +17,14 @@ export function automationEligible(proven: Date | null, now: Date = new Date()):
 }
 
 type Handler = (e: CustomerMessageEvent) => void | Promise<void>;
-const handlers = new Set<Handler>();
+/**
+ * Registri subscriber disimpan di `globalThis` (satu per PROSES), bukan di variabel modul. Alasan (ditemukan lewat E2E G6, Tahap 5): bundel produksi Next.js dapat memuat
+ * SALINAN MODUL ini lebih dari sekali (mis. modul yang dimuat dinamis oleh outbox mendapat salinan sendiri). Dengan variabel modul, handler yang didaftarkan lewat salinan
+ * lain tidak pernah menerima event dari salinan yang dipakai outbox — tanpa galat apa pun. Registri global membuat semua salinan berbagi satu daftar (ADR-0013).
+ */
+const HANDLERS_KEY = Symbol.for("teone.events.customerMessageHandlers");
+const globalRegistry = globalThis as unknown as Record<symbol, Set<Handler> | undefined>;
+const handlers: Set<Handler> = (globalRegistry[HANDLERS_KEY] ??= new Set<Handler>());
 
 export function onCustomerMessage(h: Handler): () => void {
   handlers.add(h);

@@ -20,6 +20,7 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   if (slug === "kartu-program" && (await isFeatureEnabled("ai_agents"))) redirect("/kartu-program"); // Kartu Program ada (Tahap 4)
   if (slug === "knowledge" && (await isFeatureEnabled("ai_agents"))) redirect("/knowledge"); // Knowledge ada (Tahap 4, butir 5)
   if (slug === "ai-agent" && (await isFeatureEnabled("ai_agents"))) redirect("/ai-agents"); // AI Agents ada (Tahap 4, butir 6)
+  if (["label-pipeline", "laporan"].includes(slug) && (await isFeatureEnabled("labels_pipelines"))) redirect(slug === "laporan" ? "/laporan" : "/label"); // Tahap 5 menyala
   return (
     <>
       <PageHeader icon="clock" title={m.nama} sub={<NotAvailable stage={m.stage} />} />
