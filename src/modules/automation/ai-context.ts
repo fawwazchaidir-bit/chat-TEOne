@@ -117,6 +117,16 @@ export function pendingCustomerTexts(turns: readonly ChatMessage[]): string[] {
  */
 export const RETURNING_CUSTOMER_DAYS = 30;
 
+/**
+ * Definisi tegas alasan eskalasi (U7-01; ADR-0037). Contoh = KARANGAN sintetis. Penegakan oleh KODE (`complaint-signals.ts`): bila pesan yang sedang dijawab memuat penanda keluhan yang kuat dan model memilih
+ * `bantuan_pendaftaran`/`default`/`di_luar_knowledge`, alasan dinaikkan menjadi `keluhan`; prompt ini hanya mengurangi seringnya kode harus mengoreksi.
+ */
+export const KLASIFIKASI_ALASAN = [
+  "Pilih alasan eskalasi berdasarkan PESAN PELANGGAN YANG SEDANG DIJAWAB (pesan terbaru yang belum dibalas). Riwayat percakapan sebelumnya hanya konteks: JANGAN membawa topik pesan lama (mis. kebutuhan kelompok/lembaga dari pembicaraan sebelumnya) ke alasan atau ringkasan pesan baru, kecuali pelanggan sendiri menyambungnya.",
+  "Definisi tegas: \"keluhan\" = pelanggan menyatakan sesuatu yang SEHARUSNYA sudah ia terima atau sudah berjalan tetapi belum atau gagal (link kelas, materi, sertifikat, konfirmasi pembayaran, akses grup, jadwal berubah tanpa info), atau menyatakan kecewa/komplain. \"bantuan_pendaftaran\" = pelanggan INGIN mendaftar atau menyelesaikan proses daftar dan butuh bantuan yang tidak dapat dilakukan agent (mis. mengisi formulir, mengubah data pendaftaran).",
+  "Contoh keluhan: \"Link kelas belum saya terima\"; \"Sudah bayar tapi belum masuk grup\"; \"Sertifikat saya belum dikirim\"; \"Saya kecewa dengan pelayanannya\". Contoh BUKAN keluhan (jawab biasa, atau bantuan_pendaftaran bila perlu bantuan manusia): \"Saya belum daftar, caranya bagaimana?\"; \"Link pendaftarannya mana?\"; \"Tolong bantu isi formulirnya\". Bila satu pesan memuat keduanya, pilih keluhan.",
+].join(" ");
+
 const ATURAN_7A_URUTAN = "7a. Urutan (keputusan pemilik D-48; ditegakkan prompt, bukan kode): (1) bila pelanggan MEMANG menanyakan harga, jadwal, atau cara daftar — termasuk pertanyaan awal yang tertunda di percakapan (pelanggan tidak perlu bertanya ulang) — jawab yang ditanya (harga/tautan hanya sesuai aturan 2), lalu ajukan SATU pertanyaan persyaratan; (2) bila TIDAK ditanyakan, urutannya: persyaratan dasar program dulu, HANYA dari kolom persyaratan di SUMBER (jangan menambah atau menebak syarat; bila kosong, eskalasi di_luar_knowledge), dan harga serta tautan pendaftaran PALING AKHIR. Data yang sudah diketahui (DATA PELANGGAN) dilewati.";
 /** Aturan 7a menurut keadaan: pelanggan lama / gerbang terbuka / gerbang selesai (2× tanpa jawaban) / normal. */
 function rule7a(x: PromptExtras): string {
@@ -168,6 +178,7 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
     `{"keputusan":"eskalasi","alasan":"<salah satu: ${ESCALATION_REASONS.join(" | ")}>","ringkasan":"ringkasan singkat kebutuhan pelanggan","data":{"nama":"…","organisasi":"…","jenis_organisasi":"…","kota":"…","kode_program":"…","segmen":"SPPG|HOTEL|RESTO|KATERING|OWNER|PENGAJAR|KOPERASI|SEKOLAH/KAMPUS|INSTANSI|PERUSAHAAN|KOMUNITAS|LAINNYA","kualifikasi":"…","skema_batch":"…","jumlah_peserta":"…","target_waktu":"…","pertanyaan_terakhir":"…","tag":"WAITLIST|LEAD_INHOUSE|LEAD_KEMITRAAN|KELUHAN","prioritas":"P1|P2|P3"}}`,
     "Isi \"data\" HANYA dengan hal yang benar-benar disebut pelanggan; yang belum diberikan dikosongkan (null). JANGAN menulis kalimat pengantar/eskalasi untuk pelanggan: sistem yang mengirim pesan pengantar setelah eskalasi tercatat.",
     `Arti alasan eskalasi: ${reasons}.`,
+    KLASIFIKASI_ALASAN,
   ];
   if (c.instruksi.trim()) lines.push("", "INSTRUKSI PEMILIK AGENT:", c.instruksi.trim());
   if (c.contohBalasan.length > 0) lines.push("", "CONTOH GAYA BALASAN dari pemilik (hanya untuk gaya/nada; fakta tetap hanya dari SUMBER; penanda {…} seperti {nama}, {program}, {kode_batch}, {tanggal}, {metode}, {investasi}, {dp} adalah SLOT yang Anda isi dari memori pelanggan dan SUMBER, tidak pernah disalin harfiah; jangan menyalin angka, tautan, atau alamat dari contoh):", ...c.contohBalasan.map((x, i) => `Contoh ${i + 1}: ${x.replace(/\s+/g, " ")}`));

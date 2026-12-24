@@ -9,8 +9,9 @@
 import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
 import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, type BatchRow } from "@/modules/program-cards";
-import type { AgentRuntime, BuiltContext } from "./ai-context";
+import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
+import { reconcileEscalationReason } from "./complaint-signals";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
 import { composeGate, gateConfigured, type GateInfo } from "./gerbang";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
@@ -89,7 +90,13 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const decision = parseModelOutput(out.result.text);
   if (decision.kind === "tidak_valid") return hold(`keluaran_tidak_valid:${decision.detail}`);
   if (decision.kind === "eskalasi") derived = deriveCustomerFacts({ nama: decision.data.nama, kota: decision.data.kota, kualifikasi: decision.data.kualifikasi }, customerTexts);
-  if (decision.kind === "eskalasi") return hold(`eskalasi_model:${decision.alasan === "tidak_dikenal" ? "default" : decision.alasan}`, {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+  if (decision.kind === "eskalasi") {
+    // U7-01 (ADR-0037): alasan "lemah" pilihan model dinaikkan KODE menjadi `keluhan` bila pesan pelanggan yang SEDANG dijawab (pesan beruntun, D-43) memuat penanda keluhan yang kuat; alasan prioritas tidak pernah ditimpa.
+    // Alasan asli model dan ID penanda (bukan isi chat) dicatat di metadata audit (AGENTS §9). Simulator dan set uji memakai kode yang sama.
+    const rec = reconcileEscalationReason(decision.alasan, pendingCustomerTexts(ctx.turns));
+    const alasanKode = rec.reason === "tidak_dikenal" ? "default" : rec.reason;
+    return hold(`eskalasi_model:${alasanKode}`, rec.overridden ? { alasanModel: rec.modelReason === "tidak_dikenal" ? "default" : rec.modelReason, penandaKeluhan: rec.markers } : {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+  }
 
   // ── Gerbang nama+kota (D-48): pelanggan baru yang nama/kotanya belum lengkap dan permintaannya belum 2× ⇒ yang terkirim HANYA teks permintaan dari KODE; teks model dibuang (tanpa harga/tanggal/tautan/alamat/brief) ──
   const gateOn = !!ctx.gate && gateConfigured(rt.config);
