@@ -88,15 +88,24 @@ describe("@tahap-5 label otomatis: kata kunci cocok / tidak cocok, tanpa label g
     await mkRule(m, { name: "Daftar", labelId: await mkLabel(m, "Tertarik"), phrases: ["daftar"], channelId: w.chA.id });
     await waitTick();
     const id = await inbound({ text: "mau daftar" });
+    // G5-04 (audit Gate 5; mutan M05a): hasil pertama = SATU baris dengan status/alasan/percobaan yang pasti; event ganda TIDAK boleh menyentuhnya sama sekali (bukan hanya tidak menambah baris).
+    const runRow = async () => (await q("select id, message_id, status, reason, outcome, attempts, created_at, processed_at, updated_at from label_auto_runs"));
+    const first = await runRow();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ status: "diterapkan", reason: "diterapkan", attempts: 1 });
+    expect((first[0].outcome as { result: string }[]).map((o) => o.result)).toEqual(["diterapkan"]);
+    expect(first[0].processed_at).not.toBeNull();
     await inbound({ id, text: "mau daftar" }); // webhook yang sama dikirim ulang
     const conv = await convId(w.chA.id);
     expect(await count("label_auto_runs")).toBe(1);
+    expect(await runRow()).toEqual(first); // tidak ada perubahan: reason, attempts, outcome, processed_at, updated_at
     expect(await count("conversation_label_events", "conversation_id = $1", [conv])).toBe(1);
     // event outbox yang sama dikirim ulang ke subscriber (at-least-once)
     const [msg] = await q("select m.id, c.contact_id from messages m join conversations c on c.id = m.conversation_id where m.provider_message_id = $1", [id]);
     const ev = { channelId: w.chA.id, conversationId: conv, messageId: msg.id, contactId: msg.contact_id, providerTs: new Date().toISOString(), receivedAt: new Date().toISOString() };
     await handleCustomerMessageForLabels(ev); await handleCustomerMessageForLabels(ev);
     expect(await count("label_auto_runs")).toBe(1);
+    expect(await runRow()).toEqual(first); // event outbox ganda (at-least-once): baris hasil tetap utuh — reason tidak tertimpa "sudah_ada", attempts tetap 1, outcome dan cap waktu tetap
     expect(await count("conversation_label_events", "conversation_id = $1", [conv])).toBe(1);
     expect(await count("audit_log", "action = 'conversation.label_added' and object_id = $1", [conv])).toBe(1);
   });
