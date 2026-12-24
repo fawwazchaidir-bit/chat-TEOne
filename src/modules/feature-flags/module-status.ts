@@ -28,7 +28,8 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
   { gate: 1, decision: "LANJUT", date: "26 Nov 2026", tag: "tahap-1-diterima" },
   { gate: 2, decision: "LANJUT TERBATAS", date: "26 Nov 2026", tag: "tahap-2-diterima-terbatas" },
   { gate: 3, decision: "LANJUT TERBATAS", date: "3 Des 2026", tag: "tahap-3-diterima-terbatas" },
-  { gate: 4, decision: null, date: null, tag: null },
+  // Tag & backup titik-kembali Gate 4 belum dibuat (gate-4.md, 24 Des 2026).
+  { gate: 4, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
 ];
 
 /** Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4). */
@@ -100,7 +101,7 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     flag: "ai_agents",
     status: "simulasi",
     evidence: ["docs/reports/tahap-4-m1-2-program-batches.md", "docs/reports/tahap-4-m1-3-kartu-jadwal.md"],
-    note: "Status efektif jadwal dihitung kode; diuji dengan database nyata + data sintetis. Gate 4 belum diaudit.",
+    note: "Status efektif jadwal dihitung kode; diuji dengan database nyata + data sintetis. Temuan audit Gate 4 (24 Des 2026) masih terbuka.",
   },
   {
     module: "Knowledge",
