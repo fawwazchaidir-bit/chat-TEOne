@@ -1,5 +1,5 @@
 /**
- * Penggolongan pesan pelanggan untuk jawaban AI (D-51; G4I-02; ADR-0038). SATU sumber kebenaran, dipakai di tiga tempat agar tidak pernah berbeda pendapat:
+ * Penggolongan pesan pelanggan untuk jawaban AI (D-51; G4I-02; ADR-0038). `classifyInbound` = SATU sumber kebenaran, dipakai di tiga tempat agar tidak pernah berbeda pendapat:
  *   • pembuatan job (`createAiReplyJob`): reaksi/stiker/teks kosong tidak membuat job;
  *   • pemeriksaan "ada pesan lebih baru" (sebelum model dan di titik komit): hanya pesan yang BISA dijawab yang menggantikan job;
  *   • penentuan keluaran: teks → model boleh menjawab; lampiran → KODE meneruskan ke tim (alasan `lampiran`), model tidak dipanggil.
@@ -41,9 +41,10 @@ export function lampiranLabel(m: Pick<InboundShape, "type" | "rawType">): string
 }
 
 /**
- * Predikat SQL setara `classifyInbound(...) !== "abaikan"` untuk pesan PELANGGAN yang layak diproses (bukan history). Memakai tabel `messages` apa adanya
- * (tanpa alias); untuk subquery berlapis, pakai di dalam `FROM messages` yang sama dengan kolom yang dirujuk.
+ * PRASARING SQL untuk pesan PELANGGAN yang mungkin bisa dijawab (bukan history; bukan reaksi/stiker; bukan teks kosong-murni). Sengaja SUPERSET dari `classifyInbound(...) !== "abaikan"`:
+ * `btrim` PostgreSQL hanya memangkas spasi U+0020 sedangkan `String.trim()` JS juga memangkas \n, \t, NBSP, dst., sehingga penentu AKHIR selalu `classifyInbound` di TS (pemanggil menyaring
+ * barisnya). Predikat ini tidak pernah membuang baris yang sah, hanya mempersempit kandidat. Memakai tabel `messages` apa adanya (tanpa alias).
  */
 export const answerableCustomerMessage = sql`(${messages.direction} = 'masuk' AND ${messages.source} = 'pelanggan' AND ${messages.isHistory} = false
   AND COALESCE(lower(${messages.rawType}), '') NOT IN ('reaction', 'sticker')
-  AND (${messages.type} <> 'text' OR length(btrim(COALESCE(${messages.body}, ''))) > 0))`;
+  AND (${messages.type} <> 'text' OR COALESCE(${messages.body}, '') <> ''))`;

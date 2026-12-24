@@ -8,10 +8,11 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeDb } from "@/db/client";
+import { closeDb, getDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { createMockProvider, renderIntro, type AiProvider, type CompletionRequest, type CompletionResult } from "@/modules/ai-agents";
 import { MAX_SUPERSEDED_BEFORE_REVIEW, createAiReplyJob, runAutomationJob } from "@/modules/automation";
+import { newerAnswerableExists } from "@/modules/automation/ai-reply";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
 import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
@@ -79,6 +80,19 @@ async function drainJobs(conv: string, provider: AiProvider, max = 40) {
     if (r.status === "tidak_diklaim") return;
   }
 }
+
+/** Kiriman non-teks sintetis (payload mentah Meta) untuk G4I-02 dan G4I-01; keterangan berisi kalimat uji, bukan data pelanggan. */
+const FOTO_KETERANGAN = "Ini bukti transfer saya, tolong hubungkan ke admin";
+const LAMPIRAN: Array<[string, () => Record<string, unknown>]> = [
+  ["foto berketerangan (reproduksi auditor)", () => imageMsg("wamid.uji.foto", CUSTOMER, "media.g4i.1", "image/jpeg", sha256Hex(JPG_BYTES), FOTO_KETERANGAN, secAgo(5))],
+  ["foto tanpa keterangan", () => imageMsg("wamid.uji.foto2", CUSTOMER, "media.g4i.2", "image/jpeg", sha256Hex(JPG_BYTES), undefined, secAgo(5))],
+  ["pesan suara", () => ({ type: "audio", audio: { id: "aud.1", mime_type: "audio/ogg; codecs=opus", voice: true } })],
+  ["video", () => ({ type: "video", video: { id: "vid.1", mime_type: "video/mp4", caption: "lihat ini" } })],
+  ["dokumen", () => ({ type: "document", document: { id: "doc.1", mime_type: "application/pdf", filename: "bukti.pdf", caption: "bukti" } })],
+  ["lokasi", () => ({ type: "location", location: { latitude: -6.2, longitude: 106.8, name: "Contoh" } })],
+  ["kontak", () => ({ type: "contacts", contacts: [{ name: { formatted_name: "Kontak Uji" } }] })],
+  ["jenis yang belum didukung (tombol interaktif)", () => ({ type: "interactive", interactive: { type: "button_reply", button_reply: { id: "b1", title: "Ya" } } })],
+];
 
 describe("@tahap-4 G4I-01 — pesan yang masuk saat model berjalan tidak hilang", () => {
   it("reproduksi auditor 1: 'Saya mau bicara dengan manusia' masuk SELAMA model menjawab pesan 1 → jawaban basi TIDAK terkirim; job pesan 2 memproses dengan konteks lengkap dan mengeskalasi minta_manusia (bukan 'sudah_dijawab' + 0 eskalasi)", async () => {
@@ -174,18 +188,37 @@ describe("@tahap-4 G4I-01 — pesan yang masuk saat model berjalan tidak hilang"
     expect(await escalationsOf(conv)).toMatchObject([{ reason: "minta_manusia" }]);
   });
 
-  it("admin yang membalas SESUDAH pesan 2 tetap menghentikan job pesan 2 (admin_sudah_membalas) walau balasan AI yang tidak mencakupnya tercatat lebih akhir", async () => {
+  for (const src of ["te_one", "whatsapp_business_app"] as const) {
+    it(`admin/echo (${src}) yang membalas SESUDAH pesan 2 tetap menghentikan job pesan 2 (admin_sudah_membalas) walau balasan AI yang TIDAK mencakup pesan 2 tercatat lebih akhir daripada balasan admin (kode lama: 'sudah_dijawab')`, async () => {
+      const x = await world();
+      const a = await ask(x, "Halo kak");
+      const p1 = prov(() => jawab("Halo, Bapak/Ibu."));
+      await fast(a.job!);
+      await run(a.job!, p1.provider); // balasan AI mencakup pesan 1 saja
+      const b = await ask(x, "Tolong dibantu ya");
+      // admin membalas 1 dtk sesudah sekarang; balasan AI digeser menjadi pesan keluar TERBARU (2 dtk sesudah sekarang)
+      await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status, received_at) select $1, channel_id, 'keluar',$2,'text','balasan admin','terkirim', now() + interval '1 second' from conversations where id=$1", [a.conv, src]);
+      await ownerQuery("update messages set received_at = now() + interval '2 seconds' where conversation_id=$1 and source='ai' and direction='keluar'", [a.conv]);
+      const p2 = prov(() => jawab("tidak boleh terkirim"));
+      await fast(b.job!);
+      expect(await run(b.job!, p2.provider)).toMatchObject({ status: "dibatalkan", reason: "admin_sudah_membalas" });
+      expect(p2.seen).toHaveLength(0);
+    });
+  }
+
+  it("kriteria G4I-01 butir 2 pada ujung penegakan: setelah balapan, pesan 2 'Sertifikat saya belum dikirim' dan model memilih alasan LEMAH (di_luar_knowledge) → KODE menaikkannya menjadi `keluhan` (U7-01), karena urutan konteks logis membuat pesan 2 terbaca sebagai pesan yang menunggu jawaban", async () => {
     const x = await world();
-    const a = await ask(x, "Halo kak");
-    const p1 = prov(() => jawab("Halo, Bapak/Ibu."));
+    const a = await ask(x, "Halo, mau tanya program KPK-CONTOH");
+    const p1 = prov(async (_r, n) => { if (n === 1) await inbound({ text: "Sertifikat saya belum dikirim" }); return jawab("Baik."); });
     await fast(a.job!);
-    await run(a.job!, p1.provider);
-    const b = await ask(x, "Tolong dibantu ya");
-    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status, received_at) select $1, channel_id, 'keluar','te_one','text','balasan admin','terkirim', now() + interval '1 second' from conversations where id=$1", [a.conv]);
-    const p2 = prov(() => jawab("tidak boleh terkirim"));
-    await fast(b.job!);
-    expect(await run(b.job!, p2.provider)).toMatchObject({ status: "dibatalkan", reason: "admin_sudah_membalas" });
-    expect(p2.seen).toHaveLength(0);
+    expect(await run(a.job!, p1.provider)).toMatchObject({ status: "dibatalkan", reason: "digantikan_pesan_baru" });
+    const job2 = await lastJob(a.conv);
+    const p2 = prov(() => eskalasi("di_luar_knowledge"));
+    await fast(job2!);
+    expect(await run(job2!, p2.provider)).toMatchObject({ status: "ditahan" });
+    expect(await escalationsOf(a.conv)).toMatchObject([{ reason: "keluhan" }]);
+    const [h] = await q("select metadata from audit_log where action='automation.job_held' and object_id=$1", [job2]);
+    expect(h!.metadata).toMatchObject({ alasanModel: "di_luar_knowledge" });
   });
 
   it("balasan AI lama TANPA catatan cakupan (data sebelum perbaikan) tetap dianggap menjawab: perilaku lama tidak berubah", async () => {
@@ -208,6 +241,87 @@ describe("@tahap-4 G4I-01 — pesan yang masuk saat model berjalan tidak hilang"
     expect(await run(job!, p.provider)).toMatchObject({ status: "selesai" });
     expect(answers()).toHaveLength(1);
     expect((await aiState(conv)).review_flag).toBe("pesan_terlambat"); // pesan terlambat tetap berakhir di keadaan "ditandai tinjau" (keadaan 3)
+  });
+
+  it("paritas TS↔SQL: pesan 'teks' yang hanya berisi spasi putih (\\n, \\t, NBSP, spasi ideografik) tidak membuat job dan TIDAK menggantikan jawaban pesan sebelumnya", async () => {
+    const x = await world();
+    const { conv, job } = await ask(x, "Apakah pelatihan KPK-CONTOH online?");
+    let i = 0;
+    for (const body of ["\n", "\t", "\u00a0", "\u3000", "  \n "]) {
+      const r = await rawInbound({ id: `wamid.uji.ws${i++}`, type: "text", text: { body } });
+      expect(r.job, JSON.stringify(body)).toBeUndefined();
+    }
+    expect(await jobsOf(conv)).toHaveLength(1);
+    const p = prov(() => jawab("Pelatihan KPK-CONTOH berlangsung online melalui Zoom."));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "selesai" });
+    expect(answers()).toHaveLength(1);
+  });
+
+  it("F1 (tinjauan): baris history KELUAR yang waktu sinkronisasinya lebih baru daripada foto TIDAK memutus rentetan: foto tetap diteruskan (lampiran), model 0 kali", async () => {
+    const x = await world();
+    const { job } = await rawInbound(LAMPIRAN[0]![1]());
+    const conv = await convId(x.w.chA.id);
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, is_history, provider_ts, received_at) select $1, channel_id, 'keluar','history','text','balasan lama dari riwayat', true, now() - interval '3 hours', now() + interval '1 second' from conversations where id=$1", [conv]);
+    const p = prov(() => jawab("TIDAK BOLEH"));
+    await fast(job!);
+    expect(await run(job!, p.provider)).toMatchObject({ status: "ditahan", reason: "lampiran" });
+    expect(p.seen).toHaveLength(0);
+    expect(await escalationsOf(conv)).toMatchObject([{ reason: "lampiran" }]);
+  });
+
+  it("F1b: foto yang BUKAN pemicu (pemicu = teks sesudahnya) dan baris history keluar bertanggal di antara keduanya → rentetan tidak terputus: foto tetap terdeteksi dan diteruskan, model 0 kali", async () => {
+    const x = await world();
+    const f = await rawInbound(LAMPIRAN[1]![1]());
+    const t = await ask(x, "mohon dicek ya");
+    await ownerQuery(`insert into messages(conversation_id, channel_id, direction, source, type, body, is_history, provider_ts, received_at)
+      select $1, f.channel_id, 'keluar','history','text','balasan lama dari riwayat', true, now() - interval '3 hours', f.received_at + (t.received_at - f.received_at) / 2
+      from messages f, messages t where f.conversation_id=$1 and f.raw_type='image' and t.conversation_id=$1 and t.body='mohon dicek ya'`, [t.conv]);
+    const p = prov(() => jawab("TIDAK BOLEH"));
+    await drainJobs(t.conv, p.provider);
+    expect(f.job).toBeTruthy();
+    expect(p.seen).toHaveLength(0);
+    expect(await escalationsOf(t.conv)).toMatchObject([{ reason: "lampiran" }]);
+  });
+
+  it("newerAnswerableExists membandingkan terhadap SEMUA acuan: pesan yang lebih baru daripada pemicu tetapi sudah TERCAKUP konteks (≤ pesan terakhir di konteks) tidak menggantikan jawaban; yang melampaui cakupan menggantikan; pesan yang tidak layak tidak pernah menggantikan", async () => {
+    const x = await world();
+    await ask(x, "pesan satu");
+    await ask(x, "pesan dua");
+    const conv = await convId(x.w.chA.id);
+    const [m1, m2] = (await q("select id from messages where conversation_id=$1 and direction='masuk' order by received_at, id", [conv])).map((r) => r.id as string);
+    const c = { id: conv, aiStatus: "aktif", aiBoundaryAt: null };
+    const db = getDb();
+    expect(await newerAnswerableExists(db, c, [m1!], new Date())).toBe(true);        // acuan = pemicu saja: pesan dua lebih baru
+    expect(await newerAnswerableExists(db, c, [m1!, m2!], new Date())).toBe(false);  // cakupan konteks = pesan dua: sudah tercakup
+    await ask(x, "pesan tiga");
+    expect(await newerAnswerableExists(db, c, [m1!, m2!], new Date())).toBe(true);   // pesan tiga melampaui cakupan
+    expect(await newerAnswerableExists(db, c, [], new Date())).toBe(false);          // tanpa acuan: tidak ada pembanding
+    await ownerQuery("update messages set provider_ts = now() - interval '3 hours' where conversation_id=$1 and body='pesan tiga'", [conv]);
+    expect(await newerAnswerableExists(db, c, [m1!, m2!], new Date())).toBe(false);  // pesan tiga tidak layak (terlalu lama): tidak menggantikan
+  });
+
+  it("titik komit: lampiran yang tampil SESUDAH pemeriksaan pra-model tetapi bertanggal di antara pesan teks (sama sekali tidak terlihat model) → jawaban model dibuang dan lampiran diteruskan oleh KODE (bukan 'tercakup' oleh pesan teks yang lebih baru)", async () => {
+    const x = await world();
+    const a = await ask(x, "Saya sudah transfer ya");
+    const b = await ask(x, "Mohon dicek");
+    const p = prov(async (_r, n) => {
+      if (n === 1) {
+        // foto yang ingest-nya lebih dulu mulai tetapi baru commit sekarang: bertanggal di antara kedua pesan teks
+        await rawInbound(LAMPIRAN[1]![1]());
+        await ownerQuery(`update messages f set received_at = t1.received_at + (t2.received_at - t1.received_at) / 2
+          from messages t1, messages t2 where f.conversation_id=$1 and f.raw_type='image' and t1.conversation_id=$1 and t1.body='Saya sudah transfer ya' and t2.conversation_id=$1 and t2.body='Mohon dicek'`, [a.conv]);
+      }
+      return jawab("Baik, Bapak/Ibu.");
+    });
+    await fast(a.job!); await fast(b.job!);
+    expect(await run(a.job!, p.provider)).toMatchObject({ status: "dibatalkan", reason: "digantikan_pesan_baru" }); // pra-model: pesan 2 lebih baru
+    expect(await run(b.job!, p.provider)).toMatchObject({ status: "ditahan", reason: "lampiran" });                  // komit: foto terdeteksi pada rentetan
+    expect(p.seen).toHaveLength(1); // model sempat dipanggil (hasilnya dibuang)
+    expect(answers()).toHaveLength(0);
+    expect(await escalationsOf(a.conv)).toMatchObject([{ reason: "lampiran" }]);
+    const [h] = await q("select metadata from audit_log where action='automation.job_held' and object_id=$1", [b.job]);
+    expect(h!.metadata).toMatchObject({ reason: "lampiran", titik: "komit", lampiran: ["foto"] });
   });
 
   it("reaksi dan stiker yang masuk selama model berjalan TIDAK menggantikan jawaban (tidak ada job untuknya; jawaban terkirim, satu kali)", async () => {
@@ -258,18 +372,6 @@ describe("@tahap-4 G4I-01 — pesan yang masuk saat model berjalan tidak hilang"
 });
 
 describe("@tahap-4 G4I-02 / D-51 — reaksi, stiker, dan lampiran", () => {
-  const FOTO_KETERANGAN = "Ini bukti transfer saya, tolong hubungkan ke admin";
-  const LAMPIRAN: Array<[string, () => Record<string, unknown>]> = [
-    ["foto berketerangan (reproduksi auditor)", () => imageMsg("wamid.uji.foto", CUSTOMER, "media.g4i.1", "image/jpeg", sha256Hex(JPG_BYTES), FOTO_KETERANGAN, secAgo(5))],
-    ["foto tanpa keterangan", () => imageMsg("wamid.uji.foto2", CUSTOMER, "media.g4i.2", "image/jpeg", sha256Hex(JPG_BYTES), undefined, secAgo(5))],
-    ["pesan suara", () => ({ type: "audio", audio: { id: "aud.1", mime_type: "audio/ogg; codecs=opus", voice: true } })],
-    ["video", () => ({ type: "video", video: { id: "vid.1", mime_type: "video/mp4", caption: "lihat ini" } })],
-    ["dokumen", () => ({ type: "document", document: { id: "doc.1", mime_type: "application/pdf", filename: "bukti.pdf", caption: "bukti" } })],
-    ["lokasi", () => ({ type: "location", location: { latitude: -6.2, longitude: 106.8, name: "Contoh" } })],
-    ["kontak", () => ({ type: "contacts", contacts: [{ name: { formatted_name: "Kontak Uji" } }] })],
-    ["jenis yang belum didukung (tombol interaktif)", () => ({ type: "interactive", interactive: { type: "button_reply", button_reply: { id: "b1", title: "Ya" } } })],
-  ];
-
   for (const [label, make] of LAMPIRAN) {
     it(`${label} → KODE mengeskalasi 'lampiran' ke tim + pengantar resmi, AI Off, model dipanggil 0 kali`, async () => {
       const x = await world();
@@ -288,7 +390,7 @@ describe("@tahap-4 G4I-02 / D-51 — reaksi, stiker, dan lampiran", () => {
     });
   }
 
-  it("ringkasan eskalasi memuat JENIS kiriman (bukan isi), dan audit job_held tidak memuat isi chat", async () => {
+  it("ringkasan eskalasi: catatan memuat JENIS kiriman; keterangan media hanya pada kolom Pertanyaan terakhir untuk staf; audit job_held tidak memuat isi chat", async () => {
     const x = await world();
     const { job } = await rawInbound(LAMPIRAN[0]![1]());
     const conv = await convId(x.w.chA.id);
@@ -298,7 +400,9 @@ describe("@tahap-4 G4I-02 / D-51 — reaksi, stiker, dan lampiran", () => {
     const [e] = await q("select summary from ai_escalations where conversation_id=$1", [conv]);
     const sm = e!.summary as { catatan: string; pemicu: string };
     expect(sm.catatan).toContain("foto");
-    expect(sm.catatan).not.toContain("bukti transfer");
+    expect(sm.catatan).not.toContain("bukti transfer"); // catatan = jenis kiriman, tanpa isi
+    // KETERANGAN media tetap terlihat staf pada kolom "Pertanyaan terakhir" ringkasan (bukan audit, bukan provider AI) — berguna bagi tim, dikunci di sini agar perilakunya eksplisit
+    expect((e!.summary as { fields: { pertanyaanTerakhir: string } }).fields.pertanyaanTerakhir).toBe(FOTO_KETERANGAN);
     expect(sm.pemicu).toMatch(/non-teks|Kiriman/);
     const [a] = await q("select metadata from audit_log where action='automation.job_held' and object_id=$1", [job]);
     expect(JSON.stringify(a!.metadata)).not.toContain("bukti transfer");
@@ -405,7 +509,28 @@ describe("@tahap-4 G4I-02 / D-51 — reaksi, stiker, dan lampiran", () => {
     expect(await aiState(conv)).toMatchObject({ ai_status: "aktif" });
   });
 
-  it("pesan pengantar lampiran dapat diubah per agent dan tim tujuan dapat dipetakan khusus untuk alasan 'lampiran' (tanpa kode)", async () => {
+  it("lampiran melewati SEMUA pemeriksaan sebelum kirim (kontrak #6): jendela layanan tertutup, penerima di luar daftar uji, dan AI Off → job dibatalkan, 0 eskalasi, 0 pengantar, model 0 kali", async () => {
+    const cases: Array<[string, (conv: string) => Promise<unknown>, string]> = [
+      ["jendela tertutup", (c) => ownerQuery("update conversations set last_customer_message_at = now() - interval '25 hours' where id=$1", [c]), "jendela_tertutup"],
+      ["penerima di luar daftar uji", () => ownerQuery("delete from test_recipients"), "penerima_di_luar_daftar_uji"],
+      ["AI Off (admin mengambil alih)", (c) => ownerQuery("update conversations set ai_status='off', ai_off_reason='manual', ai_version = ai_version + 1 where id=$1", [c]), "ai_off"],
+    ];
+    for (const [label, mutate, reason] of cases) {
+      await resetDb(); mock.reset();
+      const x = await world();
+      const { job } = await rawInbound(LAMPIRAN[0]![1]());
+      const conv = await convId(x.w.chA.id);
+      await mutate(conv);
+      const p = prov(() => jawab("x"));
+      await fast(job!);
+      expect(await run(job!, p.provider), label).toMatchObject({ status: "dibatalkan", reason });
+      expect(sends(), label).toHaveLength(0);
+      expect(await escalationsOf(conv), label).toHaveLength(0);
+      expect(p.seen, label).toHaveLength(0);
+    }
+  });
+
+  it("pesan pengantar lampiran dapat diubah per agent (konfigurasi `eskalasi[].pesan`; kolom form tersedia) dan tim tujuan dapat dipetakan khusus untuk alasan 'lampiran' (tanpa kode)", async () => {
     let teamB = "";
     const x = await world(async (agent, team) => {
       teamB = await makeTeam("Tim Berkas (CONTOH)");
@@ -445,7 +570,7 @@ async function invariantViolations(conv: string): Promise<string[]> {
   const idx = new Map(msgs.map((m, i) => [m.id as string, i]));
   const covers = async (coverId: string | undefined, msgId: string) =>
     !!coverId && (await q("select ((c.received_at, c.id) >= (m.received_at, m.id)) as ok from messages c, messages m where c.id=$1 and m.id=$2", [coverId, msgId]))[0]?.ok === true;
-  const HUMAN = /^(ai_off|admin_sudah_membalas|versi_berubah|kill_switch:|jendela_tertutup|tidak_layak:)/;
+  const HUMAN = /^(ai_off|admin_sudah_membalas|versi_berubah|kill_switch:)/; // tindakan manusia yang sah (ADR-0038 §2 butir 4); alasan lain TIDAK sah di rangkaian ini
   async function resolve(msgId: string, depth = 0): Promise<string> {
     if (depth > 30) return "rantai terlalu panjang";
     const m = msgs[idx.get(msgId)!]!;
@@ -454,12 +579,12 @@ async function invariantViolations(conv: string): Promise<string[]> {
     if (!job) {
       if (kind === "abaikan") return "ok:diabaikan";
       // tanpa job hanya sah bila AI sudah Off oleh eskalasi sebelum pesan ini tiba (ditangani manusia) atau pesan ditandai tinjau
-      const after = escs.some((e) => new Date(e.created_at as string).getTime() <= new Date(m.received_at as string).getTime());
-      return after || flagged ? "ok:tanpa_job_ai_off_atau_tinjau" : "TANPA JOB dan tidak ditangani";
+      const after = escs.some((e) => new Date(e.created_at as string).getTime() <= new Date(m.received_at as string).getTime()); // AI sudah Off karena eskalasi sebelum pesan ini tiba ⇒ ditangani manusia
+      return after ? "ok:tanpa_job_sesudah_eskalasi" : "TANPA JOB dan tidak ditangani";
     }
     if (kind === "abaikan") return "pesan abaikan tetapi punya job";
     if (job.status === "dikirim" || job.status === "selesai") return (await covers((job.payload as { coverageMessageId?: string }).coverageMessageId, msgId)) ? "ok:dijawab" : "DIJAWAB TANPA CAKUPAN";
-    if (job.status === "ditahan") return escs.some((e) => e.job_id === job.id) || flagged ? "ok:dieskalasi_atau_ditinjau" : "DITAHAN tanpa eskalasi/tanda";
+    if (job.status === "ditahan") return escs.some((e) => e.job_id === job.id) ? "ok:dieskalasi" : "DITAHAN tanpa eskalasi";
     if (job.status === "dibatalkan") {
       if (job.status_reason === "digantikan_pesan_baru") {
         const next = msgs.slice(idx.get(msgId)! + 1).find((n) => jobs.some((j) => j.trigger_message_id === n.id));
@@ -470,6 +595,7 @@ async function invariantViolations(conv: string): Promise<string[]> {
         for (const j of jobs) if (j.outbound_message_id && (await covers((j.payload as { coverageMessageId?: string }).coverageMessageId, msgId))) return "ok:dijawab_balasan_lain";
         return "SUDAH_DIJAWAB TIDAK SAH (tidak ada balasan yang mencakup)";
       }
+      if (/^tidak_layak:/.test(job.status_reason as string)) return flagged ? "ok:ditandai_tinjau" : "TIDAK LAYAK tanpa penanda tinjau"; // keadaan 3
       return HUMAN.test(job.status_reason as string) ? "ok:dibatalkan_sah" : `BATAL dengan alasan tak sah: ${job.status_reason}`;
     }
     return `BELUM SELESAI: ${job.status}`;
@@ -478,9 +604,11 @@ async function invariantViolations(conv: string): Promise<string[]> {
   return bad;
 }
 
-/** PRNG deterministik (LCG) agar rangkaian "acak" selalu sama dan dapat diulang auditor. */
-const rng = (seed: number) => { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32); };
+/** PRNG deterministik (mulberry32) agar rangkaian "acak" selalu sama dan dapat diulang auditor. */
+const rng = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const KINDS: Kind[] = ["teks", "teks", "minta", "keluhan", "stiker", "reaksi", "foto"];
+const KINDS_AWAL: Kind[] = ["teks", "minta", "keluhan", "stiker", "reaksi"]; // tanpa foto: foto di awal meneruskan sebelum model dipanggil, sehingga tidak ada panggilan model untuk disuntiki
+const KINDS_MODEL: Kind[] = ["teks", "minta", "keluhan", "foto"]; // jenis yang MENGGANTIKAN/menyela jawaban (bukan stiker/reaksi)
 
 async function playScenario(seed: number, plan: Injection[]) {
   const x = await world();
@@ -489,18 +617,19 @@ async function playScenario(seed: number, plan: Injection[]) {
   const pending = plan.map((p, i) => ({ ...p, i }));
   const sendNow = async (e: { kind: Kind; i: number }) => { await send(e.kind, e.i); };
   for (const e of pending.filter((p) => p.at === "awal")) await sendNow(e);
+  let duringModel = 0;
   const p = prov(async (req, n) => {
-    for (const e of pending.filter((q2) => q2.at === n)) await sendNow(e);
+    for (const e of pending.filter((q2) => q2.at === n)) { await sendNow(e); duringModel++; }
     const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
     if (/manusia/.test(last)) return eskalasi("minta_manusia");
     if (/Sertifikat/.test(last)) return eskalasi("keluhan");
     return jawab(`Jawaban untuk ${req.messages.filter((m) => m.role === "user").length} pesan.`);
   });
   await drainJobs(conv, p.provider);
-  const maxN = Math.max(0, ...plan.map((e) => (typeof e.at === "number" ? e.at : 0)));
-  if (p.seen.length < maxN) for (const e of pending.filter((q2) => typeof q2.at === "number" && (q2.at as number) > p.seen.length)) await sendNow(e); // panggilan model yang dijanjikan tak terjadi: kirim sisanya sesudahnya
+  let after = 0;
+  for (const e of pending.filter((q2) => typeof q2.at === "number" && (q2.at as number) > p.seen.length)) { await sendNow(e); after++; } // panggilan model yang dijanjikan tak terjadi: kirim sesudahnya
   await drainJobs(conv, p.provider);
-  return { conv, p, plan };
+  return { conv, p, plan, duringModel, after };
 }
 
 describe("@tahap-4 G4I-01 — invarian: setiap pesan pelanggan yang layak berakhir di tepat satu keadaan yang terbukti (rangkaian terencana + acak berbenih)", () => {
@@ -519,14 +648,19 @@ describe("@tahap-4 G4I-01 — invarian: setiap pesan pelanggan yang layak berakh
     });
   }
   for (const seed of [11, 23, 37, 41, 59, 73, 89, 97]) {
-    it(`acak berbenih ${seed}: 2–4 pesan, jenis dan waktu masuk (awal / selama model ke-n) diundi; invarian terpenuhi`, async () => {
+    it(`acak berbenih ${seed}: 2–4 pesan, jenis dan waktu masuk (awal / selama model ke-n) diundi; ≥ 1 pesan benar-benar masuk SELAMA panggilan model; invarian terpenuhi`, async () => {
       const rnd = rng(seed);
       const count = 2 + Math.floor(rnd() * 3);
-      const plan: Injection[] = Array.from({ length: count }, () => ({ kind: KINDS[Math.floor(rnd() * KINDS.length)]!, at: rnd() < 0.3 ? "awal" : 1 + Math.floor(rnd() * 3) }));
+      const plan: Injection[] = [{ kind: KINDS_MODEL[Math.floor(rnd() * KINDS_MODEL.length)]!, at: 1 }]; // pesan pertama SELALU menyela panggilan model pertama
+      while (plan.length < count) {
+        const awal = rnd() < 0.3;
+        plan.push(awal ? { kind: KINDS_AWAL[Math.floor(rnd() * KINDS_AWAL.length)]!, at: "awal" } : { kind: KINDS[Math.floor(rnd() * KINDS.length)]!, at: 1 + Math.floor(rnd() * 3) });
+      }
       const r = await playScenario(seed, plan);
+      expect(r.duringModel, `rangkaian ${JSON.stringify(plan)} harus menyela panggilan model`).toBeGreaterThanOrEqual(1);
       expect(await invariantViolations(r.conv), JSON.stringify(plan)).toEqual([]);
       expect((await q("select count(*)::int n from automation_jobs where conversation_id=$1 and status in ('menunggu','diproses')", [r.conv]))[0]!.n, JSON.stringify(plan)).toBe(0);
-      // tidak pernah ada dua jawaban AI untuk pesan yang sama: setiap job terkirim punya cakupan unik yang terus naik
+      // tidak pernah ada dua jawaban AI untuk pesan yang sama: setiap job terkirim punya cakupan unik
       const cov = (await q("select payload->>'coverageMessageId' c from automation_jobs where conversation_id=$1 and outbound_message_id is not null order by created_at", [r.conv])).map((j) => j.c);
       expect(new Set(cov).size).toBe(cov.length);
     });

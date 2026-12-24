@@ -32,7 +32,7 @@ import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 import { loadPendingBurst } from "./conversation-window";
-import { answerableCustomerMessage, classifyInbound } from "./inbound-kind";
+import { answerableCustomerMessage, classifyInbound, lampiranLabel } from "./inbound-kind";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -141,13 +141,14 @@ async function holdForAdmin(job: Job, reason: string, extra: Record<string, unkn
  * tidak layak (waktu tak terbukti / terlalu lama / sebelum batas aktivasi) TIDAK menggantikan job: pesan tak layak tidak akan punya job sendiri (sudah ditandai tinjau di ingest), jadi
  * menggantikan job karenanya akan membuat pesan yang sebelumnya layak tidak pernah dijawab (G4I-01). Dibaca pada executor yang diberikan (di titik komit: dalam transaksi, percakapan terkunci).
  */
-async function newerAnswerableExists(ex: Executor, conv: Pick<Conv, "id" | "aiStatus" | "aiBoundaryAt">, refs: ReadonlyArray<string | null | undefined>, now: Date): Promise<boolean> {
+export async function newerAnswerableExists(ex: Executor, conv: Pick<Conv, "id" | "aiStatus" | "aiBoundaryAt">, refs: ReadonlyArray<string | null | undefined>, now: Date): Promise<boolean> {
   const ids = [...new Set(refs.filter((x): x is string => !!x))];
   if (ids.length === 0) return false;
   const after = ids.map((id) => sql`(${messages.receivedAt}, ${messages.id}) > (SELECT t.received_at, t.id FROM messages t WHERE t.id = ${id})`);
-  const rows = await ex.select({ source: messages.source, direction: messages.direction, isHistory: messages.isHistory, providerTs: messages.providerTs })
+  const rows = await ex.select({ source: messages.source, direction: messages.direction, isHistory: messages.isHistory, providerTs: messages.providerTs, type: messages.type, rawType: messages.rawType, body: messages.body })
     .from(messages).where(and(eq(messages.conversationId, conv.id), answerableCustomerMessage, ...after)).limit(50);
-  return rows.some((r) => evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: r, now }).eligible);
+  // SQL hanyalah prasaring; penentu akhir `classifyInbound` (paritas trim JS) dan kelayakan per pesan.
+  return rows.some((r) => classifyInbound(r) !== "abaikan" && evaluateEligibility({ aiStatus: conv.aiStatus, aiBoundaryAt: conv.aiBoundaryAt, message: r, now }).eligible);
 }
 
 /** Banyaknya penggantian beruntun (tanpa balasan/eskalasi di antaranya) yang membuat percakapan ditandai "perlu ditinjau" (ADR-0038; nilai teknis pembangun, bukan keputusan bisnis). */
@@ -170,6 +171,10 @@ async function cancelSuperseded(job: Job) {
   return res;
 }
 
+/** D-51: meneruskan kiriman non-teks ke tim OLEH KODE (alasan `lampiran`; model tidak dipanggil dan isi lampiran tidak dikirim ke mana pun). Ringkasan memuat JENIS kiriman. */
+const holdLampiran = (job: Job, jenis: string[], extra: Record<string, unknown> = {}) =>
+  holdForAdmin(job, "lampiran", { lampiran: jenis, ...extra }, { ringkasan: `Pelanggan mengirim ${jenis.join(", ")}. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.` });
+
 const mergePayload = (jobId: string, patch: Record<string, unknown>) =>
   getDb().update(automationJobs).set({ payload: sql`${automationJobs.payload} || ${JSON.stringify(patch)}::jsonb` }).where(eq(automationJobs.id, jobId));
 
@@ -186,10 +191,10 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     // D-51 (G4I-02): rentetan pesan yang menunggu jawaban memuat lampiran (foto, dokumen, video, suara, lokasi, kontak, jenis belum didukung) ⇒ KODE meneruskan ke tim
     // dengan alasan `lampiran` + pengantar resmi; model TIDAK dipanggil (0 biaya) dan isi lampiran tidak dikirim ke provider. Sebelum cek batas biaya: meneruskan tidak memakan biaya AI.
     const burst = await loadPendingBurst(getDb(), pre.conv, now());
-    if (burst.lampiran.length > 0) {
-      const jenis = [...new Set(burst.lampiran.map((l) => l.label))];
-      return await holdForAdmin(job, "lampiran", { lampiran: jenis, pesanMenunggu: burst.messageIds.length },
-        { ringkasan: `Pelanggan mengirim ${jenis.join(", ")}. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.` });
+    // Fail-closed: pemicu yang LAMPIRAN selalu diteruskan walau penelusuran rentetan tidak menemukannya (tidak boleh sampai ke model).
+    if (burst.lampiran.length > 0 || classifyInbound(pre.trigger) === "lampiran") {
+      const jenis = [...new Set([...burst.lampiran.map((l) => l.label), ...(classifyInbound(pre.trigger) === "lampiran" ? [lampiranLabel(pre.trigger)] : [])])];
+      return await holdLampiran(job, jenis, { pesanMenunggu: burst.messageIds.length });
     }
     // 10 (awal): catatan batas biaya terbuka ⇒ jangan memanggil model
     if (await getOpenTrip()) return await cancelJob(job, "batas_biaya");
@@ -209,7 +214,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     const out = { runId: d.runId };
 
     // ── TITIK KOMIT: seluruh pemeriksaan diulang pada kondisi terbaru, percakapan dikunci, pesan dicatat dalam transaksi yang sama ──
-    type Stop = { reason: string; action: "batal" | "tahan" };
+    type Stop = { reason: string; action: "batal" | "tahan"; lampiran?: string[] };
     type SendInfo = { messageId: string; to: string; conversationId: string; conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>; key: string };
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
       const chk = await checkPreconditions(tx, job, p, true, now);
@@ -218,6 +223,13 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       // akan menanyakan data yang baru diberikan). Batalkan tanpa kirim; job pesan baru (berurutan per percakapan) menjawab/mengeskalasi dengan konteks lengkap. Acuan = pesan pemicu DAN pesan
       // terakhir yang ada di konteks model, dibandingkan pada urutan (waktu terima, id) di dalam transaksi yang mengunci percakapan.
       if (await newerAnswerableExists(tx, chk.conv, [job.triggerMessageId, ctx.coverageMessageId], now())) return { stop: { reason: "digantikan_pesan_baru", action: "batal" } };
+      // D-51: lampiran yang masuk di antara pesan pemicu dan pesan terakhir di konteks (atau tertunda sampai sesudah pemeriksaan pra-model) tidak pernah dilihat model dan tidak boleh "tercakup":
+      // teruskan oleh kode sekarang (jawaban model dibuang). Cakupan hanya menjamin pesan TEKS; lampiran dinilai ulang dari rentetan yang menunggu pada keadaan terbaru (percakapan terkunci).
+      const bNow = await loadPendingBurst(tx, chk.conv, now());
+      if (bNow.lampiran.length > 0 || classifyInbound(chk.trigger) === "lampiran") {
+        const jenis = [...new Set([...bNow.lampiran.map((l) => l.label), ...(classifyInbound(chk.trigger) === "lampiran" ? [lampiranLabel(chk.trigger)] : [])])];
+        return { stop: { reason: "lampiran", action: "tahan", lampiran: jenis } };
+      }
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
         .onConflictDoNothing({ target: messages.idempotencyKey }).returning({ id: messages.id });
@@ -236,6 +248,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (decisionTx.stop) {
       const st = decisionTx.stop;
       if (st.reason === "digantikan_pesan_baru") return await cancelSuperseded(job);
+      if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
       return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId }) : await cancelJob(job, st.reason);
     }
 

@@ -16,18 +16,19 @@ export type WindowRow = { id: string; direction: "masuk" | "keluar"; source: str
 const UUID_RE = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
 /** Pesan terakhir percakapan (bukan gagal) dalam urutan logis, terlama → terbaru. `textOnly` = hanya teks berisi (bahan konteks model). */
-export async function loadLogicalWindow(ex: Executor, conversationId: string, o: { limit: number; textOnly?: boolean }): Promise<WindowRow[]> {
-  const textOnly = o.textOnly ? sql`AND m.type = 'text' AND m.body IS NOT NULL AND length(btrim(m.body)) > 0` : sql``;
+export async function loadLogicalWindow(ex: Executor, conversationId: string, o: { limit: number; textOnly?: boolean; /** true = lewati pesan history (masuk maupun keluar): dipakai penentuan rentetan yang menunggu jawaban, karena baris history memakai waktu SINKRONISASI dan tidak pernah menutup atau menggeser rentetan (kontrak inti #3). */ excludeHistory?: boolean }): Promise<WindowRow[]> {
+  const textOnly = o.textOnly ? sql`AND m.type = 'text' AND COALESCE(m.body, '') <> ''` : sql``; // prasaring; teks yang hanya berisi spasi putih dibuang di TS (paritas dengan `classifyInbound`)
+  const noHistory = o.excludeHistory ? sql`AND m.is_history = false` : sql``;
   const res = await ex.execute(sql`
     SELECT m.id, m.direction, m.source, m.type, m.raw_type, m.body, m.provider_ts, m.is_history
     FROM messages m
     LEFT JOIN automation_jobs j ON j.outbound_message_id = m.id AND m.direction = 'keluar' AND m.source = 'ai'
     LEFT JOIN messages cov ON cov.id = (CASE WHEN j.payload ->> 'coverageMessageId' ~ ${UUID_RE} THEN (j.payload ->> 'coverageMessageId')::uuid END) AND cov.received_at < m.received_at
-    WHERE m.conversation_id = ${conversationId} AND m.status IS DISTINCT FROM 'gagal' ${textOnly}
+    WHERE m.conversation_id = ${conversationId} AND m.status IS DISTINCT FROM 'gagal' ${textOnly} ${noHistory}
     ORDER BY COALESCE(cov.received_at, m.received_at) DESC, (m.direction = 'keluar') DESC, m.received_at DESC, m.id DESC
     LIMIT ${o.limit}`);
   const rows = res.rows as { id: string; direction: "masuk" | "keluar"; source: string; type: string; raw_type: string | null; body: string | null; provider_ts: Date | string | null; is_history: boolean }[];
-  return rows.reverse().map((r) => ({ id: r.id, direction: r.direction, source: r.source, type: r.type, rawType: r.raw_type, body: r.body, providerTs: r.provider_ts ? new Date(r.provider_ts) : null, isHistory: r.is_history }));
+  return rows.reverse().filter((r) => !o.textOnly || (r.body ?? "").trim().length > 0).map((r) => ({ id: r.id, direction: r.direction, source: r.source, type: r.type, rawType: r.raw_type, body: r.body, providerTs: r.provider_ts ? new Date(r.provider_ts) : null, isHistory: r.is_history }));
 }
 
 export type PendingBurst = {
@@ -42,7 +43,7 @@ export type PendingBurst = {
  * aturan lampiran D-51 ("bila pesan beruntun memuat media sebagai pemicu, aturan media yang berlaku").
  */
 export async function loadPendingBurst(ex: Executor, conv: { id: string; aiStatus: string; aiBoundaryAt: Date | null }, now: Date): Promise<PendingBurst> {
-  const win = await loadLogicalWindow(ex, conv.id, { limit: 40 });
+  const win = await loadLogicalWindow(ex, conv.id, { limit: 40, excludeHistory: true });
   const run: WindowRow[] = [];
   for (let i = win.length - 1; i >= 0; i--) {
     const r = win[i]!;

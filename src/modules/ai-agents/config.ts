@@ -40,6 +40,23 @@ export const INTRO_DEFAULT: Record<EscalationReason, string> = {
   lampiran: "Terima kasih, Bapak/Ibu 🙏 Kiriman Bapak/Ibu kami teruskan ke tim {tim} untuk dicek.",
 };
 
+/**
+ * Form agent ↔ `config.eskalasi` (fungsi MURNI; dipakai form dan tes). Tim tujuan DAN teks pengantar per alasan dipetakan bersama; teks pengantar yang sudah ada tidak boleh hilang saat
+ * form disimpan (sebelumnya form hanya menulis `{alasan, timId}`). Alasan non-`default` tanpa tim memakai tim `default`; entri tetap ditulis bila ada teks pengantarnya.
+ */
+export function eskalasiToForm(eskalasi: AgentConfigV1["eskalasi"]): { team: Record<string, string>; pesan: Record<string, string> } {
+  return {
+    team: Object.fromEntries(eskalasi.map((e) => [e.alasan, e.timId ?? ""])),
+    pesan: Object.fromEntries(eskalasi.filter((e) => e.pesan).map((e) => [e.alasan, e.pesan as string])),
+  };
+}
+export function eskalasiFromForm(team: Record<string, string>, pesan: Record<string, string>): AgentConfigV1["eskalasi"] {
+  return ESCALATION_REASONS.filter((r) => (r === "default" && team[r] !== undefined) || !!team[r] || !!pesan[r]?.trim()).map((r) => {
+    const p = pesan[r]?.trim();
+    return { alasan: r, timId: team[r] || null, ...(p ? { pesan: p } : {}) };
+  });
+}
+
 /** Pemeriksaan pesan pengantar buatan pemilik (BEST-EFFORT, juga ditegakkan lagi saat kirim): tanpa URL, nominal, nomor telepon/email, atau janji waktu. */
 export function introProblem(text: string): string | null {
   const t = text.trim();

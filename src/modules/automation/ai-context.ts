@@ -205,18 +205,26 @@ export type BuiltContext = { /** Keadaan gerbang nama+kota (D-48) untuk `decideR
   /** Pesan pelanggan TERAKHIR yang ada di `turns` (G4I-01; ADR-0038): batas cakupan jawaban. Disimpan pada job saat jawaban dicatat dan dipakai pemeriksaan "ada pesan lebih baru" serta "sudah dijawab". undefined/null = tidak ada (simulator, set uji). */
   coverageMessageId?: string | null; system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel>; /** Data pelanggan yang sudah diketahui dan dimasukkan ke prompt (memori percakapan; kosong untuk simulator/set uji). */ facts: CustomerFacts };
 
+/**
+ * Cakupan jawaban (G4I-01): id pesan pelanggan terakhir pada giliran yang dilihat model, dibawa sebagai properti BERSIMBOL pada array `turns` (tidak ikut tersalin oleh spread/slice,
+ * tidak pernah terkirim ke provider). Dengan begitu cakupan berasal dari snapshot yang sama dengan konteks tanpa mengubah bentuk pemanggilan `buildContextFromTurns` (dikunci tes struktural simulator).
+ */
+const COVERAGE = Symbol("coverageMessageId");
+type TurnsWithCoverage = ChatMessage[] & { [COVERAGE]?: string | null };
+const coverageOf = (turns: readonly ChatMessage[]): string | null => (turns as TurnsWithCoverage)[COVERAGE] ?? null;
+
 /** Merakit konteks lengkap. `triggerText` = pesan pelanggan terbaru (untuk pencarian knowledge). Riwayat = pesan teks terakhir (history ikut sebagai konteks, bukan antrean). */
 export async function buildContext(rt: AgentRuntime, conversationId: string, now: Date): Promise<BuiltContext> {
   const db = getDb();
   // Urutan LOGIS (G4I-01): balasan AI ditempatkan tepat sesudah pesan pelanggan terakhir yang ada di konteksnya, sehingga pesan yang masuk saat model berjalan
   // tampil sebagai pesan yang MENUNGGU JAWABAN (turn terakhir = pelanggan), bukan tertimbun di balik balasan yang tidak pernah melihatnya.
   const rows = await loadLogicalWindow(db, conversationId, { limit: 24, textOnly: true });
-  const turns: ChatMessage[] = rows.map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
-  const coverageMessageId = [...rows].reverse().find((r) => r.direction === "masuk")?.id ?? null;
+  const turns: TurnsWithCoverage = rows.map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
+  turns[COVERAGE] = [...rows].reverse().find((r) => r.direction === "masuk")?.id ?? null; // dibawa pada array giliran yang SAMA yang dilihat model (satu snapshot); dibaca `buildContextFromTurns`
   const facts = await loadCustomerFacts(conversationId); // ADR-0036: memori data pelanggan percakapan ini
   const returning = await isReturningCustomer(conversationId, now); // D-48: pelanggan lama melewati gerbang dan urutan pengumpulan data
   const gate = returning ? undefined : { requests: await loadGateRequests(conversationId) }; // D-48: hitungan permintaan nama+kota yang sudah dikirim kode
-  return { ...(await buildContextFromTurns(rt, turns, now, { facts, returning, gate })), coverageMessageId };
+  return buildContextFromTurns(rt, turns, now, { facts, returning, gate });
 }
 
 /**
@@ -236,5 +244,5 @@ export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage
   const facts = opts.facts ?? {};
   const gateOn = opts.gate !== undefined && opts.returning !== true && gateConfigured(rt.config);
   const gateState: PromptExtras["gate"] = gateOn && (!facts.nama || !facts.kota) ? (opts.gate!.requests >= GATE_MAX_REQUESTS ? "selesai" : "terbuka") : undefined;
-  return { system: buildSystemPrompt(rt, offer, hits.map((h) => ({ title: h.title, excerpt: h.excerpt })), relevant, { facts, greeting: hasGreeting(pendingCustomerTexts(turns)), returning: opts.returning === true, gate: gateState }), turns, sourceVersions, offer, facts, ...(gateOn ? { gate: { requests: opts.gate!.requests } } : {}) };
+  return { coverageMessageId: coverageOf(turns), system: buildSystemPrompt(rt, offer, hits.map((h) => ({ title: h.title, excerpt: h.excerpt })), relevant, { facts, greeting: hasGreeting(pendingCustomerTexts(turns)), returning: opts.returning === true, gate: gateState }), turns, sourceVersions, offer, facts, ...(gateOn ? { gate: { requests: opts.gate!.requests } } : {}) };
 }

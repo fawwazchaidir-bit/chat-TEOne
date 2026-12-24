@@ -2,7 +2,7 @@
  * @tahap-4 G4I-02 / D-51 — penggolongan pesan masuk (reaksi, stiker, teks, lampiran) dan alasan eskalasi `lampiran`. Murni (tanpa DB/jaringan). ADR-0038.
  */
 import { describe, expect, it } from "vitest";
-import { ESCALATION_REASONS, INTRO_DEFAULT, MODEL_ESCALATION_REASONS, REASON_LABEL, defaultConfig, introProblem, renderIntro, type AgentConfigV1 } from "@/modules/ai-agents";
+import { ESCALATION_REASONS, INTRO_DEFAULT, MODEL_ESCALATION_REASONS, REASON_LABEL, defaultConfig, eskalasiFromForm, eskalasiToForm, introProblem, renderIntro, type AgentConfigV1 } from "@/modules/ai-agents";
 import { buildSystemPrompt, type AgentRuntime } from "@/modules/automation/ai-context";
 import { parseModelOutput } from "@/modules/automation/ai-output";
 import { escalationReasonFor } from "@/modules/automation/escalation-route";
@@ -69,5 +69,28 @@ describe("@tahap-4 D-51 alasan eskalasi `lampiran` (ditetapkan KODE, bukan model
     expect(s.catatan).toContain("foto");
     expect(s.tag).toBe("belum diberikan");
     expect(s.prioritas).toBe("belum diberikan");
+  });
+});
+
+describe("@tahap-4 form agent: pemetaan tim dan pesan pengantar per alasan (D-51: teks pengantar dapat diubah pemilik tanpa kode)", () => {
+  const T1 = "11111111-1111-4111-8111-111111111111", T2 = "22222222-2222-4222-8222-222222222222";
+  it("bolak-balik form ↔ config mempertahankan tim DAN pesan pengantar (sebelumnya form membuang `pesan` saat disimpan), termasuk untuk `lampiran`", () => {
+    const cfg: AgentConfigV1["eskalasi"] = [
+      { alasan: "default", timId: T1 },
+      { alasan: "keluhan", timId: T2, pesan: "Mohon maaf, kami teruskan ke tim {tim}." },
+      { alasan: "lampiran", timId: T2, pesan: "Terima kasih, kiriman diteruskan ke tim {tim}." },
+    ];
+    const f = eskalasiToForm(cfg);
+    expect(f.team).toMatchObject({ default: T1, keluhan: T2, lampiran: T2 });
+    expect(f.pesan).toEqual({ keluhan: "Mohon maaf, kami teruskan ke tim {tim}.", lampiran: "Terima kasih, kiriman diteruskan ke tim {tim}." });
+    expect(eskalasiFromForm(f.team, f.pesan)).toEqual(cfg);
+  });
+  it("alasan tanpa tim tetapi dengan pesan pengantar tetap ditulis (memakai tim bawaan); tanpa tim dan tanpa pesan tidak ditulis; pesan dipangkas dan pesan kosong dibuang", () => {
+    const out = eskalasiFromForm({ default: T1, minta_manusia: "" }, { lampiran: "  Kiriman diteruskan ke {tim}.  ", keluhan: "   " });
+    expect(out).toEqual([{ alasan: "default", timId: T1 }, { alasan: "lampiran", timId: null, pesan: "Kiriman diteruskan ke {tim}." }]);
+  });
+  it("`default` hanya ditulis bila dipilih di form (perilaku lama: tim bawaan wajib dicek saat publikasi)", () => {
+    expect(eskalasiFromForm({}, {})).toEqual([]);
+    expect(eskalasiFromForm({ default: "" }, {})).toEqual([{ alasan: "default", timId: null }]);
   });
 });
