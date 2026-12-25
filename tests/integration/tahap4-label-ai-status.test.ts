@@ -60,7 +60,7 @@ describe("@tahap-4 label AI skenario Tahap 3 dipertahankan: AI Aktif tanpa agent
     expect(await q("select kind, status from automation_jobs")).toEqual([{ kind: "ai_sim", status: "selesai" }]);
     const a = await w.login(w.adminA);
     const d = await detail(a, conv);
-    expect(d.ai).toMatchObject({ status: "aktif", connected: false, real: false, state: "belum_tersedia", label: "AI disiapkan — agent belum terhubung", note: "AI sungguhan belum tersedia (Tahap 4). Pada tahap ini hanya simulasi untuk menguji pengambilalihan dan kill switch.", tone: "na" });
+    expect(d.ai).toMatchObject({ status: "aktif", connected: false, realConfigured: false, state: "belum_tersedia", label: "AI disiapkan — agent belum terhubung", note: "AI sungguhan belum tersedia (Tahap 4). Pada tahap ini hanya simulasi untuk menguji pengambilalihan dan kill switch.", tone: "na" });
     expect(d.ai.label).toBe(AI_LABEL_BELUM_TERHUBUNG);
     expect(d.ai.note).toBe(AI_NOTE_BELUM_TERSEDIA);
     expect(d.conversation.aiLabel).toBe(AI_LABEL_BELUM_TERHUBUNG);
@@ -73,7 +73,7 @@ describe("@tahap-4 label AI skenario Tahap 3 dipertahankan: AI Aktif tanpa agent
 });
 
 describe("@tahap-4 label AI agent terpasang: status mengikuti bukti penempatan, flag, dan provider", () => {
-  it("agent aktif di channel + flag menyala + provider tiruan: connected=true, real=false, label TIRUAN; nama agent hanya untuk yang berhak mengelola AI; daftar tanpa nama; tanpa klaim 'sungguhan'", async () => {
+  it("agent aktif di channel + flag menyala + provider tiruan: connected=true, realConfigured=false, label TIRUAN; nama agent hanya untuk yang berhak mengelola AI; daftar tanpa nama; tanpa klaim 'sungguhan'", async () => {
     const x = await world();
     await inbound({ text: "halo" });
     const conv = await convId(x.w.chA.id);
@@ -81,13 +81,13 @@ describe("@tahap-4 label AI agent terpasang: status mengikuti bukti penempatan, 
     const v = await x.w.login(x.w.viewer); // hanya lihat
     const da = await detail(a, conv);
     expect(da.can.ai).toBe(true);
-    expect(da.ai).toMatchObject({ status: "aktif", connected: true, real: false, state: "agent_tiruan", tone: "sample" });
+    expect(da.ai).toMatchObject({ status: "aktif", connected: true, realConfigured: false, state: "agent_tiruan", tone: "sample" });
     expect(da.ai.label).toBe("AI aktif — agent «Chelsea CONTOH» terpasang · provider TIRUAN");
     expect(da.ai.note).toContain("BUKAN AI sungguhan");
     expect(`${da.ai.label} ${da.ai.note}`).not.toMatch(/(?<!BUKAN )AI sungguhan(?! belum tersedia)/);
     const dv = await detail(v, conv);
     expect(dv.can.ai).toBe(false);
-    expect(dv.ai).toMatchObject({ connected: true, real: false, state: "agent_tiruan", label: "AI aktif — agent terpasang · provider TIRUAN" });
+    expect(dv.ai).toMatchObject({ connected: true, realConfigured: false, state: "agent_tiruan", label: "AI aktif — agent terpasang · provider TIRUAN" });
     expect(JSON.stringify(dv.ai)).not.toContain("Chelsea"); // nama agent tidak bocor ke yang tidak berhak
     const list = (await v.get("/api/v1/inbox/conversations")).body;
     expect(list.items[0].aiLabel).toBe("AI aktif — agent terpasang · provider TIRUAN");
@@ -104,7 +104,7 @@ describe("@tahap-4 label AI agent terpasang: status mengikuti bukti penempatan, 
     const a = await x.w.login(x.w.adminA);
     const expectOff = async (state: string, noteHas: string) => {
       const d = await detail(a, conv);
-      expect(d.ai, state).toMatchObject({ status: "aktif", connected: false, real: false, state, label: AI_LABEL_BELUM_TERHUBUNG });
+      expect(d.ai, state).toMatchObject({ status: "aktif", connected: false, realConfigured: false, state, label: AI_LABEL_BELUM_TERHUBUNG });
       expect(d.ai.note, state).toContain(noteHas);
       expect(d.conversation.aiLabel, state).toBe(AI_LABEL_BELUM_TERHUBUNG);
     };
@@ -134,24 +134,27 @@ describe("@tahap-4 label AI agent terpasang: status mengikuti bukti penempatan, 
     expect((await detail(a, conv)).ai).toMatchObject({ connected: false, state: "tanpa_agent" });
   });
 
-  it("provider: tanpa kunci → tidak terhubung; OpenRouter asli menurut konfigurasi → real=true dan satu-satunya yang menyebut 'AI sungguhan'; mock + host resmi → tetap tiruan", async () => {
+  it("provider: tanpa kunci → tidak terhubung; OpenRouter resmi terkonfigurasi → realConfigured=true tetapi TIDAK menyatakan 'AI sungguhan'; mock + host resmi → tetap tiruan", async () => {
     const x = await world();
     await inbound({ text: "halo" });
     const conv = await convId(x.w.chA.id);
     const a = await x.w.login(x.w.adminA);
     setEnv({ AI_PROVIDER: "openrouter" });
     delete process.env.OPENROUTER_API_KEY;
-    expect((await detail(a, conv)).ai).toMatchObject({ connected: false, real: false, state: "provider_belum_siap" });
+    expect((await detail(a, conv)).ai).toMatchObject({ connected: false, realConfigured: false, state: "provider_belum_siap" });
     expect((await detail(a, conv)).ai.note).toContain("kunci provider AI belum diisi");
     setEnv({ OPENROUTER_API_KEY: KEY, OPENROUTER_BASE_URL: "http://127.0.0.1:9/api/v1" }); // mock server lokal
-    expect((await detail(a, conv)).ai).toMatchObject({ connected: true, real: false, state: "agent_tiruan" });
+    expect((await detail(a, conv)).ai).toMatchObject({ connected: true, realConfigured: false, state: "agent_tiruan" });
     delete process.env.OPENROUTER_BASE_URL; setEnv({}); // host resmi bawaan
     const nyata = (await detail(a, conv)).ai;
-    expect(nyata).toMatchObject({ connected: true, real: true, state: "agent_nyata", tone: "ok" });
-    expect(nyata.label).toBe("AI aktif — agent «Chelsea CONTOH» terpasang · provider OpenRouter");
+    expect(nyata).toMatchObject({ connected: true, realConfigured: true, state: "agent_nyata" });
+    expect(nyata.tone).toBeUndefined(); // tanpa bukti panggilan sukses tidak ada warna "ok"
+    expect(nyata.label).toBe("AI aktif — agent «Chelsea CONTOH» terpasang · dikonfigurasi memakai OpenRouter");
+    expect(nyata.note).toContain("belum tentu pernah berhasil menjawab");
     expect(nyata.note).toContain("bukan bukti uji nyata");
+    expect(`${nyata.label} ${nyata.note}`).not.toMatch(/sungguhan/i); // konfigurasi saja tidak pernah menyatakan AI sungguhan (AGENTS.md §3.7)
     setEnv({ AI_PROVIDER: "mock" }); // PERANGKAP: host bawaan resmi (isReal=true) tetapi provider tiruan ⇒ tidak boleh dianggap sungguhan (mock di production: lihat tes unit)
-    expect((await detail(a, conv)).ai).toMatchObject({ connected: true, real: false, state: "agent_tiruan" });
+    expect((await detail(a, conv)).ai).toMatchObject({ connected: true, realConfigured: false, state: "agent_tiruan" });
   });
 
   it("AI Off: label AI Off dan tanpa penjelasan 'terhubung'; status agent tetap dilaporkan sebagai bukti, bukan klaim", async () => {

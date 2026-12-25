@@ -39,7 +39,7 @@ type Detail = {
   contact: { id: string; publicRef: string; displayName: string | null; identities: { type: string; value: string }[] };
   leadSources: { sourceType: string | null; sourceId: string | null; sourceUrl: string | null; headline: string | null; at: string | null }[];
   otherChannels: Item[];
-  ai: { status: "aktif" | "off"; reason: string | null; version: number; boundaryAt: string | null; label: string; connected: boolean; real: boolean; state: string; note: string | null; tone: Badged };
+  ai: { status: "aktif" | "off"; reason: string | null; version: number; boundaryAt: string | null; label: string; connected: boolean; realConfigured: boolean; state: string; note: string | null; tone: Badged };
   window: { open: boolean; reason: string; closesAt: string | null; message: string };
   escalations: { id: string; kind: string; reason: string; routed: boolean; failure: string | null; team: string | null; summary: { fields: Record<string, string>; pemicu: string; status: string; tag: string; prioritas: string; catatan: string }; intro: { status: string; skipReason: string | null }; notify: { status: string; skipReason: string | null; n: number }[]; at: string | null }[];
   jobs: { id: string; kind: string; status: string; reason: string | null; aiVersion: number; at: string | null }[];

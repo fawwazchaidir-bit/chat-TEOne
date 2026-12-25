@@ -302,8 +302,8 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
       label: conv.aiStatus === "aktif" ? serving.label : aiLabel(conv.aiStatus, conv.aiOffReason),
       /** Bukti server: pipeline jawab terpasang di channel ini (flag + agent aktif berversi terbit + provider siap). BUKAN bukti uji nyata. */
       connected: serving.connected,
-      /** Provider yang melayani = OpenRouter asli menurut konfigurasi server. "AI sungguhan" hanya boleh dinyatakan bila true. */
-      real: serving.real,
+      /** KONFIGURASI server menunjuk OpenRouter resmi. Bukan bukti panggilan sukses: tidak boleh dipakai untuk menyatakan "AI sungguhan". */
+      realConfigured: serving.realConfigured,
       state: serving.state,
       /** Penjelasan untuk panel (hanya bermakna saat AI Aktif). */
       note: conv.aiStatus === "aktif" ? serving.note : null,
