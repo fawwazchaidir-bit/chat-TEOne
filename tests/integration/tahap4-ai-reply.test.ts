@@ -495,10 +495,12 @@ describe("@tahap-4 pipeline jawab: tengah jalan, eskalasi model, galat model, ur
     expect(answerSends()).toHaveLength(0);
   });
   it("model memutuskan eskalasi (alasan dikenal/tidak dikenal) → tidak ada pesan, AI Off 'eskalasi', alasan + ringkasan tercatat (routing/notifikasi/pengantar = butir 12)", async () => {
-    for (const [alasan, want] of [["minta_manusia", "eskalasi_model:minta_manusia"], ["alasan_ngawur", "eskalasi_model:default"]] as const) {
+    // G4I-05 (ADR-0042 §4): kasus `alasan_ngawur` dulu memakai kalimat permintaan manusia dan mengharapkan `default`; kini KODE menaikkan alasan lemah itu menjadi `minta_manusia` (itu perilaku baru yang diminta G4I-05, diuji
+    // di tahap4-g4i-05-penanda-eskalasi). Cakupan lama "alasan tidak dikenal → default" dipertahankan dengan kalimat tanpa penanda; asersi (`default`, AI Off, audit, ringkasan) TIDAK diubah.
+    for (const [alasan, want, teks] of [["minta_manusia", "eskalasi_model:minta_manusia", "saya mau bicara dengan manusia"], ["alasan_ngawur", "eskalasi_model:default", "ada pelatihan di luar kota atau tidak ya"]] as const) {
       await resetDb(); mock.reset();
       const x = await world();
-      const { conv, job } = await ask(x, "saya mau bicara dengan manusia");
+      const { conv, job } = await ask(x, teks);
       const p = prov(() => eskalasi(alasan, "Pelanggan Budi dari Hotel Uji minta manusia"));
       await fast(job!);
       expect(await run(job!, p.provider), alasan).toMatchObject({ status: "ditahan", reason: want });

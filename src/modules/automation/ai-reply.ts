@@ -27,6 +27,7 @@ import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { decideReply } from "./ai-decide";
 import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
+import { flagAiReplyOutcome, flagUnanswered } from "./job-review";
 import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
@@ -176,6 +177,18 @@ async function cancelSuperseded(job: Job) {
 const holdLampiran = (job: Job, jenis: string[], extra: Record<string, unknown> = {}) =>
   holdForAdmin(job, "lampiran", { lampiran: jenis, ...extra }, { ringkasan: `Pelanggan mengirim ${jenis.join(", ")}. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.` });
 
+/**
+ * G4I-07 (ADR-0041): job `ai_reply` yang berakhir TANPA jawaban terkirim karena kill switch, kegagalan kirim, atau hasil kirim tidak pasti meninggalkan tanda "perlu ditinjau" pada percakapan
+ * (alasan jelas; terlihat di filter inbox). Status AI TIDAK berubah dan TIDAK ada pengiriman ulang. Tanda tidak menimpa tanda lain dan hanya ditulis bila AI masih Aktif. Kegagalan menulis tanda
+ * tidak boleh mengubah status job (hanya pelengkap) dan dicatat di audit (`error: true`) tanpa isi chat. Penandaan ada di `job-review.ts` (dipakai juga oleh penyapu `jobs.ts`; G4I07-R01).
+ * Membatalkan job; bila sebabnya kill switch, pelanggan yang belum dijawab ditandai "perlu ditinjau".
+ */
+async function cancelUnanswered(job: Job, reason: string) {
+  const res = await cancelJob(job, reason);
+  if (reason.startsWith("kill_switch")) await flagUnanswered(job, REVIEW_REASON.tidakTerjawabKillSwitch, reason);
+  return res;
+}
+
 const mergePayload = (jobId: string, patch: Record<string, unknown>) =>
   getDb().update(automationJobs).set({ payload: sql`${automationJobs.payload} || ${JSON.stringify(patch)}::jsonb` }).where(eq(automationJobs.id, jobId));
 
@@ -186,7 +199,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (!(await isFeatureEnabled("ai_answers"))) return await cancelJob(job, "fitur_mati");
     // ── Sebelum model: pemeriksaan #1–#8 + D-29 (hasil usang tidak dibuat) ──
     const pre = await checkPreconditions(getDb(), job, p, false, now);
-    if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelJob(job, pre.reason);
+    if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelUnanswered(job, pre.reason);
     // Pesan yang lebih baru sudah menunggu jawaban: job ini digantikan (satu jawaban dengan seluruh konteks; tidak menjawab dua kali). Hanya pesan yang bisa dijawab dan layak (G4I-01/02).
     if (await newerAnswerableExists(getDb(), pre.conv, [pre.trigger.id], now())) return await cancelSuperseded(job);
     // D-51 (G4I-02): rentetan pesan yang menunggu jawaban memuat lampiran (foto, dokumen, video, suara, lokasi, kontak, jenis belum didukung) ⇒ KODE meneruskan ke tim
@@ -260,7 +273,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       // G4I-06 B1: data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan karena kartu tidak sah, sejajar dengan jalur `d.kind === "tahan"` di atas (ADR-0036);
       // kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
       if (st.reason.startsWith("kartu_tidak_aktif:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
-      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelJob(job, st.reason);
+      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelUnanswered(job, st.reason); // G4I-06 (kartu_tidak_aktif: extra) + G4I-07 (kill switch di titik komit ditandai)
     }
 
     // ── Panggilan Meta: tepat satu kali; kill switch diperiksa LAGI tepat sebelum kirim ──
@@ -273,12 +286,33 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (d.gate && res.status === "gagal") await revertGateRequest(conversationId).catch(() => undefined);
     const status = res.status === "belum_pasti" ? "belum_pasti" : res.status === "gagal" ? (res.errorCategory === "kill_switch" ? "dibatalkan" : "gagal") : "selesai";
     await setJob(job.id, { status, statusReason: res.errorCategory ?? null });
+    // G4I-07: kill switch tepat sebelum kirim, kirim ditolak/gagal, atau hasil tidak pasti ⇒ pelanggan belum (pasti) dijawab: tandai "perlu ditinjau" (tanpa retry, tanpa ubah status AI).
+    await flagAiReplyOutcome(job, status, res.errorCategory ?? null, "pekerja");
     return { status, reason: res.errorCategory ?? undefined };
   } catch (e) {
-    // Tidak ada percobaan ulang buta: kegagalan tak terduga sebelum pesan tercatat ⇒ job `gagal` (admin melihat percakapan tanpa jawaban). Pesan yang sudah tercatat ditangani rekonsiliasi.
-    await setJob(job.id, { status: "gagal", statusReason: `galat:${safeErrorLabel(e)}` });
-    return { status: "galat", reason: safeErrorLabel(e) };
+    // Tidak ada percobaan ulang buta. G4I07-R03: galat tak terduga dapat datang SESUDAH pesan jawaban dicatat (mis. galat DB pada `settle` setelah Meta menerima pesan, atau pada `setJob` pasca-kirim),
+    // saat pelanggan mungkin SUDAH menerima jawabannya. Status `gagal` + tanda `kirim_gagal` ("belum dijawab") hanya boleh bila TERBUKTI belum ada pesan keluar; bila sudah tercatat (atau bukti tidak
+    // dapat dibaca) hasilnya TIDAK PASTI: tanda `kirim_belum_pasti`, status job TIDAK ditimpa (tetap `dikirim`; penyapu/rekonsiliasi menyelaraskannya dengan bukti pesan).
+    const label = safeErrorLabel(e);
+    if ((await outboundRecorded(job)) === "tidak_ada") {
+      await setJob(job.id, { status: "gagal", statusReason: `galat:${label}` });
+      await flagUnanswered(job, REVIEW_REASON.kirimGagal, `galat:${label}`); // G4I-07: admin melihat penanda di daftar inbox, bukan hanya status job
+    } else {
+      await flagUnanswered(job, REVIEW_REASON.kirimBelumPasti, `galat_sesudah_pencatatan:${label}`);
+    }
+    return { status: "galat", reason: label };
   }
+}
+
+/** Bukti pesan keluar job ini (G4I07-R03): `ada` = job menyimpan `outbound_message_id` atau baris pesan berkunci `job-<id>` ada; `tidak_ada` = DIBACA dan terbukti belum ada; `tidak_diketahui` = bukti tidak dapat dibaca (diperlakukan seperti `ada`). */
+async function outboundRecorded(job: Job): Promise<"ada" | "tidak_ada" | "tidak_diketahui"> {
+  try {
+    const db = getDb();
+    const [j] = await db.select({ out: automationJobs.outboundMessageId }).from(automationJobs).where(eq(automationJobs.id, job.id));
+    if (j?.out) return "ada";
+    const [m] = await db.select({ id: messages.id }).from(messages).where(eq(messages.idempotencyKey, `job-${job.id}`));
+    return m ? "ada" : "tidak_ada";
+  } catch { return "tidak_diketahui"; }
 }
 
 /** Dipanggil subscriber pesan pelanggan: membuat job `ai_reply` bila channel punya agent aktif + versi terbit dan pesan datang SETELAH penempatan. Idempoten (UNIQUE kind+pesan). */
