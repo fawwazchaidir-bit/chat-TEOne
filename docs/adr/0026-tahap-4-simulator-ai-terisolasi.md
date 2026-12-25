@@ -1,6 +1,7 @@
 # ADR-0026 — Tahap 4: simulator AI terisolasi (butir 13)
 
-- **Status:** Diusulkan · menunggu audit independen · **tanpa migrasi** · tidak mengubah kontrak inti (AGENTS.md §6)
+- **Status:** Berlaku di `main` (kode sudah di-merge); sudah tercakup audit independen Gate 4 (sesi terpisah, 24 Des 2026, rekomendasi **TAHAN**); pemilik mencatat Gate 4 **LANJUT TERBATAS** (24 Des 2026; D-50, D-52) — **belum diterima penuh** · **tanpa migrasi** · tidak mengubah kontrak inti (AGENTS.md §6). Diperbarui 25 Des 2026 (G4I-22); sebelumnya: Diusulkan · menunggu audit independen.
+- **Catatan status (25 Des 2026; G4I-22):** bukti = **terbukti simulasi** (provider tiruan, PostgreSQL nyata, mock Graph); perilaku nyata **belum terbukti**: pemakaian simulator oleh pemilik di staging (U14) tidak punya bukti di repository (`docs/reports/tahap-4.md` §3 baris 19; audit 24 Des CCP 4.7 hanya simulasi). Temuan G4I yang menyentuh ADR ini: **tidak ada**. Catatan audit: simulator tidak menjalankan gerbang D-48 (batas yang diakui di ADR-0036). Isi ADR ini **tidak diubah**.
 - **Menerapkan:** prompt Tahap 4 §14 ("0 efek ke WhatsApp, status chat, label, pipeline, follow-up"), D-40 (pemanggil provider baru hanya setelah butir 8+9 merged dan diaudit — terpenuhi), D-18/§9 (tanpa isi chat di audit), AGENTS.md §3.5 (tanpa data pelanggan asli)
 - **Diubah sebagian oleh:** [ADR-0027](0027-tahap-4-pembatas-simulator-dan-izin-global.md) — izin `ai.simulator` kini **global** (butir 6), pembatas pemakaian simulator, dan koreksi atas "Jujur & terbatas" butir 3 (penjaga biaya bersama juga menyalakan kill switch `ai_reply`)
 - **Bertumpuk di:** ADR-0022/0023 (pipeline jawab dan penjaga keluaran), ADR-0024 (eskalasi), ADR-0025 (notifikasi)
