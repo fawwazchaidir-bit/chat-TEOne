@@ -1,6 +1,10 @@
 /**
  * Golden E2E Tahap 4 butir 3 — Kartu Program & Jadwal Aktif (SIMULASI): server produksi sungguhan + browser sungguhan + database sungguhan.
  * TIDAK ada Meta, TIDAK ada AI (AI belum memakai kartu/jadwal). Data sintetis "CONTOH". Hasil di sini tidak membuktikan perilaku dengan data nyata pemilik.
+ *
+ * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; urutan alfabet): berkas ini mengasersi hitungan ABSOLUT tabel `program_cards` (0) dan `program_batches` (0 → 1) pada database E2E yang dipakai bersama.
+ * Spec yang menyemai kartu/jadwal (golden-g4-ai.spec.ts, G4I-11) HARUS berjalan SESUDAH berkas ini dan seed-nya tidak dibersihkan; jangan mengganti nama spec penyemai menjadi nama yang berurutan lebih awal
+ * daripada "g4-kartu-jadwal", dan jangan menambah spec penyemai kartu/jadwal yang berurutan sebelumnya.
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -50,6 +54,7 @@ test.describe("@tahap-4 G4-kartu (SIMULASI) impor kartu dan jadwal: pratinjau, p
     await page.getByLabel("Isi kartu (tempel atau pilih berkas)").fill(CARD);
     await page.getByRole("button", { name: "Periksa (tidak menyimpan)" }).click();
     await expect(page.getByText("Pratinjau: Kartu baru (disimpan sebagai draft)")).toBeVisible();
+    // Hitungan ABSOLUT pada tabel bersama: bergantung pada urutan berkas (lihat komentar di atas berkas).
     expect(await count("program_cards")).toBe(0); // pratinjau tidak menulis
     await page.getByRole("button", { name: "Terapkan impor" }).click();
     await expect(page.getByText("Impor diterapkan.")).toBeVisible();

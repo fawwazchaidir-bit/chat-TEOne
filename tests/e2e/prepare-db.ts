@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
-import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_WABA, FIXTURE_FILE } from "./env";
+import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_G4_CUSTOMER, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_WABA, FIXTURE_FILE } from "./env";
 
 export const E2E_SA = { email: "superadmin@e2e.contoh.test", name: "Super Admin E2E", password: "Sandi-E2E-Super-Admin-1" };
 export const E2E_KEMITRAAN = { email: "kemitraan@e2e.contoh.test", name: "Penguji Kemitraan E2E", password: "Sandi-E2E-Kemitraan-Uji-1" };
@@ -57,6 +57,7 @@ export async function prepareE2eDatabase() {
   await d.insert(featureFlagOverrides).values({ key: "whatsapp_connector", enabled: true });
   await d.insert(channelConnections).values({ channelId: kem.id, wabaId: E2E_WABA, phoneNumberId: E2E_PHONE_ID });
   await d.insert(testRecipients).values({ label: "Peserta uji E2E", identityValue: E2E_CUSTOMER });
+  await d.insert(testRecipients).values({ label: "Peserta uji G4 E2E", identityValue: E2E_G4_CUSTOMER }); // G4I-11: spec golden-g4-ai.spec.ts
   // S-12: channel coexistence tersendiri + pemetaan + penerima uji. Flag `history_sync` SENGAJA tidak dinyalakan di sini (spec menyalakan lalu mematikannya).
   // Bootstrap CLI hanya berlaku SEKALI (Super Admin pertama); Super Admin kedua khusus uji dibuat langsung (tanpa 2FA: spec mendaftarkannya lewat UI).
   await d.insert(users).values({ email: E2E_SYNC_SA.email, name: E2E_SYNC_SA.name, passwordHash: await hashPassword(E2E_SYNC_SA.password), isSuperAdmin: true, mustChangePassword: false });
