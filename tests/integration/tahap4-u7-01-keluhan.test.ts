@@ -127,8 +127,11 @@ describe("@tahap-4 U7-01 kriteria 3: alasan prioritas tidak pernah ditimpa walau
 describe("@tahap-4 U7-01 GA-02: klasifikasi hanya berdasarkan pesan yang SEDANG dijawab, bukan riwayat lama", () => {
   it("keluhan di pesan LAMA yang sudah dijawab + pesan baru tanpa keluhan ⇒ alasan model tidak ditimpa", async () => {
     await buildWorld();
+    // G4I-05 (ADR-0042 §4): keluhan + model `jawab` kini dieskalasi KODE (dulu dijawab biasa: status "selesai"). Setup riwayat diubah agar tetap membuktikan hal yang sama: keluhan LAMA yang sudah ditangani (eskalasi),
+    // admin mengaktifkan AI kembali, lalu pesan baru TANPA keluhan; klasifikasi hanya memakai pesan yang SEDANG dijawab. Asersi inti (tanpa `alasanModel`, `bantuan_pendaftaran` tetap, prompt) TIDAK diubah.
     const t1 = await turn(() => jawab("Mohon maaf atas ketidaknyamanannya. Boleh sebutkan nama kelasnya?"), KELUHAN);
-    expect(t1.r).toMatchObject({ status: "selesai" });
+    expect(t1.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:keluhan" });
+    await ownerQuery("update conversations set ai_status='aktif', ai_off_reason=null, ai_version = ai_version + 1, ai_boundary_at = now() - interval '10 minutes' where id=$1", [t1.conv]);
     mock.reset();
     const t2 = await turn(() => eskalasi("bantuan_pendaftaran"), "Boleh minta link pendaftarannya?");
     expect(t2.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:bantuan_pendaftaran" });
