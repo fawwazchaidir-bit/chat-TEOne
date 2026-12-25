@@ -8,8 +8,8 @@ export { CONFIG_SCHEMA, ESCALATION_REASONS, MODEL_ESCALATION_REASONS, eskalasiFr
 export type { AgentConfigV1, EscalationReason, ParsedConfig, PublishCheck } from "./config";
 export { DEFAULT_MAX_TURNS, minimizeRequest, redactText, type MinimizeReport, type RedactionCounts } from "./privacy";
 export { acknowledgeTrip, getBudgetHeadroom, getBudgetStatus, getOpenTrip, listTrips, resolveTrip, tripBudget, TRIP_LABEL, type BudgetHeadroom, type BudgetStatus, type TripReason, type TripRow } from "./budget-trip";
-export { ERROR_LABEL, PROVIDER_ERRORS, createMockProvider, createOpenRouterProvider, getProvider, getProviderInfo, resolveModel, runCompletion, summarizeRuns } from "./provider";
-export type { ProviderInfo } from "./provider";
+export { ERROR_LABEL, PROVIDER_ERRORS, createMockProvider, createOpenRouterProvider, describeServingProvider, getProvider, getProviderInfo, resolveModel, runCompletion, summarizeRuns } from "./provider";
+export type { ProviderInfo, ServingProvider } from "./provider";
 export type { AiProvider, ChatMessage, CompletionRequest, CompletionResult, ProviderErrorCategory, RunInput, RunOutcome, RunSummary, SourceVersionRef, Usage } from "./provider";
 export { assertSimulatorQuota, evaluateSimulatorQuota, readSimulatorQuota, type SimulatorQuota } from "./simulator-quota";
 export { countFailedEscalations, countUnnotifiedEscalations } from "./escalation-alerts";
