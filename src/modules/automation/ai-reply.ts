@@ -207,7 +207,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     const ctx = await buildContext(rt, pre.conv.id, now());
 
     // ── Keputusan (ai-decide.ts; dipakai bersama simulator): model → penjaga keluaran → brief/tautan oleh kode → pemeriksaan akhir ──
-    const d = await decideReply({ rt, ctx, provider: deps.provider, now: now(), purpose: "jawab", onRun: (patch) => mergePayload(job.id, patch) });
+    const d = await decideReply({ rt, ctx, provider: deps.provider, now: now(), clock: now, purpose: "jawab", onRun: (patch) => mergePayload(job.id, patch) }); // `clock`: jam terbaru untuk membaca ulang baris jadwal sesudah panggilan perbaikan (G4I-06 R1)
     if (d.kind === "batas_biaya") return await cancelJob(job, "batas_biaya");
     // Data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan; kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
     if (d.kind === "tahan") { await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false); return await holdForAdmin(job, d.reason, d.extra, d.model); } // ringkasan model HANYA ke ai_escalations.summary, tidak ke audit (AGENTS §9)
@@ -232,7 +232,8 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
         return { stop: { reason: "lampiran", action: "tahan", lampiran: jenis } };
       }
       // G4I-06 (kontrak #6): kartu yang dipakai jawaban dinilai ulang pada keadaan terbaru (diarsipkan/nonaktif/versi terbit berganti/dicabut dari agent selama model berjalan) ⇒ jawaban ditahan
-      // dan dieskalasi (bukan dikirim, bukan dibuang diam-diam): harga/tautan/persyaratan program yang baru dihentikan tidak boleh sampai ke pelanggan. Sama seperti baris jadwal, yang sudah dibaca SESUDAH model.
+      // dan dieskalasi (bukan dikirim, bukan dibuang diam-diam): harga/tautan/persyaratan program yang baru dihentikan tidak boleh sampai ke pelanggan. Baris jadwal TIDAK dinilai di sini: `decideReply`
+      // membacanya sesudah panggilan model PERTAMA dan membacanya ulang sesudah panggilan perbaikan gaya (R1); perubahan sesudah itu (milidetik hingga detik, sampai transaksi ini) adalah batas ADR-0040 §5 dan §7.6.
       if (d.card) {
         const why = await cardUnavailableReason(tx, rt.agentId, d.card);
         if (why) return { stop: { reason: `kartu_tidak_aktif:${why}`, action: "tahan", extra: { cardId: d.card.cardId, kartuVersi: d.card.versionNo } } };
@@ -256,6 +257,9 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       const st = decisionTx.stop;
       if (st.reason === "digantikan_pesan_baru") return await cancelSuperseded(job);
       if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
+      // G4I-06 B1: data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan karena kartu tidak sah, sejajar dengan jalur `d.kind === "tahan"` di atas (ADR-0036);
+      // kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
+      if (st.reason.startsWith("kartu_tidak_aktif:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
       return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelJob(job, st.reason);
     }
 
