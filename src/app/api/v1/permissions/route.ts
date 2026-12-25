@@ -1,4 +1,5 @@
 import { apiFull } from "@/lib/http";
-import { PERMISSIONS } from "@/modules/roles-permissions/registry";
+import { permissionsForUi } from "@/modules/roles-permissions/feature-state";
 
-export const GET = apiFull(async () => ({ items: PERMISSIONS }));
+/** Daftar izin. Izin yang fiturnya dibungkus feature flag membawa `feature` + `featureEnabled` (dihitung server saat ini); field lama tidak berubah. */
+export const GET = apiFull(async () => ({ items: await permissionsForUi() }));
