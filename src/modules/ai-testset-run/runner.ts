@@ -140,7 +140,7 @@ export async function runTestset(cfg: RunConfig, deps: RunDeps): Promise<RunSumm
     const stop = await gate();
     if (stop) { sum.stopped = stop; log(`Berhenti: ${stop} (ulangan ${rep}, model ${model}, soal ${c.id}).`); return sum; }
     const ctx = await ctxFor(c);
-    const d = await decideReply({ rt, ctx, now: cfg.now, purpose: "set_uji", model, provider: cfg.provider, ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}) });
+    const d = await decideReply({ rt, ctx, now: cfg.now, purpose: "set_uji", model, provider: cfg.provider, ...(c.paket === "FIKTIF" ? { offerRows: fiktif.rows } : {}), ...(c.riwayat.trim() && !NEW_CHAT.test(c.riwayat) ? { extraCustomerTexts: [c.riwayat] } : {}) });
     if (d.kind === "batas_biaya") { sum.stopped = "batas_biaya"; log(`Berhenti: penjaga biaya menolak panggilan (soal ${c.id}).`); return sum; }
     // Galat provider/jaringan BUKAN hasil model: tidak disimpan (resume mengulang soal ini), tidak dibebani biaya perkiraan; beruntun ⇒ berhenti.
     if (d.kind === "tahan" && d.reason.startsWith("galat_model:") && d.served === null) {
