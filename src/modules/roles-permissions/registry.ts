@@ -1,6 +1,13 @@
+import type { FeatureKey } from "@/modules/feature-flags";
+
+/** Feature flag yang membungkus seluruh fitur Tahap 5 (label, aturan label, pipeline, laporan, ekspor; ADR-0012). */
+const FLAG_TAHAP_5 = "labels_pipelines" as const satisfies FeatureKey;
+
 /**
  * Registri izin. Izin = AKSI + CAKUPAN. `channelScoped` menentukan apakah izin dapat dibatasi ke channel tertentu.
  * `available: false` → fiturnya belum dibuat; UI wajib menandai "Belum tersedia" (AGENTS.md §4).
+ * `feature` (opsional; G5-06) → fiturnya SUDAH dibuat tetapi dibungkus feature flag. Ini HANYA metadata untuk UI: selama flag mati UI peran menandai izin itu "Fitur belum menyala"
+ * (nilai flag dihitung server saat render/respons: `feature-state.ts`). Ia TIDAK mengubah `available`, siapa boleh diberi izin, semantik grant/deny, maupun penegakan di server (flag mati → API fiturnya menjawab 404).
  */
 export const PERMISSIONS = [
   { key: "user.manage", label: "Kelola pengguna", channelScoped: false, available: true },
@@ -15,11 +22,11 @@ export const PERMISSIONS = [
   { key: "quickreply.manage", label: "Kelola balasan cepat", channelScoped: true, available: true },
   { key: "agent.manage", label: "Kelola agent", channelScoped: true, available: true },
   { key: "knowledge.manage", label: "Kelola knowledge", channelScoped: true, available: true },
-  { key: "label.manage", label: "Kelola definisi label (nama, warna, arsip)", channelScoped: true, available: true },
-  { key: "pipeline.manage", label: "Kelola definisi pipeline, status, alasan gagal & kategori keluhan", channelScoped: true, available: true },
+  { key: "label.manage", label: "Kelola definisi label (nama, warna, arsip)", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "pipeline.manage", label: "Kelola definisi pipeline, status, alasan gagal & kategori keluhan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "template_followup.manage", label: "Kelola template & follow-up", channelScoped: true, available: false },
-  { key: "report.view", label: "Lihat laporan", channelScoped: true, available: true },
-  { key: "data.export", label: "Ekspor data (CSV)", channelScoped: true, available: true },
+  { key: "report.view", label: "Lihat laporan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "data.export", label: "Ekspor data (CSV)", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "audit.view", label: "Lihat audit", channelScoped: false, available: true },
   // Tahap 2 (ADR-0004): alat uji integrasi WhatsApp — izin khusus, bercakupan channel.
   { key: "integration.test", label: "Alat uji integrasi WhatsApp", channelScoped: true, available: true },
@@ -48,15 +55,15 @@ export const PERMISSIONS = [
   // lihat aturan=`labelrule.view` · kelola dan aktifkan aturan=`labelrule.manage` · simulasi aturan=`labelrule.simulate` · lihat pipeline=`pipeline.view` · buat data=`pipeline.create` ·
   // ubah data=`pipeline.update` · arsipkan data=`pipeline.archive` · kelola definisi pipeline dan status=`pipeline.manage` (sudah ada; GLOBAL) · lihat laporan=`report.view` (prompt: "laporan.lihat") ·
   // ekspor data=`data.export` (prompt: "data.ekspor"). Izin bercakupan channel diperiksa terhadap channel percakapan/aturan/data; definisi global dan data tanpa channel memerlukan cakupan SEMUA channel.
-  { key: "label.view", label: "Lihat label", channelScoped: true, available: true },
-  { key: "label.apply", label: "Tambah/hapus label di chat", channelScoped: true, available: true },
-  { key: "labelrule.view", label: "Lihat aturan label otomatis", channelScoped: true, available: true },
-  { key: "labelrule.manage", label: "Kelola & aktifkan aturan label otomatis", channelScoped: true, available: true },
-  { key: "labelrule.simulate", label: "Simulasi aturan label", channelScoped: true, available: true },
-  { key: "pipeline.view", label: "Lihat pipeline", channelScoped: true, available: true },
-  { key: "pipeline.create", label: "Buat data pipeline", channelScoped: true, available: true },
-  { key: "pipeline.update", label: "Ubah data pipeline", channelScoped: true, available: true },
-  { key: "pipeline.archive", label: "Arsipkan data pipeline", channelScoped: true, available: true },
+  { key: "label.view", label: "Lihat label", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "label.apply", label: "Tambah/hapus label di chat", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "labelrule.view", label: "Lihat aturan label otomatis", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "labelrule.manage", label: "Kelola & aktifkan aturan label otomatis", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "labelrule.simulate", label: "Simulasi aturan label", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "pipeline.view", label: "Lihat pipeline", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "pipeline.create", label: "Buat data pipeline", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "pipeline.update", label: "Ubah data pipeline", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
+  { key: "pipeline.archive", label: "Arsipkan data pipeline", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   // Hanya Super Admin yang dapat memberikan izin ini (UI kill switch khusus Super Admin — Tahap 1 §12).
   { key: "killswitch.manage", label: "Kelola kill switch", channelScoped: false, available: true, superAdminOnlyGrant: true },
 ] as const satisfies readonly PermissionMeta[];
@@ -67,6 +74,7 @@ export type PermissionMeta = {
   channelScoped: boolean;
   available: boolean;
   superAdminOnlyGrant?: boolean;
+  feature?: FeatureKey;
 };
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
 
