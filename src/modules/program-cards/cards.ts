@@ -74,7 +74,9 @@ export async function applyCardImport(tx: Executor, actor: Actor, p: ParsedCard,
     } else {
       const [m] = await tx.select({ n: sql<number>`coalesce(max(${programCardVersions.versionNo}), 0)::int` }).from(programCardVersions).where(eq(programCardVersions.programCardId, cardId));
       versionNo = (m?.n ?? 0) + 1;
-      await tx.insert(programCardVersions).values({ programCardId: cardId, versionNo, status: "draft", createdBy: actor.by, ...values });
+      // Persyaratan untuk pelanggan (diisi pemilik lewat editor kartu; impor hanya membawa `source_text`) diwarisi dari versi terakhir agar impor ulang tidak menghapusnya.
+      const [prev] = await tx.select({ requirements: programCardVersions.requirements }).from(programCardVersions).where(eq(programCardVersions.programCardId, cardId)).orderBy(desc(programCardVersions.versionNo)).limit(1);
+      await tx.insert(programCardVersions).values({ programCardId: cardId, versionNo, status: "draft", createdBy: actor.by, requirements: prev?.requirements ?? null, ...values });
     }
   }
   await writeAudit(tx, { ...actor.audit, action: "programcard.imported", objectType: "program_card", objectId: cardId, metadata: { code: p.code, action: plan.action, versionNo, codes: p.codes.length, fileName: safeFileName(fileName), placeholders: p.placeholderCount } });
@@ -92,9 +94,15 @@ export async function importCard(ctx: Ctx, input: { fileName?: string; text: str
   const c = parsed.card;
   const view = { code: c.code, name: c.name, programType: c.programType, priceRule: c.priceRule, codes: c.codes, sourceVersion: c.sourceVersion, reviewDueOn: c.reviewDueOn, placeholderCount: c.placeholderCount };
   const plan = await planCardImport(getDb(), c);
-  if (input.dryRun || plan.conflicts.length > 0) return { ok: true, applied: false, action: plan.action, conflicts: plan.conflicts, warnings: parsed.warnings, card: view };
+  const warnings = [...parsed.warnings];
+  if (plan.cardId && (plan.action === "versi_baru" || plan.action === "draft_diperbarui")) {
+    // Persyaratan untuk pelanggan tidak berasal dari berkas impor: ia diwarisi dari versi sebelumnya dan TIDAK ikut berubah bila teks kartu berubah. Ingatkan pemilik meninjaunya sebelum menerbitkan.
+    const [prev] = await getDb().select({ requirements: programCardVersions.requirements }).from(programCardVersions).where(eq(programCardVersions.programCardId, plan.cardId)).orderBy(desc(programCardVersions.versionNo)).limit(1);
+    if (prev?.requirements?.trim()) warnings.push("Kolom \"Persyaratan untuk pelanggan\" diwarisi dari versi sebelumnya dan TIDAK diperbarui otomatis oleh impor; tinjau kolom itu di editor kartu sebelum menerbitkan.");
+  }
+  if (input.dryRun || plan.conflicts.length > 0) return { ok: true, applied: false, action: plan.action, conflicts: plan.conflicts, warnings, card: view };
   const r = await getDb().transaction((tx) => applyCardImport(tx, actorOf(ctx), c, input.fileName ?? "berkas.md"));
-  return { ok: true, applied: true, action: r.action, conflicts: [], warnings: parsed.warnings, card: view, cardId: r.cardId, versionNo: r.versionNo };
+  return { ok: true, applied: true, action: r.action, conflicts: [], warnings, card: view, cardId: r.cardId, versionNo: r.versionNo };
 }
 
 // ───────────── daftar dan detail ─────────────
@@ -205,13 +213,16 @@ export async function createCard(ctx: Ctx, i: CardInput) {
   });
 }
 
-export type DraftPatch = { name?: string; programType?: ProgramType; priceRule?: PriceRule | null; reviewDueOn?: string | null; sourceText?: string | null; sourceVersion?: string | null };
+/** `requirements` = teks persyaratan untuk PELANGGAN yang disisipkan KODE apa adanya saat model memilih `sertakan_persyaratan` (G4I-03; kosong ⇒ AI mengeskalasi `di_luar_knowledge`). Bukan instruksi untuk AI: instruksi tetap di `sourceText`. */
+export const REQUIREMENTS_MAX = 2000;
+export type DraftPatch = { name?: string; programType?: ProgramType; priceRule?: PriceRule | null; reviewDueOn?: string | null; sourceText?: string | null; sourceVersion?: string | null; requirements?: string | null };
 
 /** Mengubah draft. Bila belum ada draft, draft BARU dibuat sebagai salinan versi terbit (versi terbit tidak pernah diubah langsung). */
 export async function updateCardDraft(ctx: Ctx, cardId: string, patch: DraftPatch) {
   await gate(ctx, "manage");
   if (patch.name !== undefined && (!patch.name.trim() || patch.name.length > 200)) throw badRequest("Nama kartu wajib diisi (maks. 200 karakter).", undefined, "VALIDATION_ERROR");
   if (patch.sourceText != null && patch.sourceText.length > 300_000) throw badRequest("Isi kartu melebihi 300000 karakter.", undefined, "VALIDATION_ERROR");
+  if (patch.requirements != null && patch.requirements.length > REQUIREMENTS_MAX) throw badRequest(`Persyaratan melebihi ${REQUIREMENTS_MAX} karakter.`, undefined, "VALIDATION_ERROR");
   const actor = actorOf(ctx);
   return getDb().transaction(async (tx) => {
     const [card] = await tx.select().from(programCards).where(eq(programCards.id, cardId)).for("update");
@@ -224,6 +235,7 @@ export async function updateCardDraft(ctx: Ctx, cardId: string, patch: DraftPatc
       ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.programType !== undefined ? { programType: patch.programType } : {}),
       ...(patch.priceRule !== undefined ? { priceRule: patch.priceRule } : {}), ...(patch.reviewDueOn !== undefined ? { reviewDueOn: patch.reviewDueOn } : {}),
       ...(patch.sourceText !== undefined ? { sourceText: patch.sourceText } : {}), ...(patch.sourceVersion !== undefined ? { sourceVersion: patch.sourceVersion } : {}),
+      ...(patch.requirements !== undefined ? { requirements: patch.requirements?.trim() || null } : {}),
     };
     let versionNo: number;
     if (draft) {
@@ -234,7 +246,7 @@ export async function updateCardDraft(ctx: Ctx, cardId: string, patch: DraftPatc
       if (!base) throw conflict("TANPA_VERSI", "Kartu belum punya versi.");
       versionNo = (versions[0]?.versionNo ?? 0) + 1;
       await tx.insert(programCardVersions).values({
-        programCardId: cardId, versionNo, status: "draft", name: base.name, category: base.category, mode: base.mode, location: base.location, programType: base.programType, priceRule: base.priceRule,
+        programCardId: cardId, versionNo, status: "draft", name: base.name, category: base.category, mode: base.mode, location: base.location, requirements: base.requirements, programType: base.programType, priceRule: base.priceRule,
         sourceVersion: base.sourceVersion, sourceUpdatedOn: base.sourceUpdatedOn, reviewDueOn: base.reviewDueOn, sourceText: base.sourceText, sourceName: base.sourceName,
         createdBy: actor.by, changeNote: `Draft dari versi ${base.versionNo}`, ...set,
       });

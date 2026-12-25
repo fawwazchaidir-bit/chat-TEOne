@@ -7,7 +7,7 @@ type Card = {
   id: string; code: string; status: string; isSample: boolean; name: string | null; programType: string | null; priceRule: string | null; sourceVersion: string | null;
   reviewDueOn: string | null; reviewOverdue: boolean; placeholderCount: number; draftVersionNo: number | null; publishedVersionNo: number | null; codes: string[]; batches: { total: number; terbit: number };
 };
-type Version = { id: string; versionNo: number; status: string; name: string | null; programType: string | null; priceRule: string | null; sourceVersion: string | null; reviewDueOn: string | null; sourceText: string | null; sourceName: string | null };
+type Version = { id: string; versionNo: number; status: string; name: string | null; programType: string | null; priceRule: string | null; sourceVersion: string | null; reviewDueOn: string | null; sourceText: string | null; sourceName: string | null; requirements: string | null };
 type Detail = { card: { id: string; code: string; status: string; isSample: boolean }; codes: string[]; draft: Version | null; published: Version | null; history: { id: string; versionNo: number; status: string; sourceVersion: string | null }[]; reviewOverdue: boolean; publishProblems: string[] };
 type Report =
   | { ok: false; errors: string[]; warnings: string[]; applied: false }
@@ -24,7 +24,7 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
   const [fileName, setFileName] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [form, setForm] = useState({ name: "", programType: "TERJADWAL", priceRule: "", reviewDueOn: "", sourceVersion: "", sourceText: "" });
+  const [form, setForm] = useState({ name: "", programType: "TERJADWAL", priceRule: "", reviewDueOn: "", sourceVersion: "", sourceText: "", requirements: "" });
   const [nw, setNw] = useState({ code: "", name: "", programType: "TERJADWAL", priceRule: "", codes: "" });
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -41,12 +41,12 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
     if (!r.ok) { a.setError(r.error.message); return; }
     setDetail(r.data);
     const v = r.data.draft ?? r.data.published;
-    setForm({ name: v?.name ?? "", programType: v?.programType ?? "TERJADWAL", priceRule: v?.priceRule ?? "", reviewDueOn: v?.reviewDueOn ?? "", sourceVersion: v?.sourceVersion ?? "", sourceText: v?.sourceText ?? "" });
+    setForm({ name: v?.name ?? "", programType: v?.programType ?? "TERJADWAL", priceRule: v?.priceRule ?? "", reviewDueOn: v?.reviewDueOn ?? "", sourceVersion: v?.sourceVersion ?? "", sourceText: v?.sourceText ?? "", requirements: v?.requirements ?? "" });
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
-    await a.run("PATCH", `/api/v1/program-cards/${detail.card.id}`, { name: form.name, programType: form.programType, priceRule: form.priceRule || null, reviewDueOn: form.reviewDueOn || null, sourceVersion: form.sourceVersion || null, sourceText: form.sourceText }, { success: "Draft disimpan.", onOk: () => void open(detail.card.id) });
+    await a.run("PATCH", `/api/v1/program-cards/${detail.card.id}`, { name: form.name, programType: form.programType, priceRule: form.priceRule || null, reviewDueOn: form.reviewDueOn || null, sourceVersion: form.sourceVersion || null, sourceText: form.sourceText, requirements: form.requirements.trim() || null }, { success: "Draft disimpan.", onOk: () => void open(detail.card.id) });
   };
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -138,6 +138,7 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
           <h2 style={{ marginTop: 0 }}>{detail.card.code} {detail.card.isSample && <Badge kind="sample">CONTOH</Badge>}</h2>
           <p className="small">KODE jadwal: <span className="mono">{detail.codes.join(", ") || "—"}</span> · Riwayat: {detail.history.map((h) => `v${h.versionNo} ${h.status}`).join(" · ")}</p>
           {detail.reviewOverdue && <Notice kind="warn">Tanggal tinjau ulang sudah lewat — kartu perlu ditinjau.</Notice>}
+          {!(detail.draft ?? detail.published)?.requirements?.trim() && detail.card.status !== "diarsipkan" && (detail.draft ?? detail.published)?.programType !== "JOB_B2B" && <Notice kind="warn">Persyaratan untuk pelanggan belum diisi: bila pelanggan menanyakan persyaratan, AI tidak menjawab dan meneruskannya ke admin.</Notice>}
           {detail.publishProblems.length > 0 && <Notice kind="warn"><strong>Draft belum dapat diterbitkan:</strong><ul>{detail.publishProblems.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
           {canManage && detail.card.status !== "diarsipkan" ? (
             <form onSubmit={save} aria-label="Ubah draft kartu">
@@ -151,6 +152,9 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
                 <div><label htmlFor="dk-ver">Versi kartu sumber</label><input id="dk-ver" value={form.sourceVersion} maxLength={60} onChange={(e) => setForm({ ...form, sourceVersion: e.target.value })} /></div>
                 <div><label htmlFor="dk-rev">Tinjau ulang</label><input id="dk-rev" type="date" value={form.reviewDueOn} onChange={(e) => setForm({ ...form, reviewDueOn: e.target.value })} /></div>
               </div>
+              <label htmlFor="dk-req">Persyaratan untuk pelanggan</label>
+              <textarea id="dk-req" rows={5} value={form.requirements} maxLength={2000} aria-describedby="dk-req-help" onChange={(e) => setForm({ ...form, requirements: e.target.value })} />
+              <p id="dk-req-help" className="small muted">Dikirim sistem APA ADANYA ke pelanggan saat AI diminta menyampaikan persyaratan (model tidak menulis persyaratan sendiri). Tulis hanya isi yang boleh dibaca pelanggan, bukan instruksi untuk AI. Kosong ⇒ pertanyaan persyaratan diteruskan ke admin (eskalasi &quot;di luar knowledge&quot;).</p>
               <label htmlFor="dk-text">Isi kartu (sumber versi)</label>
               <textarea id="dk-text" rows={16} className="mono" value={form.sourceText} maxLength={300000} onChange={(e) => setForm({ ...form, sourceText: e.target.value })} />
               <Feedback error={a.error} ok={a.ok} />
