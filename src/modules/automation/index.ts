@@ -16,7 +16,8 @@ export { notifyTeamOfEscalation, type NotifyOutcome } from "./escalation-notify"
 export { escalateFromJob, sendIntro, sweepSilentConversations } from "./escalation";
 export type { EscalateInput, EscalateResult, IntroOutcome } from "./escalation";
 export { NOT_GIVEN, buildSummary, formatSummaryLine, type EscalationSummary } from "./escalation-summary";
-export { CHECKS as AI_REPLY_CHECKS, createAiReplyJob, type AiReplyDeps } from "./ai-reply";
+export { CHECKS as AI_REPLY_CHECKS, MAX_SUPERSEDED_BEFORE_REVIEW, createAiReplyJob, type AiReplyDeps } from "./ai-reply";
+export { classifyInbound, lampiranLabel, type InboundKind } from "./inbound-kind";
 export { parseModelOutput, validateAnswerText, MAX_ANSWER_CHARS, type ModelDecision } from "./ai-output";
 
 /** Menangani satu pesan pelanggan yang layak-waktu: membuat job simulasi bila AI Aktif dan pesan SETELAH batas aktivasi. */
@@ -25,7 +26,7 @@ export async function handleCustomerMessage(e: CustomerMessageEvent): Promise<vo
   if (await isFeatureEnabled("ai_answers")) {
     const r = await createAiReplyJob(e.conversationId, e.messageId);
     if (r.jobId) { await runAutomationJob(r.jobId); return; } // bila ada jeda, job diambil worker saat jatuh tempo
-    if (r.reason === "sudah_ada") return;
+    if (r.reason === "sudah_ada" || r.reason === "reaksi_atau_stiker" || r.reason === "teks_kosong") return; // D-51: reaksi/stiker/teks kosong tidak memicu apa pun (juga bukan job simulasi)
   }
   if (!(await isFeatureEnabled("ai_simulation"))) return;
   const db = getDb();

@@ -7,12 +7,18 @@ import { z } from "zod";
 import { MODEL_ID_RE } from "@/lib/env";
 
 /** Alasan eskalasi (D-10, D-20, D-22, D-23, D-29, D-30). Pesan pengantar per alasan dibuat pada Minggu 3 (butir 12); di sini hanya alasan → tim tujuan. */
-export const ESCALATION_REASONS = ["default", "tanya_identitas", "batas_balasan_ai", "minta_manusia", "keluhan", "di_luar_knowledge", "bantuan_pendaftaran", "komersial", "waitlist", "lead_b2b", "haccp_akhir"] as const;
+export const ESCALATION_REASONS = ["default", "tanya_identitas", "batas_balasan_ai", "minta_manusia", "keluhan", "di_luar_knowledge", "bantuan_pendaftaran", "komersial", "waitlist", "lead_b2b", "haccp_akhir", "lampiran"] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
+/**
+ * Alasan yang boleh DIPILIH MODEL (menu di prompt dan penyaring keluaran). `lampiran` (D-51; G4I-02) sengaja tidak ada di sini: alasan itu hanya ditetapkan KODE
+ * untuk pesan non-teks, karena model tidak pernah melihat isi lampiran dan tidak boleh memutuskan apa pun tentangnya.
+ */
+export const MODEL_ESCALATION_REASONS = ESCALATION_REASONS.filter((r) => r !== "lampiran") as readonly Exclude<EscalationReason, "lampiran">[];
 export const REASON_LABEL: Record<EscalationReason, string> = {
   default: "Bawaan (semua alasan lain)", tanya_identitas: "Pelanggan bertanya apakah ini bot/AI (D-10)", batas_balasan_ai: "Batas balasan AI per percakapan (D-29)", minta_manusia: "Minta berbicara dengan manusia",
   keluhan: "Keluhan", di_luar_knowledge: "Di luar knowledge / program tidak ada", bantuan_pendaftaran: "Bantuan pendaftaran yang tidak dapat dilakukan agent",
   komersial: "Diskon, nego, paket, cicilan, refund, invoice, harga di luar jadwal", waitlist: "Tidak ada jadwal terbuka (waitlist)", lead_b2b: "Kelompok / lembaga / in-house (D-20)", haccp_akhir: "Akhir alur HACCP dapur",
+  lampiran: "Kiriman non-teks: foto, dokumen, video, pesan suara, lokasi, kontak (D-51)",
 };
 
 /**
@@ -31,7 +37,25 @@ export const INTRO_DEFAULT: Record<EscalationReason, string> = {
   waitlist: "Mohon izin, jadwal berikutnya belum tersedia, Bapak/Ibu 🙏 Minat Bapak/Ibu kami catat dan teruskan ke tim.",
   lead_b2b: "Baik Bapak/Ibu, kami teruskan ke tim {tim} ya 🙏 Mohon kesediaannya menunggu.",
   haccp_akhir: "Terima kasih, Bapak/Ibu 🙏 Data kami teruskan ke tim untuk menyusun rencana pendampingan.",
+  lampiran: "Terima kasih, Bapak/Ibu 🙏 Kiriman Bapak/Ibu kami teruskan ke tim {tim} untuk dicek.",
 };
+
+/**
+ * Form agent ↔ `config.eskalasi` (fungsi MURNI; dipakai form dan tes). Tim tujuan DAN teks pengantar per alasan dipetakan bersama; teks pengantar yang sudah ada tidak boleh hilang saat
+ * form disimpan (sebelumnya form hanya menulis `{alasan, timId}`). Alasan non-`default` tanpa tim memakai tim `default`; entri tetap ditulis bila ada teks pengantarnya.
+ */
+export function eskalasiToForm(eskalasi: AgentConfigV1["eskalasi"]): { team: Record<string, string>; pesan: Record<string, string> } {
+  return {
+    team: Object.fromEntries(eskalasi.map((e) => [e.alasan, e.timId ?? ""])),
+    pesan: Object.fromEntries(eskalasi.filter((e) => e.pesan).map((e) => [e.alasan, e.pesan as string])),
+  };
+}
+export function eskalasiFromForm(team: Record<string, string>, pesan: Record<string, string>): AgentConfigV1["eskalasi"] {
+  return ESCALATION_REASONS.filter((r) => (r === "default" && team[r] !== undefined) || !!team[r] || !!pesan[r]?.trim()).map((r) => {
+    const p = pesan[r]?.trim();
+    return { alasan: r, timId: team[r] || null, ...(p ? { pesan: p } : {}) };
+  });
+}
 
 /** Pemeriksaan pesan pengantar buatan pemilik (BEST-EFFORT, juga ditegakkan lagi saat kirim): tanpa URL, nominal, nomor telepon/email, atau janji waktu. */
 export function introProblem(text: string): string | null {
