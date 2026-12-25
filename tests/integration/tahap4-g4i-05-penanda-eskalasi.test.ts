@@ -82,7 +82,7 @@ describe("@tahap-4 G4I-05 reproduksi auditor: model `jawab` + penanda kuat ⇒ K
       expect(JSON.stringify(await q("select metadata from audit_log where object_id=$1 or object_id=$2", [t.conv, t.job]))).not.toMatch(/bicara dengan manusia|mau komplain|koperasi|12 orang/);
     });
   }
-  it("kontrol (titik awal auditor): tanpa kode ini model `jawab` memang dibalas biasa; pesan netral tetap dijawab biasa oleh pipeline yang sama", async () => {
+  it("pesan netral + model `jawab` tetap dijawab biasa oleh pipeline yang sama (BUKAN pembanding perilaku lama: repositori tidak memuat versi sebelum G4I-05; pembanding pesan yang sama = tahap4-g4i-05-tinjauan)", async () => {
     await buildWorld();
     const t = await turn(() => jawabBiasa(), "Apakah pelatihan KPK-CONTOH online?");
     expect(t.r).toMatchObject({ status: "selesai" });

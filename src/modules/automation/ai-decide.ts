@@ -112,12 +112,13 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   }
 
   if (decision.kind === "jawab") {
-    // G4I-05 (ADR-0042): model memutuskan `jawab`, tetapi pesan yang SEDANG dijawab memuat penanda kuat (permintaan manusia, keluhan U7-01, kelompok/lembaga D-20) ⇒ KODE mengeskalasi dengan alasan yang benar; jawaban model dibuang
-    // (tidak dicatat, tidak dikirim). Alasan asli model = "jawab" dan ID penanda (bukan isi chat) dicatat di audit (AGENTS §9); data pelanggan yang sah tetap disimpan ke memori.
+    // G4I-05 (ADR-0042): model memutuskan `jawab`, tetapi pesan yang SEDANG dijawab (hanya pesan LAYAK: bukan history, setelah batas aktivasi ulang, umur sah D-26) memuat penanda kuat (permintaan manusia, keluhan KUAT U7-01, kelompok/lembaga D-20)
+    // ⇒ KODE mengeskalasi dengan alasan yang benar; jawaban model dibuang (tidak dicatat, tidak dikirim). Alasan asli model = "jawab" dan ID penanda (bukan isi chat) dicatat di audit (AGENTS §9); data pelanggan yang sah tetap disimpan ke memori.
+    // Keputusan `jawab` tidak memuat blok data: yang sudah dihitung kode (jumlah peserta terbesar, apa adanya) dibawa ke ringkasan eskalasi (izin), selebihnya "belum diberikan" (batas jujur ADR-0042 §6).
     const forced = enforceEscalationForAnswer(pendingCustomerTexts(ctx.turns));
     if (forced) {
       derived = deriveCustomerFacts({ nama: decision.namaPelanggan, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
-      return hold(`eskalasi_model:${forced.reason}`, { alasanModel: "jawab", penandaKeluhan: forced.signals.complaint, penandaEskalasi: forced.ids });
+      return hold(`eskalasi_model:${forced.reason}`, { alasanModel: "jawab", penandaKeluhan: forced.signals.complaint, penandaEskalasi: forced.ids }, forced.jumlahPeserta ? { data: { jumlahPeserta: forced.jumlahPeserta } } : undefined);
     }
   }
 

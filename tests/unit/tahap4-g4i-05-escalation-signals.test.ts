@@ -4,22 +4,26 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { minimizeRequest } from "@/modules/ai-agents";
+import { pendingCustomerTexts } from "@/modules/automation/ai-context";
 import { COMPLAINT_OVERRIDABLE, reconcileEscalationReason } from "@/modules/automation/complaint-signals";
 import {
-  GROUP_MARKER_IDS, GROUP_MIN_PARTICIPANTS, HUMAN_MARKER_IDS, detectEscalationSignals, detectGroupNeed, detectHumanRequest, enforceEscalationForAnswer, reasonFromSignals, upgradeWeakReason,
+  COMPLAINT_FORCE_IDS, GROUP_MARKER_IDS, GROUP_MIN_PARTICIPANTS, HUMAN_MARKER_IDS, detectEscalationSignals, detectGroupNeed, detectHumanRequest, enforceEscalationForAnswer, largestParticipantCount, reasonFromSignals, upgradeWeakReason,
 } from "@/modules/automation/escalation-signals";
 
+// Tinjauan 25 Des 2026 (F2): peran generik (staf, konsultan, atasan, manajer, "orang" polos) tidak lagi menjadi sasaran permintaan; tujuh kalimat positif lama di bawah diganti sasaran yang tetap sah
+// (admin/petugas/customer service/tim admisi/orang beneran) dan kalimat LAMA-nya dipindahkan ke HUMAN_GENERIC_ROLE (kini diasersi TIDAK terdeteksi). Lihat ADR-0042 §4 dan §6.
 const HUMAN_POS: Array<[string, string]> = [
   ["Saya mau bicara dengan manusia", "bicara_manusia"], ["Boleh bicara dengan admin?", "bicara_manusia"], ["Bisa telepon CS?", "bicara_manusia"], ["Mau ngomong sama orang asli dong", "bicara_manusia"],
-  ["Pengen chat sama petugas langsung", "bicara_manusia"], ["Saya ingin berbicara dengan staf Anda", "bicara_manusia"], ["Kalau bisa saya mau bicara dengan admin", "bicara_manusia"], ["Mau konsultasi langsung dengan konsultan", "bicara_manusia"],
-  ["mw ngobrol sm cs", "bicara_manusia"], ["Mohon bisa bicara dengan atasan", "bicara_manusia"], ["Saya minta bicara dengan orang sungguhan", "bicara_manusia"], ["Mau bicara dengan manusia, bukan bot", "bicara_manusia"],
+  ["Pengen chat sama petugas langsung", "bicara_manusia"], ["Saya ingin berbicara dengan admin Anda", "bicara_manusia"], ["Kalau bisa saya mau bicara dengan admin", "bicara_manusia"], ["Mau konsultasi langsung dengan petugas", "bicara_manusia"],
+  ["mw ngobrol sm cs", "bicara_manusia"], ["Mohon bisa bicara dengan customer service", "bicara_manusia"], ["Saya minta bicara dengan orang sungguhan", "bicara_manusia"], ["Mau bicara dengan manusia, bukan bot", "bicara_manusia"],
   ["Tolong sambungkan ke admin", "hubungkan_admin"], ["Hubungkan saya ke customer service ya", "hubungkan_admin"], ["Bisa tolong teruskan ke admin?", "hubungkan_admin"], ["Mohon dialihkan ke petugas", "hubungkan_admin"],
-  ["Sambungkan chat ini ke CS", "hubungkan_admin"], ["tolong oper ke admin", "hubungkan_admin"], ["Teruskan pertanyaan saya ke tim kemitraan", "hubungkan_admin"], ["Tolong dihubungkan dengan manajer", "hubungkan_admin"],
-  ["Limpahkan ke atasan ya", "hubungkan_admin"], ["tolong disambungkan ke pihak admin", "hubungkan_admin"],
+  ["Sambungkan chat ini ke CS", "hubungkan_admin"], ["tolong oper ke admin", "hubungkan_admin"], ["Teruskan pertanyaan saya ke tim kemitraan", "hubungkan_admin"], ["Tolong dihubungkan dengan tim admisi", "hubungkan_admin"],
+  ["Limpahkan ke admin ya", "hubungkan_admin"], ["tolong disambungkan ke pihak admin", "hubungkan_admin"],
   ["Saya maunya bukan bot", "bukan_bot"], ["Ga mau sama bot, maunya manusia", "bukan_bot"], ["Tidak mau dilayani robot", "bukan_bot"], ["Saya mau yang bukan chatbot", "bukan_bot"], ["gak mau dijawab AI", "bukan_bot"],
   ["Mau dilayani manusia bukan bot", "bukan_bot"], ["tolong jangan bot, saya butuh manusia", "bukan_bot"], ["Tidak suka sama bot, mau manusia", "bukan_bot"],
-  ["Saya minta dibalas langsung oleh admin", "dilayani_manusia"], ["Mau dilayani sama orang", "dilayani_manusia"], ["Tolong dijawab oleh CS", "dilayani_manusia"], ["Bisa dibantu langsung oleh petugas?", "dilayani_manusia"],
-  ["Mohon ditangani dengan manusia", "dilayani_manusia"], ["mau dihandle oleh admin", "dilayani_manusia"], ["Maunya ditanggapi oleh orang asli", "dilayani_manusia"], ["tolong dibalas oleh staf", "dilayani_manusia"],
+  ["Saya minta dibalas langsung oleh admin", "dilayani_manusia"], ["Mau dilayani sama orang beneran", "dilayani_manusia"], ["Tolong dijawab oleh CS", "dilayani_manusia"], ["Bisa dibantu langsung oleh petugas?", "dilayani_manusia"],
+  ["Mohon ditangani dengan manusia", "dilayani_manusia"], ["mau dihandle oleh admin", "dilayani_manusia"], ["Maunya ditanggapi oleh orang asli", "dilayani_manusia"], ["tolong dibalas oleh petugas", "dilayani_manusia"],
 ];
 const HUMAN_NEG = [
   "admin pendaftarannya buka jam berapa?", "Nomor admin berapa?", "Apakah admin online?", "Bapak admin siapa namanya?", "Link zoom admin yang mana?", "Bisa tanya admin soal pendaftaran?", "Admin bisa dihubungi jam berapa?",
@@ -134,5 +138,151 @@ describe("@tahap-4 G4I-05 — penanda permintaan manusia dan kelompok/lembaga (m
     expect(iJwb).toBeGreaterThan(iKel);
     expect(iJwb).toBeLessThan(iGate);
     expect(decide).toContain("penandaEskalasi:");
+  });
+});
+
+// ═══ Perbaikan temuan tinjauan multi-agen 25 Des 2026 (ADR-0042 "Tinjauan multi-agen"; BUKAN audit independen). Seluruh kalimat = karangan sintetis. ═══
+/** Kalimat positif LAMA yang memakai peran generik; kini sengaja TIDAK terdeteksi (jatuh ke jalur model), lihat ADR-0042 §6. */
+const HUMAN_GENERIC_ROLE = [
+  "Saya ingin berbicara dengan staf Anda", "Mau konsultasi langsung dengan konsultan", "Mohon bisa bicara dengan atasan", "Tolong dihubungkan dengan manajer", "Limpahkan ke atasan ya", "Mau dilayani sama orang", "tolong dibalas oleh staf",
+  "Mau bicara dengan pimpinan", "Boleh bicara dengan tim?", "Bisa bicara dengan pegawai atau karyawan?", "Tolong sambungkan ke marketing",
+];
+/** F1: menolak sebuah PROGRAM/topik bukan menolak bot. */
+const BOT_NEG = [
+  "saya tidak mau ikut program yang online", "gak mau program yang mahal", "tanpa mesin", "Saya mau yang tanpa mesin", "bukan program X", "saya mau yang bukan program online", "saya mau yang bukan otomatis", "tidak mau sistem yang rumit",
+  "saya tidak mau ikut pelatihan AI", "tidak mau belajar AI", "Saya mau pelatihan yang bukan AI",
+];
+/** F2: pihak milik pelanggan (atasan/tim/pimpinan SAYA), kata kerja serah/teruskan/oper bersubjek orang pertama, dan peran generik. */
+const OWNERSHIP_NEG = [
+  "Saya diskusikan dulu dengan atasan saya ya", "Saya mau diskusi dengan atasan saya dulu", "Saya perlu bicara dengan pimpinan saya", "Boleh saya diskusi dengan tim saya dulu?", "Mau diskusi sama orang kantor dulu",
+  "Nanti saya teruskan ke atasan saya ya", "Nanti saya oper ke tim HR", "Keputusan akhir kami serahkan ke pimpinan", "Mau dibantu oleh tim IT kami dulu untuk akses zoom",
+  "Nanti saya teruskan ke admin ya", "kami serahkan ke tim marketing", "Saya mau diskusi dengan admin kami dulu", "mau bicara dengan cs kantor", "Saya perlu bicara dengan manajer saya",
+];
+/** F2: permintaan sah yang memuat kata ganti orang pertama tetapi BUKAN pemilik sasaran/pelaku penerusan. */
+const OWNERSHIP_POS: Array<[string, string]> = [
+  ["saya minta teruskan ke admin", "hubungkan_admin"], ["saya minta dihubungkan ke admin", "hubungkan_admin"], ["Kami mau bicara dengan admin", "bicara_manusia"], ["Tolong sambungkan saya ke tim kemitraan", "hubungkan_admin"],
+  ["Saya mau dilayani sama orang asli", "dilayani_manusia"], ["Boleh saya telepon CS?", "bicara_manusia"],
+];
+/** F3: partikel tanya informal ("bisa gak ...?") BUKAN negasi. */
+const QUESTION_PARTICLE_POS: Array<[string, string]> = [
+  ["bisa gak daftar 12 orang?", "peserta_banyak"], ["bisa ga ngomong sama CS", "bicara_manusia"], ["bisa nggak telepon admin?", "bicara_manusia"], ["ada diskon gak kalau daftar 10 orang?", "peserta_banyak"],
+  ["Bisa gak sambungkan ke admin?", "hubungkan_admin"], ["boleh gak bicara dengan admin langsung", "bicara_manusia"], ["bisa ngga kami daftar 15 orang?", "peserta_banyak"], ["Boleh nggak bicara dengan manusia?", "bicara_manusia"],
+  ["daftar 12 orang ya gak?", "peserta_banyak"], ["apa gak bisa bicara dengan admin?", "bicara_manusia"], ["kalau daftar 10 orang ada diskon ga?", "peserta_banyak"],
+];
+/** F3: negasi SUNGGUHAN dengan ejaan informal tetap menolak. */
+const INFORMAL_NEGATION_NEG = ["gak bisa bicara dengan admin", "ga mau bicara dengan admin", "nggak perlu dihubungkan ke admin", "mau ikut tapi gak bisa bicara dengan admin", "jangan sambungkan ke admin", "gak jadi daftar 12 orang", "enggak mau dibalas oleh admin"];
+/** F8: penanda keluhan LEMAH tidak boleh memaksa eskalasi pada keputusan `jawab`. */
+const WEAK_COMPLAINT_NEG = [
+  "Responnya lama banget ya kak, tapi gapapa. Jadwal HACCP kapan?", "Saya tidak puas dengan harganya, ada yang lebih murah?", "Link zoom nya tidak bisa dibuka di HP saya, apa harus pakai laptop?",
+  "Saya kecewa dengan pelayanannya", "kok belum ada kabar ya",
+];
+
+describe("@tahap-4 G4I-05 tinjauan F1: 'program/mesin/otomatis/sistem' bukan sinonim bot", () => {
+  it(`${BOT_NEG.length} kalimat penolakan program/topik/mesin ⇒ tanpa penanda manusia`, () => {
+    for (const t of BOT_NEG) expect(detectHumanRequest([t]), t).toEqual([]);
+    for (const t of BOT_NEG) expect(enforceEscalationForAnswer([t]), t).toBeNull();
+  });
+  it("menolak bot sungguhan tetap terdeteksi (bot/robot/chatbot/AI)", () => {
+    for (const t of ["tidak mau dijawab AI", "Ga mau sama bot, maunya manusia", "Tidak mau dilayani robot", "Saya mau yang bukan chatbot", "Saya maunya bukan bot"]) expect(detectHumanRequest([t]), t).toContain("bukan_bot");
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F2: sasaran permintaan ketat dan penjaga kepemilikan", () => {
+  it(`peran generik lama (${HUMAN_GENERIC_ROLE.length} kalimat: staf/konsultan/atasan/manajer/pimpinan/tim/pegawai/marketing/orang polos) tidak lagi terdeteksi (batas jujur ADR-0042 §6)`, () => {
+    for (const t of HUMAN_GENERIC_ROLE) expect(detectHumanRequest([t]), t).toEqual([]);
+  });
+  it(`${OWNERSHIP_NEG.length} kalimat milik pelanggan / penerusan oleh pelanggan sendiri ⇒ tanpa penanda manusia`, () => {
+    for (const t of OWNERSHIP_NEG) { expect(detectHumanRequest([t]), t).toEqual([]); expect(enforceEscalationForAnswer([t]), t).toBeNull(); }
+  });
+  it("permintaan sah dengan kata ganti orang pertama (bukan pemilik sasaran, bukan pelaku penerusan) tetap terdeteksi", () => {
+    for (const [t, id] of OWNERSHIP_POS) expect(detectHumanRequest([t]), t).toContain(id);
+  });
+  it("pengaman kepemilikan tidak dapat dilewati dengan variasi spasi/huruf besar/ejaan: 'ADMIN   KAMI', 'Customer Service saya', 'cs  kantor'", () => {
+    for (const t of ["mau bicara dengan ADMIN   KAMI", "mau bicara dengan Customer Service saya", "mau bicara dengan cs  kantor", "mau bicara dengan adminnya kami", "mau bicara dengan tim kemitraan perusahaan"]) expect(detectHumanRequest([t]), t).toEqual([]);
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F3: partikel tanya informal ('bisa gak ...?') bukan negasi", () => {
+  it(`${QUESTION_PARTICLE_POS.length} kalimat 'bisa/boleh/ada/apa + gak|ga|nggak|ngga' ⇒ penanda terdeteksi`, () => {
+    for (const [t, id] of QUESTION_PARTICLE_POS) expect(idsOf(t), t).toContain(id);
+  });
+  it(`${INFORMAL_NEGATION_NEG.length} negasi sungguhan berejaan informal tetap menolak`, () => {
+    for (const t of INFORMAL_NEGATION_NEG) expect(idsOf(t), t).toEqual([]);
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F8: jalur PAKSA hanya memakai penanda keluhan KUAT", () => {
+  it(`${WEAK_COMPLAINT_NEG.length} kalimat dengan penanda keluhan lemah + model menjawab ⇒ tidak memaksa eskalasi (penanda tetap terdeteksi oleh U7-01)`, () => {
+    for (const t of WEAK_COMPLAINT_NEG) { expect(detectEscalationSignals([t]).complaint.length, t).toBeGreaterThan(0); expect(enforceEscalationForAnswer([t]), t).toBeNull(); }
+  });
+  it("penanda kuat tetap memaksa: komplain, belum_terima, sudah_bayar_tapi, objek_belum, jadwal_berubah_tanpa_info", () => {
+    for (const [t, id] of [["mau komplain", "komplain"], ["Link kelas belum saya terima", "belum_terima"], ["Saya sudah bayar tapi tidak bisa masuk grup", "sudah_bayar_tapi"], ["Sertifikat saya belum dikirim", "objek_belum"], ["jadwalnya diganti tanpa pemberitahuan sama sekali", "jadwal_berubah_tanpa_info"]] as const) {
+      expect(enforceEscalationForAnswer([t]), t).toMatchObject({ reason: "keluhan" });
+      expect(enforceEscalationForAnswer([t])!.signals.complaint, t).toContain(id);
+    }
+    expect([...COMPLAINT_FORCE_IDS].sort()).toEqual(["belum_terima", "jadwal_berubah_tanpa_info", "komplain", "objek_belum", "sudah_bayar_tapi"]);
+  });
+  it("penanda LEMAH tetap menaikkan alasan lemah pada keputusan ESKALASI model (perilaku U7-01 tidak berubah); kuat vs lemah dibedakan hanya pada jalur paksa", () => {
+    const up = (model: string, text: string) => upgradeWeakReason(reconcileEscalationReason(model as never, [text]), [text]);
+    for (const weak of ["bantuan_pendaftaran", "default", "di_luar_knowledge"]) {
+      expect(up(weak, "Saya kecewa dengan pelayanannya"), weak).toMatchObject({ reason: "keluhan", overridden: true });
+      expect(up(weak, "Responnya lama banget ya kak, tapi gapapa. Jadwal HACCP kapan?"), weak).toMatchObject({ reason: "keluhan", overridden: true });
+    }
+    expect(reconcileEscalationReason("bantuan_pendaftaran", ["Saya kecewa dengan pelayanannya"])).toMatchObject({ reason: "keluhan", overridden: true, markers: ["kecewa"] });
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F7: fakta yang sudah dihitung kode dibawa ke ringkasan eskalasi paksa", () => {
+  it("jumlah peserta TERBESAR yang disebut (angka/kata) dilaporkan apa adanya; perkiraan memakai kata yang diketik, bukan angka karangan; tanpa jumlah ⇒ null", () => {
+    expect(largestParticipantCount(["Saya mau daftar 12 orang dari koperasi dan 30 orang dari dinas"])).toEqual({ value: 30, label: "30" });
+    expect(largestParticipantCount(["mau daftar dua belas orang"])).toEqual({ value: 12, label: "12" });
+    expect(largestParticipantCount(["kami berlima mau ikut kelas"])).toEqual({ value: 5, label: "5" });
+    expect(largestParticipantCount(["kami butuh pelatihan untuk puluhan karyawan"])).toEqual({ value: 20, label: "puluhan" });
+    expect(largestParticipantCount(["mau bicara dengan admin"])).toBeNull();
+    expect(largestParticipantCount(["Mau daftar 4 orang", "kapasitas maksimal 25 orang per kelas"])).toBeNull();
+  });
+  it("enforceEscalationForAnswer membawa jumlahPeserta hanya bila penanda peserta_banyak ada", () => {
+    expect(enforceEscalationForAnswer(["mau daftar 12 orang dari koperasi"])).toMatchObject({ reason: "lead_b2b", jumlahPeserta: "12" });
+    expect(enforceEscalationForAnswer(["Halo", "mau daftar 8 orang", "tadi kami 30 orang"])).toMatchObject({ reason: "lead_b2b", jumlahPeserta: "8" });
+    expect(enforceEscalationForAnswer(["rombongan kami mau ikut kelas"])).toMatchObject({ reason: "lead_b2b", jumlahPeserta: null });
+    expect(enforceEscalationForAnswer(["mau komplain"])).toMatchObject({ reason: "keluhan", jumlahPeserta: null });
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F9(b): 'seluruh karyawan kami' perlu kata maksud", () => {
+  it("frasa polos tanpa kata maksud TIDAK terdeteksi (koreksi contoh ADR/komentar); dengan kata maksud ⇒ lembaga_banyak", () => {
+    for (const t of ["seluruh karyawan kami", "Untuk seluruh karyawan kami, bisa?"]) expect(detectGroupNeed([t]), t).toEqual([]);
+    for (const t of ["kami butuh pelatihan untuk seluruh karyawan kami", "mau ikutkan seluruh karyawan kami", "kami perlu training untuk semua pegawai kami"]) expect(detectGroupNeed([t]), t).toContain("lembaga_banyak");
+  });
+});
+
+describe("@tahap-4 G4I-05 tinjauan F4: giliran tidak layak (history/sebelum batas/terlalu lama) tidak dihitung sebagai 'pesan yang sedang dijawab'", () => {
+  it("pendingCustomerTexts melewati giliran user bertanda `ineligible`; giliran tanpa tanda (simulator/set uji) = layak; pemisah assistant tetap memutus rentetan", () => {
+    const turns = [
+      { role: "user", content: "mau komplain", ineligible: true }, { role: "user", content: "jadwal HACCP kapan?" },
+    ] as never;
+    expect(pendingCustomerTexts(turns)).toEqual(["jadwal HACCP kapan?"]);
+    expect(pendingCustomerTexts([{ role: "user", content: "a" }, { role: "user", content: "b" }] as never)).toEqual(["a", "b"]);
+    expect(pendingCustomerTexts([{ role: "user", content: "x" }, { role: "assistant", content: "y" }, { role: "user", content: "z", ineligible: true }] as never)).toEqual([]);
+    expect(pendingCustomerTexts([{ role: "user", content: "lama", ineligible: true }, { role: "assistant", content: "balasan" }, { role: "user", content: "baru" }] as never)).toEqual(["baru"]);
+  });
+  it("hasil: history pelanggan bertanda + pesan netral ⇒ tidak ada penanda (jalur paksa null); tanpa tanda ⇒ memaksa seperti sebelumnya", () => {
+    const marked = [{ role: "user", content: "mau bicara dengan admin", ineligible: true }, { role: "user", content: "jadwal HACCP bulan depan kapan?" }] as never;
+    const unmarked = [{ role: "user", content: "mau bicara dengan admin" }, { role: "user", content: "jadwal HACCP bulan depan kapan?" }] as never;
+    expect(enforceEscalationForAnswer(pendingCustomerTexts(marked))).toBeNull();
+    expect(enforceEscalationForAnswer(pendingCustomerTexts(unmarked))).toMatchObject({ reason: "minta_manusia" });
+  });
+  it("properti `ineligible` TIDAK ikut ke permintaan provider: minimizeRequest hanya meneruskan role+content untuk pesan non-system", () => {
+    const { request } = minimizeRequest({ model: "m", maxTokens: 10, messages: [{ role: "system", content: "s" }, { role: "user", content: "mau komplain", ineligible: true } as never, { role: "assistant", content: "ok" }] });
+    for (const m of request.messages.filter((x) => x.role !== "system")) expect(Object.keys(m).sort(), m.content).toEqual(["content", "role"]);
+  });
+  it("struktur: buildContext menandai pesan masuk tidak layak memakai evaluateEligibility (aturan yang sama dengan job/titik komit/loadPendingBurst); pendingCustomerTexts menyaring tanda", () => {
+    const ctx = readFileSync("src/modules/automation/ai-context.ts", "utf8");
+    expect(ctx).toContain('import { evaluateEligibility } from "@/modules/conversations-messages";');
+    expect(ctx).toMatch(/evaluateEligibility\(\{ aiStatus: "aktif", aiBoundaryAt,/);
+    expect(ctx).toContain("ineligible: true as const");
+    expect(ctx).toMatch(/if \(!turns\[i\]!\.ineligible\)/);
+    const decide = readFileSync("src/modules/automation/ai-decide.ts", "utf8");
+    expect(decide).toContain("enforceEscalationForAnswer(pendingCustomerTexts(ctx.turns))"); // ai-decide tidak memegang daftar pesan sendiri: tanda dibawa pada giliran konteks
   });
 });
