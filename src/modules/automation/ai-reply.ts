@@ -33,6 +33,7 @@ import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 import { loadPendingBurst } from "./conversation-window";
 import { answerableCustomerMessage, classifyInbound, lampiranLabel } from "./inbound-kind";
+import { cardUnavailableReason } from "./card-commit-check";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -214,7 +215,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     const out = { runId: d.runId };
 
     // ── TITIK KOMIT: seluruh pemeriksaan diulang pada kondisi terbaru, percakapan dikunci, pesan dicatat dalam transaksi yang sama ──
-    type Stop = { reason: string; action: "batal" | "tahan"; lampiran?: string[] };
+    type Stop = { reason: string; action: "batal" | "tahan"; lampiran?: string[]; extra?: Record<string, unknown> };
     type SendInfo = { messageId: string; to: string; conversationId: string; conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>; key: string };
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
       const chk = await checkPreconditions(tx, job, p, true, now);
@@ -229,6 +230,12 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       if (bNow.lampiran.length > 0 || classifyInbound(chk.trigger) === "lampiran") {
         const jenis = [...new Set([...bNow.lampiran.map((l) => l.label), ...(classifyInbound(chk.trigger) === "lampiran" ? [lampiranLabel(chk.trigger)] : [])])];
         return { stop: { reason: "lampiran", action: "tahan", lampiran: jenis } };
+      }
+      // G4I-06 (kontrak #6): kartu yang dipakai jawaban dinilai ulang pada keadaan terbaru (diarsipkan/nonaktif/versi terbit berganti/dicabut dari agent selama model berjalan) ⇒ jawaban ditahan
+      // dan dieskalasi (bukan dikirim, bukan dibuang diam-diam): harga/tautan/persyaratan program yang baru dihentikan tidak boleh sampai ke pelanggan. Sama seperti baris jadwal, yang sudah dibaca SESUDAH model.
+      if (d.card) {
+        const why = await cardUnavailableReason(tx, rt.agentId, d.card);
+        if (why) return { stop: { reason: `kartu_tidak_aktif:${why}`, action: "tahan", extra: { cardId: d.card.cardId, kartuVersi: d.card.versionNo } } };
       }
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
@@ -249,7 +256,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       const st = decisionTx.stop;
       if (st.reason === "digantikan_pesan_baru") return await cancelSuperseded(job);
       if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
-      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId }) : await cancelJob(job, st.reason);
+      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelJob(job, st.reason);
     }
 
     // ── Panggilan Meta: tepat satu kali; kill switch diperiksa LAGI tepat sebelum kirim ──

@@ -42,7 +42,7 @@ export type ServedInfo = { model: string | null; provider: string | null; prompt
 /** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
 export type RepairInfo = { runId: string | null; served: ServedInfo; /** Pemakaian panggilan perbaikan yang gagal tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. */ failed?: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts; /** Gerbang nama+kota (D-48): teks = permintaan resmi dari KODE (bukan teks model); pemanggil nyata menaikkan hitungan di transaksi yang sama dengan pencatatan pesan */ gate?: GateInfo }
+  | { kind: "jawab"; /** Kartu Program yang dipakai jawaban (program yang dinyatakan model): dinilai ulang di titik komit (G4I-06). */ card?: { cardId: string; versionNo: number } | null; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts; /** Gerbang nama+kota (D-48): teks = permintaan resmi dari KODE (bukan teks model); pemanggil nyata menaikkan hitungan di transaksi yang sama dengan pencatatan pesan */ gate?: GateInfo }
   | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan tervalidasi (bila ada) walau jawaban ditahan: nilai itu tetap diketik pelanggan. */ facts?: CustomerFacts }
   | { kind: "batas_biaya"; runId: string | null };
 
@@ -190,5 +190,5 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
-  return { kind: "jawab", text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
+  return { kind: "jawab", card: card ? { cardId: card.cardId, versionNo: card.versionNo } : null, text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
 }
