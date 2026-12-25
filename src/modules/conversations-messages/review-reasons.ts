@@ -9,5 +9,11 @@ export const REVIEW_REASON = {
   pesanTerlambat: "pesan_terlambat",
   /** G4I-01 (ADR-0038): jawaban AI digantikan pesan yang masuk berulang kali (≥ `MAX_SUPERSEDED_BEFORE_REVIEW`) sehingga pelanggan belum mendapat jawaban; admin perlu melihat percakapan. */
   pesanBeruntunBerulang: "pesan_beruntun_berulang",
+  /** G4I-07 (ADR-0041): job jawaban AI dibatalkan oleh kill switch (sebelum model, di titik komit, atau tepat sebelum kirim) sehingga pelanggan belum dijawab. Pesan tidak diproses otomatis setelah kill switch dilepas. */
+  tidakTerjawabKillSwitch: "tidak_terjawab_kill_switch",
+  /** G4I-07: pengiriman jawaban AI ditolak/gagal PASTI (Meta menolak, parameter, jendela, dsb.) atau job gagal karena galat internal; pelanggan belum dijawab. Tidak ada retry otomatis. */
+  kirimGagal: "kirim_gagal",
+  /** G4I-07: hasil pengiriman jawaban AI TIDAK PASTI (timeout/jaringan/5xx/respons tanpa ID): pesan mungkin sudah terkirim atau belum; rekonsiliasi memutuskan, bukan pengiriman ulang. */
+  kirimBelumPasti: "kirim_belum_pasti",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];
