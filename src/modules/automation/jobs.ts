@@ -19,6 +19,7 @@ import { checkAutomation } from "@/modules/kill-switch";
 import { evaluateEligibility, evaluateWindow, executeSend, isListedRecipient, markMessageTooOldForReview, recipientAllowed, setAiState } from "@/modules/conversations-messages";
 import { evaluateReplyLimit } from "./reply-limit";
 import { ACTOR, cancelJob, setJob } from "./job-util";
+import { flagAiReplyOutcome } from "./job-review";
 import { runAiReplyJob, type AiReplyDeps } from "./ai-reply";
 import { sweepSilentConversations } from "./escalation";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
@@ -116,12 +117,19 @@ export async function runDueAutomationJobs(limit = 20): Promise<{ ran: number; r
   // Job `diproses` yang kuncinya habis dan BELUM mencatat pesan: aman dijalankan ulang (belum ada yang terkirim).
   const rec = await db.update(automationJobs).set({ status: "menunggu", statusReason: "dipulihkan", lockedUntil: null, updatedAt: new Date() })
     .where(and(eq(automationJobs.status, "diproses"), lt(automationJobs.lockedUntil, sql`now()`), sql`${automationJobs.outboundMessageId} IS NULL`, lt(automationJobs.attempts, MAX_ATTEMPTS))).returning({ id: automationJobs.id });
-  await db.update(automationJobs).set({ status: "gagal", statusReason: "terlalu_banyak_percobaan", lockedUntil: null, updatedAt: new Date() })
-    .where(and(eq(automationJobs.status, "diproses"), lt(automationJobs.lockedUntil, sql`now()`), sql`${automationJobs.outboundMessageId} IS NULL`));
-  // Job `dikirim` yang pesannya sudah punya hasil (proses mati sebelum job diperbarui): selaraskan statusnya dengan bukti pesan.
-  const sent = await db.select({ id: automationJobs.id, ms: messages.status, cat: messages.errorCategory }).from(automationJobs).innerJoin(messages, eq(messages.id, automationJobs.outboundMessageId))
+  // G4I07-R01: job `ai_reply` yang ditutup penyapu (proses mati berulang; pesan jawaban sudah/tidak tercatat) juga meninggalkan tanda "perlu ditinjau" — jalur ini tidak lewat `runAiReplyJob`.
+  const exhausted = await db.update(automationJobs).set({ status: "gagal", statusReason: "terlalu_banyak_percobaan", lockedUntil: null, updatedAt: new Date() })
+    .where(and(eq(automationJobs.status, "diproses"), lt(automationJobs.lockedUntil, sql`now()`), sql`${automationJobs.outboundMessageId} IS NULL`))
+    .returning({ id: automationJobs.id, kind: automationJobs.kind, conversationId: automationJobs.conversationId });
+  for (const x of exhausted) await flagAiReplyOutcome(x, "gagal", "terlalu_banyak_percobaan", "penyapu");
+  // Job `dikirim` yang pesannya sudah punya hasil (proses mati sebelum job diperbarui): selaraskan statusnya dengan bukti pesan (dan tandai bila pelanggan belum/tidak pasti dijawab; G4I07-R01).
+  const sent = await db.select({ id: automationJobs.id, kind: automationJobs.kind, conversationId: automationJobs.conversationId, ms: messages.status, cat: messages.errorCategory }).from(automationJobs).innerJoin(messages, eq(messages.id, automationJobs.outboundMessageId))
     .where(and(eq(automationJobs.status, "dikirim"), lt(automationJobs.updatedAt, sql`now() - interval '30 seconds'`), inArray(messages.status, ["diterima_api", "terkirim", "diterima", "dibaca", "gagal", "belum_pasti"])));
-  for (const s of sent) await setJob(s.id, { status: s.ms === "gagal" ? "gagal" : s.ms === "belum_pasti" ? "belum_pasti" : "selesai", statusReason: s.cat });
+  for (const s of sent) {
+    const status = s.ms === "gagal" ? "gagal" : s.ms === "belum_pasti" ? "belum_pasti" : "selesai";
+    await setJob(s.id, { status, statusReason: s.cat });
+    await flagAiReplyOutcome(s, status, s.cat, "penyapu");
+  }
   const due = await db.select({ id: automationJobs.id }).from(automationJobs).where(and(eq(automationJobs.status, "menunggu"), lte(automationJobs.runAfter, sql`now()`))).orderBy(automationJobs.createdAt).limit(limit);
   // D-31: pelanggan diam 24 jam → catat TIDAK_ADA_RESPON (P3) tanpa pesan. Kegagalan penyapu tidak boleh menghentikan job lain.
   await sweepSilentConversations().catch(() => undefined);
