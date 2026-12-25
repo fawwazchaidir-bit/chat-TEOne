@@ -143,6 +143,28 @@ describe("@tahap-5 CCP 5.2 — hanya pesan pelanggan BARU setelah aturan aktif; 
     expect(await count("label_auto_runs")).toBe(1);
   });
 
+  it("pertahanan LAPIS KEDUA (G5-07, mutan M04b): hasil pemrosesan yang dibuat LANGSUNG untuk pesan history/echo/keluar (melewati handler) tetap TIDAK dievaluasi oleh processRun", async () => {
+    const w = await t5World();
+    const m = await w.login(w.mgr);
+    await mkRule(m, { name: "Daftar L2", labelId: await mkLabel(m, "Tertarik L2"), phrases: ["daftar"], channelId: w.chA.id, runWhenAiOff: true });
+    await waitTick();
+    await postWebhook(envelope([historyChange([{ id: CUSTOMER, messages: [{ from: CUSTOMER, id: "wamid.uji.h2", timestamp: secAgo(86400 * 2), type: "text", text: { body: "mau daftar dulu" }, history_context: { status: "READ" } }] }], { phase: 0, chunk_order: 1, progress: 10 }, PHONE_ADM)]));
+    await drain();
+    await postWebhook(envelope([echoChange([{ from: BUSINESS_DISPLAY, to: CUSTOMER, id: "wamid.uji.e2", timestamp: secAgo(3), type: "text", text: { body: "silakan daftar di sini" } }], PHONE_ADM)]));
+    await drain();
+    const conv = await convId(w.chA.id);
+    await ownerQuery("insert into messages(conversation_id, channel_id, direction, source, type, body, status) values($1,$2,'keluar','te_one','text','silakan daftar','terkirim')", [conv, w.chA.id]);
+    const ids = (await q("select id from messages where conversation_id = $1", [conv])).map((r) => r.id as string);
+    expect(ids).toHaveLength(3); // history + echo + keluar
+    expect(await count("label_auto_runs")).toBe(0); // lapis pertama (handler) tidak mencatat apa pun
+    for (const id of ids) {
+      // baris hasil dimasukkan LANGSUNG (melewati handler) — hanya lapis kedua (evaluateAndApply) yang tersisa sebagai penjaga
+      const run = (await q("insert into label_auto_runs(message_id, conversation_id, channel_id) values($1,$2,$3) returning id", [id, conv, w.chA.id]))[0]!;
+      expect(await processRun(run.id as string)).toMatchObject({ status: "tidak_cocok", reason: "bukan_pesan_pelanggan_baru" });
+    }
+    expect(await labelsOf(conv)).toEqual([]);
+  });
+
   it("tanpa backfill: pesan lama (sebelum aturan diaktifkan) tidak dievaluasi — juga tidak lewat pemrosesan ulang atau pemulihan; fitur dinyalakan belakangan pun tidak mem-backfill", async () => {
     const w = await t5World({ flag: false });
     await inbound({ text: "mau daftar" });                 // diterima saat fitur MATI → tidak ada hasil pemrosesan

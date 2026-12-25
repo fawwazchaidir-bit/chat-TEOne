@@ -1,0 +1,303 @@
+[
+  {
+    "id": "M01",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "labels/auto.ts:60",
+    "deskripsi": "Hapus syarat waktu aktivasi: aturan ikut menilai pesan yang diterima SEBELUM aturan diaktifkan (backfill).",
+    "find": "if (!rule.activatedAt || m.receivedAt.getTime() < rule.activatedAt.getTime()) {",
+    "replace": "if (!rule.activatedAt) {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Hanya perbandingan waktu yang dihapus; pemeriksaan activatedAt kosong dipertahankan (aturan aktif selalu punya waktu aktivasi menurut penjaga DB)."
+  },
+  {
+    "id": "M02",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:69",
+    "deskripsi": "Abaikan label yang dihapus admin: pemrosesan pesan lama memasang kembali label yang sudah dihapus admin.",
+    "find": "if (cur?.state === \"dihapus\" && cur.removedAt && cur.removedAt.getTime() >= m.receivedAt.getTime()) {",
+    "replace": "if (cur?.state === \"dihapus\" && cur.removedAt && cur.removedAt.getTime() >= m.receivedAt.getTime() && false) {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Cabang dihapus_admin dinonaktifkan seluruhnya (kondisi diberi akhiran && false agar tipe TypeScript tetap valid)."
+  },
+  {
+    "id": "M03",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:62",
+    "deskripsi": "Abaikan AI Off: aturan yang tidak ditandai 'berjalan saat AI Off' tetap menerapkan label ketika AI sedang Off (D-17 ASUMSI).",
+    "find": "if (conv.aiStatus === \"off\" && !rule.runWhenAiOff) {",
+    "replace": "if (false && conv.aiStatus === \"off\" && !rule.runWhenAiOff) {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M04a",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:39",
+    "deskripsi": "Lapis pertama (handler event) tanpa pemeriksaan arah/sumber/history: pesan history, echo, dan pesan keluar ikut dicatat sebagai hasil pemrosesan.",
+    "find": " || m.direction !== \"masuk\" || m.source !== \"pelanggan\" || m.isHistory) return; // bukan pesan pelanggan baru: tidak dievaluasi",
+    "replace": ") return; // bukan pesan pelanggan baru: tidak dievaluasi",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tidak dirinci (Lampiran A menulis gabungan: tertangkap)",
+    "catatan": "Lapis kedua (evaluateAndApply) tetap utuh, jadi pesan non-pelanggan hanya berakhir 'tidak_cocok'; yang ditangkap tes adalah baris hasil yang seharusnya tidak pernah dibuat (CCP 5.2)."
+  },
+  {
+    "id": "M04b",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:49",
+    "deskripsi": "Lapis kedua (evaluateAndApply) tanpa pemeriksaan arah/sumber/history; lapis pertama di handler tetap utuh.",
+    "find": " || m.direction !== \"masuk\" || m.source !== \"pelanggan\" || m.isHistory) {",
+    "replace": ") {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tidak dirinci (Lampiran A menulis gabungan: tertangkap)",
+    "catatan": "TAFSIRAN MERAGUKAN: Lampiran A menulis 'M04a/b' dengan satu hasil 'tertangkap' tanpa merinci varian. Menurut penelusuran statis, tes @tahap-5 yang ada hanya memasukkan pesan non-pelanggan lewat handler (lapis 1), sehingga mutan lapis 2 sendirian mungkin LOLOS. Bila lolos, itu temuan (pertahanan berlapis tanpa tes), bukan galat skrip. Untuk menutup celah itu, tes 'pertahanan LAPIS KEDUA (G5-07, mutan M04b)' ditambahkan di tests/integration/tahap5-autolabel.test.ts (memasukkan baris hasil langsung lalu memanggil processRun); bahwa tes itu menangkap mutan ini baru terbukti bila skrip dijalankan pada commit yang memuatnya."
+  },
+  {
+    "id": "M05a",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:41",
+    "deskripsi": "Event ganda memproses ulang hasil yang sudah ada: handler mengambil baris hasil lama lalu memanggil processRun lagi (attempts/reason/outcome tertimpa).",
+    "find": "if (!run) return; // event ganda: sudah dicatat/diproses",
+    "replace": "if (!run) { const [ada] = await db.select({ id: labelAutoRuns.id }).from(labelAutoRuns).where(eq(labelAutoRuns.messageId, m.id)); if (ada) await processRun(ada.id); return; } // MUTAN: event ganda memproses ulang",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "lolos (G5-04)",
+    "catatan": "Lolos pada audit Gate 5 (G5-04). Tes 'webhook/event DUPLIKAT' kini menegaskan baris hasil tidak berubah (reason, attempts, outcome, processed_at, updated_at), jadi mutan ini seharusnya tertangkap; kebenaran klaim itu hanya terbukti bila skrip dijalankan."
+  },
+  {
+    "id": "M05b",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:40",
+    "deskripsi": "Hapus onConflictDoNothing pada pencatatan hasil: event ganda menabrak UNIQUE per pesan dan melempar galat (hasil tidak idempoten).",
+    "find": ".onConflictDoNothing({ target: labelAutoRuns.messageId })",
+    "replace": "",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M06",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:54",
+    "deskripsi": "Aturan khusus channel berlaku di semua channel: filter channel aturan pada kueri aturan aktif dibuang.",
+    "find": "or(isNull(labelRules.channelId), eq(labelRules.channelId, conv.channelId))",
+    "replace": "sql`true`",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M07",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:61",
+    "deskripsi": "Tanpa periksa ulang agent: aturan terikat agent tetap diterapkan walau agent itu tidak lagi menempati channel.",
+    "find": "if (rule.agentId && rule.agentId !== placement?.agentId) {",
+    "replace": "if (false && rule.agentId && rule.agentId !== placement?.agentId) {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M08",
+    "berkas": "src/modules/labels/auto.ts",
+    "lampiranA": "auto.ts:67",
+    "deskripsi": "Label ganda: label yang sudah aktif ditulis ulang (riwayat dan audit ganda untuk pasangan percakapan-label yang sama).",
+    "find": "if (cur?.state === \"aktif\") {",
+    "replace": "if (false && cur?.state === \"aktif\") {",
+    "tesTerkait": [
+      "tests/integration/tahap5-autolabel.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Baris conversation_labels tetap satu (UNIQUE + upsert); yang bertambah adalah baris riwayat dan audit."
+  },
+  {
+    "id": "M09",
+    "berkas": "src/modules/pipelines/items.ts",
+    "lampiranA": "pipelines/items.ts:253",
+    "deskripsi": "Tanpa cek versi saat mengubah data pipeline: perubahan basi menimpa perubahan lain secara diam-diam (konflik tidak terdeteksi).",
+    "find": "if (cur.version !== expectedVersion) {",
+    "replace": "if (false && cur.version !== expectedVersion) {",
+    "tesTerkait": [
+      "tests/integration/tahap5-pipeline.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Hanya jalur updateItem (blok dengan kurung kurawal); pemeriksaan versi pada arsip dan relasi chat tidak diubah."
+  },
+  {
+    "id": "M10",
+    "berkas": "src/modules/pipelines/items.ts",
+    "lampiranA": "items.ts:55",
+    "deskripsi": "Data pipeline terlihat di semua channel: penyaringan channel berizin pada visibleSql dibuang.",
+    "find": ".filter((id) => ctx.perms.can(perm, id));",
+    "replace": ";",
+    "tesTerkait": [
+      "tests/integration/tahap5-pipeline.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M11",
+    "berkas": "src/modules/pipelines/items.ts",
+    "lampiranA": "items.ts:72",
+    "deskripsi": "Chat terkait terbuka tanpa akses chat: kondisi akses percakapan pada SELECT data pipeline dibuat selalu benar.",
+    "find": "WHERE conversations.id = i.conversation_id AND ${access}) cv ON true",
+    "replace": "WHERE conversations.id = i.conversation_id AND (${access} OR true)) cv ON true",
+    "tesTerkait": [
+      "tests/integration/tahap5-pipeline.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M12",
+    "berkas": "src/modules/reports/metrics.ts",
+    "lampiranA": "reports/metrics.ts:55",
+    "deskripsi": "Laporan tanpa filter channel: cakupan channel pada percakapan baru, eskalasi, dan lead dibuat selalu benar.",
+    "find": "const convIn = inList(sql`c.channel_id`, scope.channelIds);",
+    "replace": "const convIn = sql`true`;",
+    "tesTerkait": [
+      "tests/integration/tahap5-reports.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Metrik yang memakai filter lain (respons pertama, pipeline) tidak diubah."
+  },
+  {
+    "id": "M13",
+    "berkas": "src/modules/reports/export.ts",
+    "lampiranA": "reports/export.ts:129",
+    "deskripsi": "Ekspor tanpa audit: pemanggilan writeAudit pada ekspor CSV diganti operasi kosong.",
+    "find": "await writeAudit(db, { ...auditFor(ctx), action: \"data.exported\",",
+    "replace": "await Promise.resolve({ ...auditFor(ctx), action: \"data.exported\",",
+    "tesTerkait": [
+      "tests/integration/tahap5-reports.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Nomor baris di Lampiran A (129) tidak cocok dengan berkas saat ini (93 baris); lokasi sebenarnya sekitar baris 91."
+  },
+  {
+    "id": "M14",
+    "berkas": "src/modules/reports/export.ts",
+    "lampiranA": "export.ts:62",
+    "deskripsi": "CSV tanpa pelindung rumus: sel yang diawali = + - @ tidak lagi diberi awalan apostrof.",
+    "find": "if (/^[=+\\-@\\t\\r]/.test(s)) s = `'${s}`;",
+    "replace": "if (/^[=+\\-@\\t\\r]/.test(s) && false) s = `'${s}`;",
+    "tesTerkait": [
+      "tests/integration/tahap5-reports.test.ts",
+      "tests/unit/tahap5-units.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Nomor baris di Lampiran A (62) tidak cocok dengan berkas saat ini; lokasi sebenarnya sekitar baris 24 (csvCell). Dua berkas tes dijalankan karena keduanya memeriksa csvCell."
+  },
+  {
+    "id": "M15",
+    "berkas": "src/modules/conversations-messages/events.ts",
+    "lampiranA": "conversations-messages/events.ts:27",
+    "deskripsi": "Registri subscriber event kembali ke variabel modul (bukan globalThis): salinan modul ganda tidak berbagi daftar handler.",
+    "find": "const handlers: Set<Handler> = (globalRegistry[HANDLERS_KEY] ??= new Set<Handler>());",
+    "replace": "const handlers: Set<Handler> = new Set<Handler>();",
+    "tesTerkait": [
+      "tests/unit/tahap5-units.test.ts"
+    ],
+    "hasilAudit": "tertangkap (tes perilaku)",
+    "catatan": "Anotasi tipe Set<Handler> sengaja dipertahankan agar uji statis (regex ^const handlers = new Set<Handler>()) tidak menjadi penangkap; yang harus menangkap adalah tes PERILAKU dua salinan modul."
+  },
+  {
+    "id": "M16a",
+    "berkas": "src/modules/labels/service.ts",
+    "lampiranA": "labels/service.ts:143",
+    "deskripsi": "Menambah label di chat tanpa label.apply: jalur tambah label memakai aksi 'view' (chat.view) alih-alih 'label'.",
+    "find": "getConversationForAction(ctx, conversationId, \"label\", { ex: tx, lock: true });\n    const [lab]",
+    "replace": "getConversationForAction(ctx, conversationId, \"view\", { ex: tx, lock: true });\n    const [lab]",
+    "tesTerkait": [
+      "tests/integration/tahap5-labels.test.ts"
+    ],
+    "hasilAudit": "tidak dirinci (Lampiran A menulis gabungan: tertangkap)",
+    "catatan": "Hanya addConversationLabel; jalur hapus label (removeConversationLabel) tidak diubah. Anchor berisi pemisah baris dan indentasi 4 spasi; ia sengaja menyertakan baris berikutnya karena kalimat pertama muncul dua kali di berkas."
+  },
+  {
+    "id": "M16b",
+    "berkas": "src/modules/conversations-messages/access.ts",
+    "lampiranA": "conversations-messages/access.ts:22",
+    "deskripsi": "Aksi 'label' pada akses percakapan dipetakan ke chat.view, bukan label.apply (ACTION_PERMISSION).",
+    "find": "label: \"label.apply\", label_view: \"label.view\",",
+    "replace": "label: \"chat.view\", label_view: \"label.view\",",
+    "tesTerkait": [
+      "tests/integration/tahap5-labels.test.ts",
+      "tests/unit/tahap5-units.test.ts"
+    ],
+    "hasilAudit": "tidak dirinci (Lampiran A menulis gabungan: tertangkap)",
+    "catatan": "Berdampak pada semua jalur yang memakai aksi 'label' (tambah/hapus label, canApply). Dua berkas tes: perilaku (labels) dan peta izin statis (units)."
+  },
+  {
+    "id": "M17",
+    "berkas": "src/modules/pipelines/items.ts",
+    "lampiranA": "items.ts:341",
+    "deskripsi": "Relasi chat lintas channel: pemeriksaan CHANNEL_MISMATCH saat mengaitkan chat ke data pipeline dibuang.",
+    "find": "if (cur.channelId && conv.channelId !== cur.channelId) throw conflict(",
+    "replace": "if (false && cur.channelId && conv.channelId !== cur.channelId) throw conflict(",
+    "tesTerkait": [
+      "tests/integration/tahap5-pipeline.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Dugaan (belum dijalankan): setItemChat ikut mengubah channelId data mengikuti chat, sehingga penjaga DB (TE016) tidak menolak; yang diharapkan menangkap adalah asersi tes pipeline bahwa pengaitan chat channel lain menghasilkan 409 CHANNEL_MISMATCH."
+  },
+  {
+    "id": "M18",
+    "berkas": "src/modules/pipelines/definitions.ts",
+    "lampiranA": "pipelines/definitions.ts:174",
+    "deskripsi": "Kategori status berubah walau masih ada data aktif: kunci STATUS_IN_USE hanya berlaku untuk pengarsipan, tidak untuk perubahan kategori.",
+    "find": "used > 0 && (catChanges || (archChanges && wantStatus === \"arsip\"))",
+    "replace": "used > 0 && (archChanges && wantStatus === \"arsip\")",
+    "tesTerkait": [
+      "tests/integration/tahap5-pipeline.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  },
+  {
+    "id": "M19",
+    "berkas": "src/modules/reports/metrics.ts",
+    "lampiranA": "reports/metrics.ts:39",
+    "deskripsi": "Balasan gagal dihitung sebagai respons: syarat status terkirim/diterima/dibaca pada REPLY_OK dibuang.",
+    "find": " AND ${a}.status IN ('diterima_api','terkirim','diterima','dibaca')",
+    "replace": "",
+    "tesTerkait": [
+      "tests/integration/tahap5-reports.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "Metrik 'eskalasi sampai balasan admin' memakai kueri sendiri dengan syarat status yang sama dan tidak diubah."
+  },
+  {
+    "id": "M20",
+    "berkas": "src/modules/reports/metrics.ts",
+    "lampiranA": "metrics.ts:44",
+    "deskripsi": "Percakapan yang hanya berisi pesan history dihitung sebagai percakapan baru: syarat 'bukan history' pada HAS_LIVE_INBOUND dibuang.",
+    "find": "lm.direction = 'masuk' AND NOT lm.is_history)",
+    "replace": "lm.direction = 'masuk')",
+    "tesTerkait": [
+      "tests/integration/tahap5-reports.test.ts"
+    ],
+    "hasilAudit": "tertangkap",
+    "catatan": "-"
+  }
+]
