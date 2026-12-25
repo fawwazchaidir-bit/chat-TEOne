@@ -12,6 +12,7 @@ import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateR
 import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { reconcileEscalationReason } from "./complaint-signals";
+import { enforceEscalationForAnswer, upgradeWeakReason } from "./escalation-signals";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
 import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./gerbang";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
@@ -104,8 +105,21 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     // U7-01 (ADR-0037): alasan "lemah" pilihan model dinaikkan KODE menjadi `keluhan` bila pesan pelanggan yang SEDANG dijawab (pesan beruntun, D-43) memuat penanda keluhan yang kuat; alasan prioritas tidak pernah ditimpa.
     // Alasan asli model dan ID penanda (bukan isi chat) dicatat di metadata audit (AGENTS §9). Simulator dan set uji memakai kode yang sama.
     const rec = reconcileEscalationReason(decision.alasan, pendingCustomerTexts(ctx.turns));
-    const alasanKode = rec.reason === "tidak_dikenal" ? "default" : rec.reason;
-    return hold(`eskalasi_model:${alasanKode}`, rec.overridden ? { alasanModel: rec.modelReason === "tidak_dikenal" ? "default" : rec.modelReason, penandaKeluhan: rec.markers } : {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+    // G4I-05 (ADR-0042): alasan "lemah" pilihan model dinaikkan KODE juga ke `lead_b2b` (kelompok/lembaga/≥ 5 peserta, D-20) atau `minta_manusia`; prioritas lead_b2b > keluhan (U7-01) > minta_manusia.
+    const up = upgradeWeakReason(rec, pendingCustomerTexts(ctx.turns));
+    const alasanKode = up.reason === "tidak_dikenal" ? "default" : up.reason;
+    return hold(`eskalasi_model:${alasanKode}`, up.overridden ? { alasanModel: up.modelReason === "tidak_dikenal" ? "default" : up.modelReason, penandaKeluhan: up.signals.complaint, penandaEskalasi: up.ids } : {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+  }
+
+  if (decision.kind === "jawab") {
+    // G4I-05 (ADR-0042): model memutuskan `jawab`, tetapi pesan yang SEDANG dijawab (hanya pesan LAYAK: bukan history, setelah batas aktivasi ulang, umur sah D-26) memuat penanda kuat (permintaan manusia, keluhan KUAT U7-01, kelompok/lembaga D-20)
+    // ⇒ KODE mengeskalasi dengan alasan yang benar; jawaban model dibuang (tidak dicatat, tidak dikirim). Alasan asli model = "jawab" dan ID penanda (bukan isi chat) dicatat di audit (AGENTS §9); data pelanggan yang sah tetap disimpan ke memori.
+    // Keputusan `jawab` tidak memuat blok data: yang sudah dihitung kode (jumlah peserta terbesar, apa adanya) dibawa ke ringkasan eskalasi (izin), selebihnya "belum diberikan" (batas jujur ADR-0042 §6).
+    const forced = enforceEscalationForAnswer(pendingCustomerTexts(ctx.turns));
+    if (forced) {
+      derived = deriveCustomerFacts({ nama: decision.namaPelanggan, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
+      return hold(`eskalasi_model:${forced.reason}`, { alasanModel: "jawab", penandaKeluhan: forced.signals.complaint, penandaEskalasi: forced.ids }, forced.jumlahPeserta ? { data: { jumlahPeserta: forced.jumlahPeserta } } : undefined);
+    }
   }
 
   // ── Gerbang nama+kota (D-48): pelanggan baru yang nama/kotanya belum lengkap dan permintaannya belum 2× ⇒ yang terkirim HANYA teks permintaan dari KODE; teks model dibuang (tanpa harga/tanggal/tautan/alamat/brief) ──
