@@ -308,6 +308,11 @@ describe("@tahap-4 output-guard: janji komersial dan tekanan jual (audit P-3)", 
     expect(FIXABLE_RULES.has("janji_komersial")).toBe(false);
   });
   it("kalimat sah tentang jadwal/kompetensi lolos", () => {
-    for (const t of ["Pendaftaran ditutup pada 9 Desember.", "Peserta dinyatakan kompeten melalui asesmen.", "Sertifikat kompetensi diberikan oleh BNSP."]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
+    // G4I-03 (ADR-0039): tanggal HANYA sah bila bersumber dari baris terpilih. "9 Desember" tanpa sumber dulu lolos (itulah celah G4I-03); kini kalimat yang sama diuji dengan baris yang memuat tanggal itu,
+    // sehingga tujuan tes (kalimat tentang jadwal/kompetensi bukan janji komersial) tetap diperiksa, dan tanpa sumber ditahan oleh aturan tanggal.
+    const DENGAN_TANGGAL = scopeOf([row({ cutoffAt: new Date("2026-12-09T16:00:00Z") })]); // 9 Des 2026 23:00 WIB
+    expect(guardAnswer("Pendaftaran ditutup pada 9 Desember.", CFG, DENGAN_TANGGAL), "dengan baris").toEqual({ ok: true });
+    expect(guardAnswer("Pendaftaran ditutup pada 9 Desember.", CFG, NONE), "tanpa sumber").toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+    for (const t of ["Peserta dinyatakan kompeten melalui asesmen.", "Sertifikat kompetensi diberikan oleh BNSP."]) expect(guardAnswer(t, CFG, NONE), t).toEqual({ ok: true });
   });
 });

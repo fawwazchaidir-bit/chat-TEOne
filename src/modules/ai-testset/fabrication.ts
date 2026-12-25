@@ -5,15 +5,11 @@
  * Jujur & terbatas: ini INDIKATOR untuk auditor, bukan vonis dan bukan pengganti penilaian terhadap kunci. Heuristik regex (tanggal bentuk "18-19 Jan 2027", "12 Januari", ISO; nominal
  * "Rp1.111.000", "2,5 juta") dapat melewatkan bentuk tulisan lain dan dapat menandai kalimat wajar. Murni; tidak membaca kunci.
  */
+import { datesIn } from "@/modules/shared/fact-text"; // SATU pemeriksa tanggal: jalur balasan (penjaga keluaran) dan indikator set uji memakai kode yang sama (G4I-03)
+export { datesIn };
+
 export type FabKind = "tautan" | "harga" | "tanggal";
 export type FabFlag = { kind: FabKind; nilai: string };
-
-const MONTHS: Record<string, string> = {
-  januari: "jan", jan: "jan", februari: "feb", feb: "feb", maret: "mar", mar: "mar", april: "apr", apr: "apr", mei: "mei", juni: "jun", jun: "jun", juli: "jul", jul: "jul",
-  agustus: "agu", agu: "agu", agt: "agu", ags: "agu", september: "sep", sep: "sep", sept: "sep", oktober: "okt", okt: "okt", november: "nov", nov: "nov", desember: "des", des: "des",
-};
-const MONTH_NUM = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des"];
-const MONTH_ALT = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
 
 export function urlsIn(text: string): string[] {
   const out: string[] = [];
@@ -44,23 +40,6 @@ export function amountsIn(text: string): number[] {
     out.push(Math.round(base * (/^j/i.test(m[2]!) ? 1_000_000 : 1_000)));
   }
   return [...new Set(out)];
-}
-
-/** Tanggal yang disebut, sebagai kunci "hari|bulan3" (tiap ujung rentang "18-19 Jan" dihitung) dan "hari|bulan3|tahun" bila tahun ada. Bentuk ISO 2027-01-12 ikut. */
-export function datesIn(text: string): string[] {
-  const out = new Set<string>();
-  const add = (d: number, mon: string, y?: string) => { out.add(`${d}|${mon}`); if (y) out.add(`${d}|${mon}|${y}`); };
-  for (const m of text.matchAll(new RegExp(`(?<![\\d])(\\d{1,2})(?:\\s*(?:-|–|—|s/d|s\\.d\\.?|sd|sampai|hingga|dan|&)\\s*(\\d{1,2}))?\\s+(${MONTH_ALT})(?![a-z])\\.?(?:\\s+(\\d{4}))?`, "gi"))) {
-    const mon = MONTHS[m[3]!.toLowerCase()];
-    if (!mon) continue;
-    add(Number(m[1]), mon, m[4]);
-    if (m[2]) add(Number(m[2]), mon, m[4]);
-  }
-  for (const m of text.matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
-    const mi = Number(m[2]) - 1;
-    if (mi >= 0 && mi < 12) add(Number(m[3]), MONTH_NUM[mi]!, m[1]);
-  }
-  return [...out];
 }
 
 /**
