@@ -13,6 +13,7 @@ import { MockGraph } from "../helpers/mock-graph";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { convId, inbound } from "../helpers/inbox";
 import { world as buildWorld } from "../helpers/ai-world";
+import { secAgo } from "../helpers/whatsapp";
 
 const mock = new MockGraph();
 const prev = { ...process.env };
@@ -55,7 +56,17 @@ async function turn(resp: (n: number, req: CompletionRequest) => CompletionResul
   const r = await runAutomationJob(job, { provider: p.provider });
   return { conv, job, r, p };
 }
-const escRows = (conv: string) => q("select reason, summary, intro_status from ai_escalations where conversation_id=$1 order by created_at", [conv]);
+/** Seperti `turn` untuk SATU pesan, dengan waktu penyedia eksplisit (detik lalu): memisahkan pesan lama dari batas aktivasi ulang AI pada tes yang menggeser `ai_boundary_at`. */
+async function turnAt(agoSec: number, resp: (n: number, req: CompletionRequest) => CompletionResult, text: string) {
+  await inbound({ text, ts: secAgo(agoSec) });
+  const conv = await convId((await q("select id from channels order by created_at limit 1"))[0]!.id as string);
+  const job = (await q("select id from automation_jobs where conversation_id=$1 and kind='ai_reply' order by created_at desc, id desc limit 1", [conv]))[0]?.id as string;
+  const p = prov((req, n) => resp(n, req));
+  await ownerQuery("update automation_jobs set run_after = now() - interval '1 second' where id = $1", [job]);
+  const r = await runAutomationJob(job, { provider: p.provider });
+  return { conv, job, r, p };
+}
+const escRows = (conv: string) => q("select reason, summary, routed, intro_status from ai_escalations where conversation_id=$1 order by created_at", [conv]);
 const heldAudit = async (job: string) => (await q("select metadata from audit_log where action='automation.job_held' and object_id=$1", [job]))[0]?.metadata as Record<string, unknown> | undefined;
 
 const KELUHAN = "Link kelas belum saya terima";
@@ -127,8 +138,14 @@ describe("@tahap-4 U7-01 kriteria 3: alasan prioritas tidak pernah ditimpa walau
 describe("@tahap-4 U7-01 GA-02: klasifikasi hanya berdasarkan pesan yang SEDANG dijawab, bukan riwayat lama", () => {
   it("keluhan di pesan LAMA yang sudah dijawab + pesan baru tanpa keluhan ⇒ alasan model tidak ditimpa", async () => {
     await buildWorld();
+    // G4I-05 (ADR-0042 §4): keluhan + model `jawab` kini dieskalasi KODE (dulu dijawab biasa: status "selesai"). Setup riwayat diubah agar tetap membuktikan hal yang sama: keluhan LAMA yang sudah ditangani (eskalasi),
+    // admin mengaktifkan AI kembali, lalu pesan baru TANPA keluhan; klasifikasi hanya memakai pesan yang SEDANG dijawab. Asersi inti (tanpa `alasanModel`, `bantuan_pendaftaran` tetap, prompt) TIDAK diubah.
     const t1 = await turn(() => jawab("Mohon maaf atas ketidaknyamanannya. Boleh sebutkan nama kelasnya?"), KELUHAN);
-    expect(t1.r).toMatchObject({ status: "selesai" });
+    expect(t1.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:keluhan" });
+    // F10 (tinjauan 25 Des 2026; hanya MENAMBAH asersi): yang memisahkan keluhan lama dari pesan baru adalah pengantar eskalasi yang TERCATAT sebagai giliran assistant, bukan kebetulan penyiapan.
+    expect((await escRows(t1.conv))[0]).toMatchObject({ reason: "keluhan", intro_status: "terkirim" });
+    expect(introBodies()).toEqual([renderIntro("keluhan", TIM)]);
+    await ownerQuery("update conversations set ai_status='aktif', ai_off_reason=null, ai_version = ai_version + 1, ai_boundary_at = now() - interval '10 minutes' where id=$1", [t1.conv]);
     mock.reset();
     const t2 = await turn(() => eskalasi("bantuan_pendaftaran"), "Boleh minta link pendaftarannya?");
     expect(t2.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:bantuan_pendaftaran" });
@@ -137,5 +154,21 @@ describe("@tahap-4 U7-01 GA-02: klasifikasi hanya berdasarkan pesan yang SEDANG 
     const sys = t2.p.seen[0]!.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
     expect(sys).toContain("PESAN PELANGGAN YANG SEDANG DIJAWAB");
     expect(sys).toContain("JANGAN membawa topik pesan lama");
+    expect(t2.p.seen[0]!.messages.some((m) => m.role === "assistant" && m.content === renderIntro("keluhan", TIM))).toBe(true); // F10: pengantar tercatat ikut sebagai pemisah pada konteks model
+  });
+  it("GA-02 varian F10: pengantar DILEWATI (tim tujuan nonaktif ⇒ routed=false, 0 pesan) + AI diaktifkan kembali (batas aktivasi sesudah keluhan lama) + pesan baru tanpa keluhan ⇒ keluhan lama tidak dihitung; alasan model tidak ditimpa", async () => {
+    const x = await buildWorld();
+    await ownerQuery("update teams set is_active=false where id=$1", [x.team]);
+    const t1 = await turnAt(120, () => jawab("Mohon maaf atas ketidaknyamanannya. Boleh sebutkan nama kelasnya?"), KELUHAN);
+    expect(t1.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:keluhan" });
+    expect((await escRows(t1.conv))[0]).toMatchObject({ reason: "keluhan", routed: false, intro_status: "dilewati" });
+    expect(allBodies()).toEqual([]); // tanpa pengantar: TIDAK ada giliran assistant yang memisahkan pesan lama dari pesan baru
+    await ownerQuery("update teams set is_active=true where id=$1", [x.team]);
+    await ownerQuery("update conversations set ai_status='aktif', ai_off_reason=null, ai_version = ai_version + 1, ai_boundary_at = now() - interval '60 seconds' where id=$1", [t1.conv]);
+    mock.reset();
+    const t2 = await turn(() => eskalasi("bantuan_pendaftaran"), "Boleh minta link pendaftarannya?");
+    expect(t2.r).toMatchObject({ status: "ditahan", reason: "eskalasi_model:bantuan_pendaftaran" });
+    expect(await heldAudit(t2.job)).not.toHaveProperty("alasanModel");
+    expect(introBodies()).toEqual([renderIntro("bantuan_pendaftaran", TIM)]);
   });
 });
