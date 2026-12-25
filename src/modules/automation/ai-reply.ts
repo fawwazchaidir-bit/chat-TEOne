@@ -22,7 +22,7 @@ import { writeAudit } from "@/modules/audit";
 import { getOpenTrip, type AiProvider } from "@/modules/ai-agents";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
-import { REVIEW_REASON, evaluateEligibility, evaluateWindow, executeSend, markMessageTooOldForReview, recipientAllowed } from "@/modules/conversations-messages";
+import { REVIEW_REASON, evaluateEligibility, evaluateWindow, executeSend, markConversationForReview, markMessageTooOldForReview, recipientAllowed, type ReviewReason } from "@/modules/conversations-messages";
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { decideReply } from "./ai-decide";
@@ -175,6 +175,23 @@ async function cancelSuperseded(job: Job) {
 const holdLampiran = (job: Job, jenis: string[], extra: Record<string, unknown> = {}) =>
   holdForAdmin(job, "lampiran", { lampiran: jenis, ...extra }, { ringkasan: `Pelanggan mengirim ${jenis.join(", ")}. Isi kiriman tidak dibaca AI; mohon dicek oleh tim.` });
 
+/**
+ * G4I-07 (ADR-0041): job `ai_reply` yang berakhir TANPA jawaban terkirim karena kill switch, kegagalan kirim, atau hasil kirim tidak pasti meninggalkan tanda "perlu ditinjau" pada percakapan
+ * (alasan jelas; terlihat di filter inbox). Status AI TIDAK berubah, TIDAK ada pengiriman ulang, dan pesan lama tidak diproses setelah kill switch dilepas: yang memutuskan admin.
+ * Tanda tidak menimpa tanda lain dan hanya ditulis bila AI masih Aktif. Kegagalan menulis tanda tidak boleh mengubah status job (hanya pelengkap) dan dicatat di audit tanpa isi chat.
+ */
+async function flagUnanswered(job: Job, reason: ReviewReason, detail: string) {
+  const db = getDb();
+  const flagged = await markConversationForReview(db, job.conversationId, reason).catch(() => false);
+  await writeAudit(db, { ...AI_ACTOR, action: "ai_reply.review_flagged", objectType: "conversation", objectId: job.conversationId, metadata: { reason, detail: detail.slice(0, 120), jobId: job.id, flagged } }).catch(() => undefined);
+}
+/** Membatalkan job; bila sebabnya kill switch, pelanggan yang belum dijawab ditandai "perlu ditinjau" (G4I-07). */
+async function cancelUnanswered(job: Job, reason: string) {
+  const res = await cancelJob(job, reason);
+  if (reason.startsWith("kill_switch")) await flagUnanswered(job, REVIEW_REASON.tidakTerjawabKillSwitch, reason);
+  return res;
+}
+
 const mergePayload = (jobId: string, patch: Record<string, unknown>) =>
   getDb().update(automationJobs).set({ payload: sql`${automationJobs.payload} || ${JSON.stringify(patch)}::jsonb` }).where(eq(automationJobs.id, jobId));
 
@@ -185,7 +202,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (!(await isFeatureEnabled("ai_answers"))) return await cancelJob(job, "fitur_mati");
     // ── Sebelum model: pemeriksaan #1–#8 + D-29 (hasil usang tidak dibuat) ──
     const pre = await checkPreconditions(getDb(), job, p, false, now);
-    if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelJob(job, pre.reason);
+    if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelUnanswered(job, pre.reason);
     // Pesan yang lebih baru sudah menunggu jawaban: job ini digantikan (satu jawaban dengan seluruh konteks; tidak menjawab dua kali). Hanya pesan yang bisa dijawab dan layak (G4I-01/02).
     if (await newerAnswerableExists(getDb(), pre.conv, [pre.trigger.id], now())) return await cancelSuperseded(job);
     // D-51 (G4I-02): rentetan pesan yang menunggu jawaban memuat lampiran (foto, dokumen, video, suara, lokasi, kontak, jenis belum didukung) ⇒ KODE meneruskan ke tim
@@ -249,7 +266,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       const st = decisionTx.stop;
       if (st.reason === "digantikan_pesan_baru") return await cancelSuperseded(job);
       if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
-      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId }) : await cancelJob(job, st.reason);
+      return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId }) : await cancelUnanswered(job, st.reason);
     }
 
     // ── Panggilan Meta: tepat satu kali; kill switch diperiksa LAGI tepat sebelum kirim ──
@@ -262,10 +279,15 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (d.gate && res.status === "gagal") await revertGateRequest(conversationId).catch(() => undefined);
     const status = res.status === "belum_pasti" ? "belum_pasti" : res.status === "gagal" ? (res.errorCategory === "kill_switch" ? "dibatalkan" : "gagal") : "selesai";
     await setJob(job.id, { status, statusReason: res.errorCategory ?? null });
+    // G4I-07: kill switch tepat sebelum kirim, kirim ditolak/gagal, atau hasil tidak pasti ⇒ pelanggan belum (pasti) dijawab: tandai "perlu ditinjau" (tanpa retry, tanpa ubah status AI).
+    if (status === "dibatalkan") await flagUnanswered(job, REVIEW_REASON.tidakTerjawabKillSwitch, `kill_switch:${res.errorCategory ?? "kirim"}`);
+    else if (status === "gagal") await flagUnanswered(job, REVIEW_REASON.kirimGagal, res.errorCategory ?? "gagal");
+    else if (status === "belum_pasti") await flagUnanswered(job, REVIEW_REASON.kirimBelumPasti, res.errorCategory ?? "belum_pasti");
     return { status, reason: res.errorCategory ?? undefined };
   } catch (e) {
     // Tidak ada percobaan ulang buta: kegagalan tak terduga sebelum pesan tercatat ⇒ job `gagal` (admin melihat percakapan tanpa jawaban). Pesan yang sudah tercatat ditangani rekonsiliasi.
     await setJob(job.id, { status: "gagal", statusReason: `galat:${safeErrorLabel(e)}` });
+    await flagUnanswered(job, REVIEW_REASON.kirimGagal, `galat:${safeErrorLabel(e)}`); // G4I-07: admin melihat penanda di daftar inbox, bukan hanya status job
     return { status: "galat", reason: safeErrorLabel(e) };
   }
 }
