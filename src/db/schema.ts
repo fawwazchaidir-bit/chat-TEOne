@@ -1196,7 +1196,7 @@ export const aiEscalations = pgTable(
     index("ai_escalations_conversation_idx").on(t.conversationId, t.createdAt),
     index("ai_escalations_failed_idx").on(t.createdAt).where(sql`${t.routed} = false AND ${t.kind} = 'eskalasi'`),
     check("ai_escalations_kind", sql`${t.kind} IN ('eskalasi','tidak_ada_respon')`),
-    check("ai_escalations_reason", sql`${t.reason} IN ('default','tanya_identitas','batas_balasan_ai','minta_manusia','keluhan','di_luar_knowledge','bantuan_pendaftaran','komersial','waitlist','lead_b2b','haccp_akhir','tidak_ada_respon')`),
+    check("ai_escalations_reason", sql`${t.reason} IN ('default','tanya_identitas','batas_balasan_ai','minta_manusia','keluhan','di_luar_knowledge','bantuan_pendaftaran','komersial','waitlist','lead_b2b','haccp_akhir','lampiran','tidak_ada_respon')`),
     check("ai_escalations_intro_status", sql`${t.introStatus} IN ('belum','diproses','terkirim','gagal','belum_pasti','dilewati')`),
     check("ai_escalations_silent_no_message", sql`${t.kind} = 'eskalasi' OR (${t.introStatus} = 'dilewati' AND ${t.introMessageId} IS NULL)`),
     check("ai_escalations_failed_no_message", sql`${t.routed} OR ${t.introMessageId} IS NULL`),

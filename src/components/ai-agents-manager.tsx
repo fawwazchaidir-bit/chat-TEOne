@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ESCALATION_REASONS, REASON_LABEL, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents/config";
+import { ESCALATION_REASONS, INTRO_DEFAULT, REASON_LABEL, eskalasiFromForm, eskalasiToForm, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents/config";
 import { Badge, NotAvailable } from "./ui";
 import { Icon } from "./icons";
 import { Feedback, Notice, useAction, useApi } from "./client";
@@ -21,7 +21,7 @@ type Detail = {
 };
 
 const fmt = (s: string) => new Date(s).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" });
-const toForm = (c: AgentConfigV1) => ({ ...c, emojiText: c.emoji.diizinkan.join(" "), team: Object.fromEntries(c.eskalasi.map((e) => [e.alasan, e.timId ?? ""])) as Record<string, string> });
+const toForm = (c: AgentConfigV1) => ({ ...c, emojiText: c.emoji.diizinkan.join(" "), ...eskalasiToForm(c.eskalasi) });
 type Form = ReturnType<typeof toForm>;
 
 export function AiAgentsManager({ items, options, canView, canManage, canPublish, isProduction }: { items: Item[]; options: Options; canView: boolean; canManage: boolean; canPublish: boolean; isProduction: boolean }) {
@@ -52,8 +52,8 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
   const saveDraft = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail || !form) return;
-    const { emojiText, team, ...c } = form;
-    const eskalasi = ESCALATION_REASONS.filter((r) => team[r] !== undefined && (r === "default" || team[r])).map((r) => ({ alasan: r, timId: team[r] || null }));
+    const { emojiText, team, pesan, ...c } = form;
+    const eskalasi = eskalasiFromForm(team, pesan);
     const config = { ...c, contohBalasan: c.contohBalasan.map((x) => x.trim()).filter(Boolean), emoji: { mode: c.emoji.mode, diizinkan: emojiText.split(/\s+/).filter(Boolean) }, eskalasi };
     await a.run("PUT", `/api/v1/ai-agents/${detail.agent.id}/draft`, { config, baseSha: detail.editBaseSha }, { success: "Konfigurasi disimpan sebagai draft.", onOk: reload(detail.agent.id) });
   };
@@ -192,7 +192,9 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                       <legend className="sr">Tim tujuan eskalasi per alasan</legend>
                       {ESCALATION_REASONS.map((r: EscalationReason) => (
                         <div key={r} className="row"><div><label htmlFor={`es-${r}`}>{REASON_LABEL[r]}</label>
-                          <select id={`es-${r}`} value={form.team[r] ?? ""} onChange={(e) => setF("team", { ...form.team, [r]: e.target.value })}><option value="">{r === "default" ? "— pilih tim (wajib) —" : "— memakai bawaan —"}</option>{options.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
+                          <select id={`es-${r}`} value={form.team[r] ?? ""} onChange={(e) => setF("team", { ...form.team, [r]: e.target.value })}><option value="">{r === "default" ? "— pilih tim (wajib) —" : "— memakai bawaan —"}</option>{options.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+                          <label htmlFor={`es-pesan-${r}`} className="small muted">Pesan pengantar ke pelanggan (opsional; kosong = teks bawaan; penanda <code>{"{tim}"}</code> diganti nama tim; tanpa tautan, nominal, kontak, atau janji waktu)</label>
+                          <input id={`es-pesan-${r}`} type="text" maxLength={300} placeholder={INTRO_DEFAULT[r]} value={form.pesan[r] ?? ""} onChange={(e) => setF("pesan", { ...form.pesan, [r]: e.target.value })} /></div></div>
                       ))}
                     </fieldset>
                   </Section>

@@ -11,6 +11,7 @@ export function escalationReasonFor(reason: string): EscalationReason {
     return (ESCALATION_REASONS as readonly string[]).includes(r) ? (r as EscalationReason) : "default";
   }
   if (reason === "batas_balasan_ai") return "batas_balasan_ai";
+  if (reason === "lampiran") return "lampiran"; // D-51 (G4I-02): kiriman non-teks diteruskan oleh KODE, tanpa model
   if (reason === "validasi:klaim_harga" || reason === "validasi:promo_atau_kuota") return "komersial"; // G4I-04: "gratis/bebas biaya/potongan", diskon/promo/cashback/kuota terbatas tanpa sumber = klaim harga → ditangani manusia (komersial)
   if (reason === "persyaratan:kosong" || reason.startsWith("persyaratan_validasi:")) return "di_luar_knowledge"; // G4I-03: kolom persyaratan Kartu Program kosong atau isinya ditolak penjaga isi → tidak ada sumber resmi yang dapat dikirim
   if (reason === "validasi:identitas_diri") return "tanya_identitas"; // D-10: model menyebut/menyangkal identitas → eskalasi tanya_identitas

@@ -474,6 +474,7 @@ function ThreadPane({ detail, thread, onChanged, onJump, onMarkUnread }: { detai
 function reviewReasonText(flag: string): string {
   if (flag === "pesan_terlambat") return "Pesan pelanggan sudah berumur lebih dari 10 menit saat akan diproses otomatis (terlambat tiba, atau sistem sempat tertunda), sehingga otomatisasi TIDAK memprosesnya (D-26).";
   if (flag === "urutan_tidak_pasti") return "Urutan/waktu pesan tidak dapat dipastikan sehingga otomatisasi TIDAK memprosesnya.";
+  if (flag === "pesan_beruntun_berulang") return "Pelanggan terus mengirim pesan sehingga jawaban AI berulang kali ditunda dan belum ada jawaban. Silakan lihat percakapan ini dan balas atau ambil alih.";
   return "Percakapan ini ditandai untuk ditinjau.";
 }
 

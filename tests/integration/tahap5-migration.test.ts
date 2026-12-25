@@ -30,8 +30,9 @@ describe("@tahap-5 migrasi 0020–0021: database kosong", () => {
     ]);
     expect((await ownerQuery("select to_regclass('conversations_created_idx') r")).rows[0].r).not.toBeNull();
     expect(JOURNAL.entries.map((e) => e.idx)).toEqual(JOURNAL.entries.map((_, i) => i));
-    expect(JOURNAL.entries.at(-2)?.tag).toBe("0020_tahap5_label_pipeline_laporan");
-    expect(JOURNAL.entries.at(-1)?.tag).toBe("0021_tahap5_penjaga_integritas");
+    // ditambatkan pada INDEKS (bukan "dua terakhir"): migrasi sesudahnya (0022, dst.) tidak boleh menggeser makna asersi ini; urutan tanpa celah sudah diperiksa di atas
+    expect(JOURNAL.entries[20]?.tag).toBe("0020_tahap5_label_pipeline_laporan");
+    expect(JOURNAL.entries[21]?.tag).toBe("0021_tahap5_penjaga_integritas");
     // tidak ada pernyataan destruktif pada tabel lama
     for (const f of ["0020_tahap5_label_pipeline_laporan", "0021_tahap5_penjaga_integritas"]) {
       const sql = readFileSync(`drizzle/${f}.sql`, "utf8");
