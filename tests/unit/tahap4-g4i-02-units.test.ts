@@ -28,6 +28,10 @@ describe("@tahap-4 D-51 penggolongan pesan masuk (classifyInbound)", () => {
     ["interaktif / jenis belum didukung", { type: "unsupported", rawType: "interactive", body: null }, "lampiran"],
     ["jenis tak dikenal tanpa raw_type", { type: "unsupported", rawType: null, body: null }, "lampiran"],
     ["stiker dengan type gambar (ketahanan: raw_type menang)", { type: "image", rawType: "sticker", body: null }, "abaikan"],
+    // D-57 (revisi D-51, 26 Des 2026): pemberitahuan platform Meta diabaikan AI — BUKAN lampiran
+    ["D-57: system (mis. ganti nomor)", { type: "unsupported", rawType: "system", body: null }, "abaikan"],
+    ["D-57: request_welcome", { type: "unsupported", rawType: "request_welcome", body: null }, "abaikan"],
+    ["D-57: SYSTEM huruf besar (ketahanan)", { type: "unsupported", rawType: "SYSTEM", body: null }, "abaikan"],
   ];
   for (const [label, m, want] of cases) it(label, () => expect(classifyInbound(m)).toBe(want));
 
