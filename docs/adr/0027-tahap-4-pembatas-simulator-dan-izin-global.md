@@ -1,6 +1,7 @@
 # ADR-0027 — Tahap 4: pembatas pemakaian simulator AI dan izin simulator global (tindak lanjut audit PR #39)
 
-- **Status:** Diusulkan · menunggu audit independen · **tanpa migrasi** · tidak mengubah kontrak inti (AGENTS.md §6); mengubah **registri izin** (butuh ADR — dokumen ini)
+- **Status:** Berlaku di `main` (kode sudah di-merge); sudah tercakup audit independen Gate 4 (sesi terpisah, 24 Des 2026, rekomendasi **TAHAN**); pemilik mencatat Gate 4 **LANJUT TERBATAS** (24 Des 2026; D-50, D-52) — **belum diterima penuh** · **tanpa migrasi** · tidak mengubah kontrak inti (AGENTS.md §6); mengubah **registri izin** (butuh ADR — dokumen ini). Diperbarui 25 Des 2026 (G4I-22); sebelumnya: Diusulkan · menunggu audit independen.
+- **Catatan status (25 Des 2026; G4I-22):** bukti = **terbukti simulasi** (PostgreSQL nyata); perilaku nyata **belum terbukti**: tidak ada bukti nyata atas pembatas simulator maupun batas biaya bulanan di repository (U14 dan U15 tanpa bukti di repository; `docs/reports/tahap-4.md` §5, CCP 4.6 dan 4.7). Temuan G4I yang menyentuh ADR ini: **tidak ada**. Temuan A-2 dan A-3 di bawah berasal dari audit PR #39 (audit lain, bukan audit Gate 4). Isi ADR ini **tidak diubah**.
 - **Menjawab:** temuan **A-2** (kuota simulator) dan **A-3** (izin simulator per channel) pada `docs/gates/audit-pr39-2026-12-03.md` (commit `2a186e3`, branch `claude/sweet-turing-mp58sp`)
 - **Mengubah sebagian:** ADR-0026 butir 6 ("izin dievaluasi pada cakupan semua channel") dan "Jujur & terbatas" butir 3 (lihat koreksi di bawah)
 
