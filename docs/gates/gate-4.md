@@ -1,7 +1,7 @@
 # Audit independen Gate 4 — AI agent, Kartu Program, knowledge, simulator, eskalasi
 
 > **Audit terbaru:** `main` `31667d3`, 24 Des 2026, sesi terpisah, rekomendasi **TAHAN**: [`audit-gate-4-sesi-terpisah-2026-12-24.md`](audit-gate-4-sesi-terpisah-2026-12-24.md) (temuan G4I-01…G4I-22 dan formulir keputusan). **Keputusan pemilik 24 Des 2026: LANJUT TERBATAS** (bagian akhir berkas ini). Isi audit 27 Nov 2026 di bawah tidak diubah.
-> **Audit ulang:** `main` `3cad8cc`, 26 Des 2026, sesi terpisah: [`audit-gate-4-ulang-2026-12-26.md`](audit-gate-4-ulang-2026-12-26.md) (status G4I-01…G4I-22, temuan G4R, formulir keputusan belum diisi).
+> **Audit ulang:** `main` `3cad8cc`, 26 Des 2026, sesi terpisah: [`audit-gate-4-ulang-2026-12-26.md`](audit-gate-4-ulang-2026-12-26.md) (status G4I-01…G4I-22, temuan G4R; rekomendasi **LANJUT TERBATAS**). **Keputusan pemilik 26 Des 2026: LANJUT TERBATAS** (bagian akhir berkas ini).
 
 **Tanggal:** 27 November 2026 (WIB). **Commit diaudit:** `main` `82ac197`. **Auditor:** sesi AI terpisah (independen: ya).
 
@@ -102,3 +102,31 @@ Backup titik-kembali: belum
 - Uji logika AI pada D-50 butir (3) tetap wajib lulus sebelum keputusan GO dan sebelum AI menyala di nomor production mana pun.
 - PR #75 di-merge sesudah commit yang diaudit, sehingga isinya belum tercakup audit 24 Des.
 - **Independensi (AGENTS §2.6):** sesi yang menjalankan audit 24 Des kemudian ikut mencatat keputusan ini dan menggabungkan kode Tahap 5 (PR #79). Hasil audit 24 Des tetap sah karena dibuat sebelum itu, tetapi sesi tersebut tidak boleh menjalankan audit ulang Gate 4 maupun audit Gate 5.
+
+## Keputusan pemilik — 26 Desember 2026 (atas audit ulang)
+
+Dasar: [audit ulang sesi terpisah 26 Des](audit-gate-4-ulang-2026-12-26.md) pada `main` `3cad8cc`. Bagian 24 Desember di atas tidak diubah.
+
+Pernyataan tertulis pemilik (verbatim), di sesi auditor: "catat Gate 4 LANJUT TERBATAS".
+
+```
+GATE 4 — AI agent, Kartu Program, knowledge, simulator, eskalasi (audit ulang)
+Tanggal           : 26 Desember 2026, keputusan tertulis pemilik (bukan rapat)
+Commit diaudit    : 3cad8cc
+Auditor           : sesi AI terpisah (independen: ya, pada saat audit)
+Temuan terbuka    : kritis 0 · tinggi 0 · sedang 10 · rendah 12
+Rekomendasi auditor: LANJUT TERBATAS
+
+KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
+Diputuskan oleh   : pemilik proyek          Tanggal: 26 Desember 2026
+Tag yang dibuat   : belum
+Backup titik-kembali: belum
+```
+
+**Arti keputusan ini**
+- Tahap 4 **bukan** lulus atau diterima penuh. Belum ada CCP yang terbukti nyata penuh, dan CCP 4.3 (set uji D-21) belum dapat diuji.
+- Tetap wajib menurut D-50: butir (2) uji keselamatan nyata sebelum follow-up Tahap 6 dinyalakan di staging; butir (3) uji logika AI sebelum keputusan GO dan sebelum AI menyala di nomor production mana pun.
+- Syarat lain, usulan PIC, dan batas waktunya ada di bagian 8 laporan audit ulang. Itu **syarat yang diusulkan auditor**; pemilik belum menetapkan PIC dan tenggat satu per satu.
+- Status temuan mengikuti bagian 5 dan 6 laporan audit ulang, menggantikan kalimat 24 Des bahwa seluruh G4I-01…G4I-22 terbuka.
+- Keputusan pemilik atas G4I-08, 09, 19, 20 dan G4R-01…03 **belum** tercatat di `docs/decisions.md` pada saat bagian ini ditulis.
+- **Independensi (AGENTS §2.6):** catatan ini ditulis oleh sesi yang menjalankan audit ulang (`session_01V7b561ArAiHomWJPX7Y28f`) atas permintaan pemilik, sesudah laporan audit di-merge (PR #99). Hasil audit ulang tetap sah karena dibuat sebelum itu, tetapi sesi tersebut tidak boleh lagi menjalankan audit gate untuk proyek ini.
