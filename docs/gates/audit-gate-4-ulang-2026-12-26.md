@@ -1,7 +1,7 @@
 # Audit ulang independen Gate 4 — sesi terpisah (26 Des 2026)
 
 > **Peran:** Auditor Independen (GATE-CHECKLIST bagian G). Tugas: memeriksa, bukan memperbaiki.
-> **Lingkup:** Tahap 4 pada `main` **`3cad8cc`** (merge PR #94) sesudah perbaikan temuan audit 24 Des. Saat laporan ditulis `main` masih `3cad8cc`; tidak ada commit sesudahnya.
+> **Lingkup:** Tahap 4 pada `main` **`3cad8cc`** (merge PR #94) sesudah perbaikan temuan audit 24 Des. Sesudah audit, `main` bergerak ke `713cb8b` (PR #97: dua dokumen prompt, tanpa kode); itu di luar lingkup dan tidak diaudit.
 > **Prompt:** [`docs/prompts/prompt-audit-ulang-gate-4.md`](../prompts/prompt-audit-ulang-gate-4.md).
 > **Batas auditor:** tidak ada akses ke staging, Meta, atau OpenRouter. Kolom "nyata" = penilaian atas berkas bukti di repository, bukan pengamatan langsung. Semua hasil uji auditor di dokumen ini berstatus **simulasi** (PostgreSQL nyata, mock Meta, provider AI tiruan).
 > **Tidak disentuh:** kode aplikasi, test, konfigurasi, staging, Meta, provider AI, nomor operasional, Halo AI, set uji v0.5 dan kuncinya. Tidak ada pesan WhatsApp yang dikirim.
