@@ -10,7 +10,7 @@ export { JADWAL_COLUMNS, JADWAL_HEADER, listBatchesByKode, listOfferableBatches,
 export type { BatchRow, BatchUntukModel } from "./batches";
 export { extractBriefTemplate, withoutBriefTemplate } from "./card-sections";
 export { renderBrief } from "./brief";
-export type { BriefResult } from "./brief";
+export type { BriefCardSource, BriefResult } from "./brief";
 export { actorOf, operatorActor } from "./actor";
 export type { Actor } from "./actor";
 export { MAX_CARD_CHARS, parseCardMd, parseIdDate, todayWib } from "./card-parse";
