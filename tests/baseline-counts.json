@@ -16,7 +16,7 @@
     "playwright": 9
   },
   "@tahap-5": {
-    "vitest": 93,
+    "vitest": 118,
     "playwright": 2
   }
 }
