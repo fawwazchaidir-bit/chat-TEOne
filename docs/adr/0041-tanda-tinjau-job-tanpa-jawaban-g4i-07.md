@@ -59,8 +59,8 @@ Daftar alasan batal/tahan **tanpa** tanda (diperiksa terhadap `checkPrecondition
 | Alasan | Catatan |
 |---|---|
 | `batas_biaya` (D-09) | sebagian besar tertangani penjaga biaya (ADR-0019): percakapan berjalan dieskalasi (AI Off) dan kill switch fitur `ai_reply` menyala, sehingga job berikutnya ditandai `tidak_terjawab_kill_switch`. Tanpa tanda hanya bila kill switch dilepas selagi catatan batas masih terbuka (job dibatalkan `batas_biaya`) |
-| `fitur_mati` | flag `ai_answers` dimatikan |
-| `agent_nonaktif`, `versi_agent_berubah`, `agent_diganti` | agent dinonaktifkan, versi terbit berganti, atau penempatan berubah selama job berjalan |
+| `fitur_mati` | flag `ai_answers` dimatikan. **Sejak D-56 (26 Des 2026): ditandai `tidak_terjawab_konfigurasi_berubah`** (lihat Tambahan) |
+| `agent_nonaktif`, `versi_agent_berubah`, `agent_diganti` | agent dinonaktifkan, versi terbit berganti, atau penempatan berubah selama job berjalan. **Sejak D-56: ditandai `tidak_terjawab_konfigurasi_berubah`** (lihat Tambahan) |
 | `channel_tidak_aktif` | channel diarsipkan |
 | `jendela_tertutup` | jendela layanan 24 jam tertutup; pesan bebas tidak boleh dikirim, hanya template (Tahap 6) |
 | `koneksi_belum_dikonfigurasi`, `meta_belum_dikonfigurasi` | koneksi/token Meta kosong atau tidak ada: **semua** jawaban AI berhenti diam-diam tanpa tanda per percakapan |
@@ -70,7 +70,7 @@ Daftar alasan batal/tahan **tanpa** tanda (diperiksa terhadap `checkPrecondition
 | `sudah_dikirim_sebelumnya` | kunci idempotensi sudah dipakai: pesan sudah tercatat sebelumnya; hasilnya mengikuti rekonsiliasi pesan itu |
 
 **C. Batas teknis yang diketahui:**
-- **Kegagalan webhook status sesudah `diterima_api` (temuan G4I07-R02) tidak menandai percakapan.** Bila Meta menerima permintaan lalu webhook `failed` datang, pesan AI menjadi `gagal`/`ditolak_penyedia` tetapi job sudah `selesai` dan tidak ada tanda. Admin hanya melihatnya pada pesan di dalam percakapan. Menandainya dari jalur status adalah **keputusan pemilik** dan harus diuji terpisah. (Hanya bila webhook mendahului penutupan job, yaitu job masih `dikirim` dan pesannya sudah `gagal`, penyapu `runDueAutomationJobs` menyelaraskan job dan menulis `kirim_gagal`.)
+- **Kegagalan webhook status sesudah `diterima_api` (temuan G4I07-R02) tidak menandai percakapan.** Bila Meta menerima permintaan lalu webhook `failed` datang, pesan AI menjadi `gagal`/`ditolak_penyedia` tetapi job sudah `selesai` dan tidak ada tanda. Admin hanya melihatnya pada pesan di dalam percakapan. Menandainya dari jalur status adalah **keputusan pemilik** dan harus diuji terpisah. **Diperbarui oleh D-56 (26 Des 2026): kini ditandai `kirim_gagal_sesudah_diterima` dari jalur status; lihat bagian Tambahan.** Kalimat di atas dipertahankan sebagai catatan keadaan 25 Des 2026. (Hanya bila webhook mendahului penutupan job, yaitu job masih `dikirim` dan pesannya sudah `gagal`, penyapu `runDueAutomationJobs` menyelaraskan job dan menulis `kirim_gagal`.)
 - Satu tanda per percakapan: bila sudah ada tanda lain (mis. `pesan_terlambat`), alasan baru tidak tercatat di kolom itu (jejak lengkap tetap di audit dan status job).
 - `kirim_belum_pasti` tidak hilang sendiri setelah rekonsiliasi membuktikan pesan terkirim.
 - Tanda hanya ditulis bila AI masih Aktif; percakapan yang sudah AI Off (admin mengambil alih) sudah ditangani manusia.
@@ -94,3 +94,67 @@ Tinjauan ini dijalankan oleh beberapa agen AI pada hari yang sama dengan pembang
 | G4I07-R07 (rendah) | Judul tes "AI sudah Off" tidak sesuai jalur yang diuji; kegagalan penulisan tanda tidak diuji dan tidak dapat dibedakan dari no-op; asersi "tanpa retry" lemah. | Judul diperbaiki; tes baru: AI dimatikan di antara pemeriksaan dan penandaan, kegagalan penulisan tanda (status job tetap), penyapu + rekonsiliasi tidak menambah panggilan Meta; audit memuat `error`/`jalur`. Catatan: dugaan bahwa menghapus guard `ai_status='aktif'` lolos tes **tidak benar** (guard di `markConversationForReview` sudah dikunci tes penanda generik). |
 | G4I07-R08 (rendah; risiko CI) | Cabang belum memuat `main` terbaru (konflik di `ai-reply.ts` dan `tests/baseline-counts.json`). | Sudah dikerjakan sebelum putaran ini (merge `main`); tidak diulang. Baseline `@tahap-4` mengikuti hitungan aktual dan diisi pemilik setelah menjalankan suite. |
 
+## Tambahan 26 Desember 2026 (D-56, G4R-03)
+
+- **Status:** dibuat untuk implementasi (26 Des 2026); menunggu **audit independen di sesi terpisah** sebelum merge. Bukti = **terbukti simulasi** (PostgreSQL nyata, webhook dan antrean inbound nyata, mock Graph, provider AI tiruan). Belum diuji dengan Meta sungguhan.
+- **Pemicu:** audit ulang Gate 4 (`docs/gates/audit-gate-4-ulang-2026-12-26.md` §6, **G4R-03**; baris G4I-07 di §2 "Tertutup sebagian"). Dua kasus yang di §5 tercatat "butuh keputusan pemilik": (a) webhook status `failed` sesudah Meta menerima kiriman; (b) job yang gugur karena versi agent/flag berubah.
+- **Keputusan pemilik D-56 (26 Des 2026):** kedua kasus **ditandai "perlu ditinjau"**, **tanpa kirim ulang** (kontrak inti #5), status AI tidak diubah. Baris D-56 dicatat di `docs/decisions.md` lewat PR terpisah (#98); PR ini tidak mengubah berkas itu.
+- **Kontrak inti (AGENTS.md §6): tidak berubah.** Tanda melengkapi kontrak #5 (status mengikuti bukti penyedia; tanpa retry buta), tidak mengubahnya. **Tidak ada migrasi**: alasan baru disimpan di `conversations.review_flag` (teks tanpa CHECK).
+
+### T1. Alasan tinjau baru (`review-reasons.ts`)
+
+| Alasan | Kapan | Syarat menulis tanda |
+|---|---|---|
+| `kirim_gagal_sesudah_diterima` | jawaban AI (job `ai_reply` dengan `outbound_message_id` = pesan itu) diterima Meta, lalu webhook status `failed` membuat pesan `gagal` | AI masih Aktif dan belum ada tanda lain (sama dengan `markConversationForReview`) |
+| `pengantar_gagal_sesudah_diterima` | pesan pengantar eskalasi otomatis (`ai_escalations.intro_message_id`) diterima Meta, lalu `failed` | percakapan masih AI Off alasan `eskalasi` **pada versi eskalasi itu** (`ai_version_after`; admin belum mengambil alih) dan belum ada tanda lain. Pengecualian sadar atas aturan "hanya saat AI Aktif": pengantar selalu dikirim sesudah AI Off |
+| `tidak_terjawab_konfigurasi_berubah` | job jawaban AI `dibatalkan` dengan alasan di `CONFIG_CHANGE_CANCEL_REASONS` | AI masih Aktif dan belum ada tanda lain |
+
+Tanda tidak menimpa tanda lain; tidak ada yang mengirim pesan, membuat job, atau mengubah status AI/job. UI (`reviewReasonText`) menjelaskan ketiganya.
+
+### T2. (a) Webhook `failed` sesudah diterima Meta
+
+- **Titik penandaan:** `applyStatusesToMessage` (`conversations-messages/status.ts`) memanggil `flagFailedAfterAccept` (`review.ts`) **pada perpindahan** status pesan ke `gagal`, di dalam transaksi yang sama dengan perubahan status. Penurunan status dari bukti Meta (`deriveStatus`, `PROVIDER_STATUS`) tidak berubah; `whatsapp-adapter` tetap hanya menormalisasi webhook; modul `automation` tidak membaca status Meta (diuji statis). Modul `conversations-messages` sudah memiliki penanda tinjau (`markConversationForReview`) dan sudah membaca `automation_jobs` (`ai-state.ts`), jadi tidak ada ketergantungan modul baru; tidak ada kait (hook) dalam memori yang dapat terlewat di proses lain.
+- **Idempoten:** webhook `failed` duplikat tidak mengubah status (`derived === m.status` keluar lebih awal), jadi tidak menandai ulang dan tidak menambah audit. Tanda yang sudah dihapus admin ("Tandai sudah ditinjau") tidak muncul lagi oleh duplikat. Jalur lain yang memanggil `applyStatusesToMessage` (rekonsiliasi lewat `opaque`, `settle` di `executeSend`) ikut menandai bila merekalah yang membuat perpindahan ke `gagal`.
+- **Tahan galat:** penandaan dan auditnya berjalan di **savepoint** masing-masing. Kegagalan menulis tanda tidak membatalkan pencatatan status dari Meta (event inbound tidak macet), dicatat `ai_reply.review_flagged` dengan `error: true`. Audit (`jalur: "webhook_status"`, `kind`, `messageId`, `jobId`/`escalationId`, `flagged`, `error`) tanpa isi chat.
+- **Status job tidak ditulis ulang:** job tetap `selesai` (pipeline selesai dan Meta menerima permintaan). Bukti kegagalan ada di status pesan (`gagal`, `ditolak_penyedia`), tanda, dan audit yang memuat `jobId`. Alasannya: status job terminal tidak diubah oleh jalur lain, dan penyapu `runDueAutomationJobs` hanya menyelaraskan job `dikirim`.
+- **Pesan keluar mana yang ditandai (pilihan D-56):**
+
+| Pesan keluar | Ditandai? | Alasan |
+|---|---|---|
+| Jawaban AI (job `ai_reply`) | **Ya**, `kirim_gagal_sesudah_diterima` | pelanggan belum (pasti) dijawab |
+| Pengantar eskalasi otomatis | **Ya**, `pengantar_gagal_sesudah_diterima` | pelanggan mungkin tidak tahu tim akan membalas |
+| Balasan manual admin (`te_one`) | Tidak | bukan pengiriman otomatis; admin melihat status **Gagal** pada pesannya sendiri; membalas sudah menjadikan AI Off |
+| Echo WhatsApp Business App | Tidak | bukan dikirim TE One (status `failed` untuk echo tidak terjadi lewat jalur ini) |
+| Job simulasi `ai_sim` (Tahap 3) dan pesan AI tanpa asal tercatat | Tidak | bukan jawaban AI sungguhan / tidak dapat dibuktikan asalnya |
+| Notifikasi eskalasi ke staf (D-42, template) | Tidak | tidak ada baris pesan percakapan (status webhook-nya tercatat di `message_status_events` saja); bukan pesan ke pelanggan. **Batas:** status webhook `failed` untuk notifikasi D-42 tidak diselaraskan ke `ai_escalation_notifications` (lihat T4) |
+
+### T3. (b) Pembatalan karena konfigurasi AI berubah
+
+`cancelUnanswered` (`ai-reply.ts`) kini juga menandai alasan di `CONFIG_CHANGE_CANCEL_REASONS` (`job-review.ts`; daftar eksplisit), baik pada pemeriksaan sebelum model, sesudah memuat agent, maupun di titik komit. `reviewReasonForOutcome("dibatalkan", alasan)` memetakan alasan itu ke `tidak_terjawab_konfigurasi_berubah`. Job tetap terminal; tidak ada job baru, tidak ada balasan, tidak ada proses ulang (sama dengan kill switch, §2).
+
+| Ditandai (`tidak_terjawab_konfigurasi_berubah`) | Pemicu |
+|---|---|
+| `fitur_mati` | flag `ai_answers` dimatikan saat pesan menunggu (job hanya dibuat selagi flag menyala, jadi tidak menandai semua percakapan saat flag memang mati) |
+| `versi_agent_berubah` | versi agent baru diterbitkan saat pesan menunggu atau selama model berjalan |
+| `agent_nonaktif` | agent dinonaktifkan atau tidak lagi punya versi terbit |
+| `agent_diganti` | penempatan agent di channel berakhir/diganti |
+
+**Tidak ditandai (disengaja; `INTENTIONAL_UNFLAGGED_CANCEL_REASONS`):** `ai_off` dan `versi_berubah` (admin membalas dari inbox → AI Off `admin_membalas`; echo dari HP → AI Off `balasan_dari_hp`; eskalasi; pembatalan job menunggu oleh `setAiState`), `admin_sudah_membalas`, `sudah_dijawab`, `digantikan_pesan_baru` (punya penanda sendiri bila berulang), `tidak_layak:history`, `tidak_layak:bukan_pesan_pelanggan`, `tidak_layak:sebelum_batas`, `tidak_layak:terlalu_lama` dan `tidak_layak:waktu_tidak_terbukti` (punya penanda sendiri). Pesan history tidak pernah membuat job.
+
+**Tetap tanpa tanda, di luar D-56 (masih butuh keputusan pemilik, §5-B):** `channel_tidak_aktif`, `batas_biaya`, `jendela_tertutup`, `koneksi_belum_dikonfigurasi`, `meta_belum_dikonfigurasi`, `tanpa_identitas_wa`, `penerima_di_luar_daftar_uji`, `pesan_pemicu_tidak_ada`, `percakapan_tidak_ada`, `sudah_dikirim_sebelumnya`. `channel_tidak_aktif` sengaja tidak dimasukkan: mengarsipkan channel adalah penghentian operasional, bukan perubahan konfigurasi AI; bila pemilik ingin, cukup menambah alasan itu ke daftar.
+
+### T4. Batas jujur (tambahan)
+- Kegagalan webhook yang terjadi **sebelum** perubahan ini dipasang tidak ditandai surut.
+- Bila sesudah `failed` Meta mengirim bukti penerimaan (`delivered`/`read`), status pesan naik ke diterima/dibaca, tetapi tanda **tidak** hilang sendiri (sama dengan `kirim_belum_pasti`).
+- Kegagalan **langsung** (respons Meta) untuk pengantar eskalasi tetap hanya tercatat di `ai_escalations.intro_status = gagal`, tanpa tanda; D-56 hanya menyebut kegagalan lewat webhook.
+- Notifikasi D-42: status webhook `failed` tidak diselaraskan ke `ai_escalation_notifications.status` (G4I-13 terkait, belum ada bukti kirim nyata).
+- Untuk `pengantar_gagal_sesudah_diterima`, membalas dari inbox **tidak** menghapus tanda (AI sudah Off, `setAiState` no-op); admin menandai selesai. Teks UI menyatakan ini.
+- `flag ai_answers` yang dimatikan **selama model berjalan** (G4R-07) tidak diperiksa ulang di titik komit; itu temuan terpisah dan tidak diubah di sini.
+
+### T5. Tes regresi (`@tahap-4`)
+Integrasi: `tests/integration/tahap4-d56-g4r-03-tanda-tinjau.test.ts` (reproduksi auditor lewat webhook dan pipeline nyata): `failed` sesudah diterima ⇒ tanda, AI Aktif, job `selesai`, 0 kirim ulang sesudah penyapu + rekonsiliasi dan sesudah `failed` dua kali; duplikat sesudah tanda dihapus tidak menandai ulang; `delivered` lalu `failed` tanpa tanda; tanda lain tidak ditimpa; kegagalan penulisan tanda tidak membatalkan status (savepoint, `error: true`); pengantar eskalasi gagal ⇒ tanda, dan tanpa tanda bila admin sudah mengambil alih; balasan manual admin dan pesan AI tanpa asal ⇒ tanpa tanda; versi agent diterbitkan / flag `ai_answers` dimatikan / versi terbit dicabut / penempatan diganti saat pesan menunggu, dan versi diterbitkan selama model berjalan ⇒ tanda, 0 balasan, tanpa proses ulang; negatif: admin sudah membalas, admin membalas dari inbox, echo dari HP, history ⇒ tanpa tanda; regresi G4I-07: Meta 400/429/500/timeout dan kill switch di titik komit tidak berubah. Statis/unit: `tests/unit/tahap4-d56-g4r-03-units.test.ts`. Uji mutasi manual saat pembangunan: mematikan pemanggilan di `status.ts` dan cabang konfigurasi di `cancelUnanswered` membuat 10 tes integrasi gagal.
+
+**Asersi lama:** tidak ada yang dilemahkan atau diubah. Satu baris **ditambahkan** pada `tests/unit/tahap4-g4i-07-tanda-tinjau-units.test.ts` (ekstraksi alasan dari `cancelUnanswered(job, "…")` selain `cancelJob(job, "…")`) agar alasan yang kini dibatalkan lewat `cancelUnanswered` (mis. `fitur_mati`) tetap diwajibkan tercantum di ADR; ini memperkuat, bukan melemahkan.
+
+### T6. Perlu uji ulang nyata di staging (bukan oleh developer)
+`failed` sesudah diterima sulit dipicu dengan sengaja di Meta (mis. nomor penerima uji yang tidak dapat menerima); catat "belum dapat diuji nyata" bila tidak muncul. Penerbitan ulang versi agent saat pesan uji menunggu dapat diuji di staging pada channel uji (Kemitraan), bukan nomor Admisi/Hotline.
