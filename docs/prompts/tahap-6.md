@@ -80,7 +80,8 @@ Jadwal follow-up **dibatalkan** dan alasannya tercatat bila salah satu terjadi:
 - **jeda follow-up per chat**, yang dapat dinyalakan admin;
 - kill switch **global, per channel, per fitur `follow_up`, atau per chat** (kontrak #7; kill switch tidak pernah menyala kembali sendiri dan jadwal yang batal **tidak** dihidupkan lagi setelah kill switch dilepas);
 - flag `follow_up` dimatikan;
-- percakapan dialihkan atau ditandai "perlu ditinjau" (ASUMSI: follow-up tidak dikirim ke percakapan yang menunggu tindakan admin).
+- percakapan **dialihkan ke tim lain**: jadwal lama batal; jadwal baru hanya dibuat dari pemicu berikutnya dan memakai teks tim yang memegang percakapan saat itu (D-56). Pengalihan ke tim selain Admisi/Kemitraan berarti tidak ada follow-up;
+- percakapan ditandai "perlu ditinjau" (ASUMSI: follow-up tidak dikirim ke percakapan yang menunggu tindakan admin).
 
 **Kontrak #6:** **tepat sebelum kirim**, di dalam transaksi yang mengunci percakapan, semua kondisi di atas **diperiksa ulang** bersama jendela layanan dan jam kirim. Satu saja gagal berarti tidak kirim (CCP 6.2). Pakai pola titik komit yang sama dengan `ai-reply.ts` (ADR-0038/0040/0041), termasuk tanda "perlu ditinjau" untuk hasil kirim gagal atau tidak pasti.
 
