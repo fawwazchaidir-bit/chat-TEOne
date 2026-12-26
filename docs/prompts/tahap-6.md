@@ -61,12 +61,13 @@
 
 ## 6. Definisi
 - **Pemicu:** pesan pelanggan **layak** terakhir (bukan history, bukan echo, waktu terbukti; sama dengan kelayakan kontrak #3) pada waktu **T** yang **sudah dibalas** oleh TE One/AI/admin, lalu pelanggan **diam**.
-- **FU-1** dan **FU-2** adalah dua pesan teks tetap. Isinya diatur pemilik per channel/agent **tanpa kode** dan berversi. Isi follow-up **dilarang** memuat harga, tanggal jadwal, tautan, atau janji waktu (D-15). Validasi isi sama dengan pengantar eskalasi.
+- **Siapa yang mendapat follow-up (D-60):** percakapan yang **sedang dipegang Tim Admisi atau Tim Kemitraan**, termasuk setelah pengalihan. Penentunya tim yang menangani percakapan, bukan nomor channel. Percakapan tim lain atau tanpa tim tidak mendapat follow-up.
+- **FU-1** dan **FU-2** adalah dua pesan teks tetap. Isinya diatur pemilik **per tim** tanpa kode dan berversi. **Teks diisi pemilik kemudian (D-60):** selama teks tim belum diisi, follow-up tim itu **tidak dapat diaktifkan**, dan teks contoh tidak boleh dipakai. Isi follow-up **dilarang** memuat harga, tanggal jadwal, tautan, atau janji waktu (D-15). Validasi isi sama dengan pengantar eskalasi.
 - **Waktu:**
-  - **FU-2:** target **T+23 jam**. Kalau jatuh di luar jam kirim, kirim pada slot jam kirim terakhir **sebelum T+24 jam − 30 menit** (**D-06, Terbuka → ASUMSI usulan default**).
-  - **FU-1:** dijadwalkan sebelum FU-2. **Jarak minimum FU-1 → FU-2 = 3 jam.** Kalau lebih dekat, FU-1 dilewati (**D-07, Terbuka → ASUMSI usulan default**).
-  - **Waktu FU-1 sendiri belum diputuskan pemilik.** Buat dapat diatur. Nilai bawaan **ASUMSI (keputusan belum ada; ajukan sebagai butir baru di `docs/decisions.md` lewat pemilik)**: T+2 jam.
-- **Jam kirim:** jendela kirim per organisasi, zona **Asia/Jakarta**. Nilai bawaan **ASUMSI**: 08.00–21.30 WIB, sama dengan jam layanan di form agent Chelsea. Dapat diubah tanpa kode.
+  - **FU-2:** target **T+23 jam**. Kalau jatuh di luar jam kirim, kirim pada slot jam kirim terakhir **sebelum T+24 jam − 30 menit** (**D-06, Diputuskan 26 Des 2026**).
+  - **FU-1:** dijadwalkan sebelum FU-2. **Jarak minimum FU-1 → FU-2 = 3 jam.** Kalau lebih dekat, FU-1 dilewati (**D-07, Diputuskan 26 Des 2026**).
+  - **FU-1 = T+2 jam (D-58).** Dapat diatur tanpa kode.
+- **Jam kirim:** **08.00–21.30 WIB setiap hari, zona Asia/Jakarta (D-59).** Dapat diubah tanpa kode.
 - **Jendela layanan 24 jam:** follow-up teks bebas **hanya** boleh dikirim bila jendela masih terbuka menurut waktu **server/provider** (AGENTS §7). Kalau jendela sudah tertutup, **follow-up dilewati**, bukan diganti template (template follow-up = D-08, di luar lingkup).
 - **Paling banyak 2 follow-up per periode diam.** Tidak ada pengulangan.
 
@@ -79,13 +80,14 @@ Jadwal follow-up **dibatalkan** dan alasannya tercatat bila salah satu terjadi:
 - **jeda follow-up per chat**, yang dapat dinyalakan admin;
 - kill switch **global, per channel, per fitur `follow_up`, atau per chat** (kontrak #7; kill switch tidak pernah menyala kembali sendiri dan jadwal yang batal **tidak** dihidupkan lagi setelah kill switch dilepas);
 - flag `follow_up` dimatikan;
-- percakapan dialihkan atau ditandai "perlu ditinjau" (ASUMSI: follow-up tidak dikirim ke percakapan yang menunggu tindakan admin).
+- percakapan **dialihkan ke tim lain**: jadwal lama batal; jadwal baru hanya dibuat dari pemicu berikutnya dan memakai teks tim yang memegang percakapan saat itu (D-60). Pengalihan ke tim selain Admisi/Kemitraan berarti tidak ada follow-up;
+- percakapan ditandai "perlu ditinjau" (ASUMSI: follow-up tidak dikirim ke percakapan yang menunggu tindakan admin).
 
 **Kontrak #6:** **tepat sebelum kirim**, di dalam transaksi yang mengunci percakapan, semua kondisi di atas **diperiksa ulang** bersama jendela layanan dan jam kirim. Satu saja gagal berarti tidak kirim (CCP 6.2). Pakai pola titik komit yang sama dengan `ai-reply.ts` (ADR-0038/0040/0041), termasuk tanda "perlu ditinjau" untuk hasil kirim gagal atau tidak pasti.
 
 ## 8. Opt-out
-- Pelanggan yang meminta berhenti (misalnya "stop", "berhenti", "jangan kirim lagi"; daftar kata **ASUMSI**, sempit, dengan tes negatif) **tidak pernah** menerima follow-up lagi di channel itu sampai admin mencabut opt-out secara eksplisit dan teraudit.
-- Opt-out **tidak** mematikan AI dan tidak mengirim pesan konfirmasi otomatis, kecuali pemilik memutuskan lain.
+- Pelanggan yang meminta berhenti (misalnya "stop", "berhenti", "jangan kirim lagi"; daftar kata usulan default yang sempit, dapat diubah tanpa kode, dengan tes negatif; **D-61**) **tidak pernah** menerima follow-up lagi di channel itu sampai admin mencabut opt-out secara eksplisit dan teraudit.
+- Opt-out **tidak** mematikan AI dan **tidak** mengirim pesan konfirmasi (**D-61**).
 - Admin dapat menandai opt-out manual.
 
 ## 9. Penjadwal dan worker
@@ -97,7 +99,7 @@ Jadwal follow-up **dibatalkan** dan alasannya tercatat bila salah satu terjadi:
 
 ## 10. Tampilan
 - **Panel percakapan:** status follow-up (terjadwal FU-1/FU-2 pada jam …, dibatalkan karena …, dilewati karena …), tombol jeda per chat, dan penanda opt-out.
-- **Halaman pengaturan:** teks FU-1/FU-2 per channel/agent (berversi), jam kirim, waktu FU-1, dan daftar kata opt-out. Semua yang ASUMSI diberi penanda **ASUMSI**.
+- **Halaman pengaturan:** teks FU-1/FU-2 **per tim** (berversi; kosong = follow-up tim itu tidak dapat diaktifkan), jam kirim (D-59), waktu FU-1 (D-58), dan daftar kata opt-out (D-61). Yang masih ASUMSI diberi penanda **ASUMSI**.
 - **Inbox:** filter "follow-up terjadwal" dan "opt-out".
 - Selama flag mati, menu dan panel menampilkan **"Belum tersedia"** (AGENTS §4).
 
@@ -176,4 +178,4 @@ Memenuhi **Gate 6**. Tahap 6 **belum lulus penuh** jika ada salah satu dari:
   - opt-out dan jeda per chat.
 - **Tabel contoh aturan waktu (CCP 6.4).**
 - **Laporan `docs/reports/tahap-6.md`** format AGENTS §12, status jujur per §4 (lokal/CI = **Terbukti simulasi**).
-- **Daftar ASUMSI** yang dipakai: D-06, D-07, waktu FU-1, jam kirim, kata opt-out, dan aturan "perlu ditinjau".
+- **Keputusan yang dipakai:** D-06, D-07, D-58 (waktu FU-1), D-59 (jam kirim), D-60 (tim dan teks), D-61 (opt-out). **ASUMSI yang tersisa:** aturan "perlu ditinjau" di §7 dan pembuatan template di luar aplikasi (§3).
