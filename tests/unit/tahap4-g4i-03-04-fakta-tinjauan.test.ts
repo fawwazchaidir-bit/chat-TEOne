@@ -94,9 +94,12 @@ describe("@tahap-4 G4I-03 tanggal: daftar hari, tanpa spasi, tahun 2 digit, pasa
     expect(checkFacts("Pendaftaran ditutup 14 Desember 2026.", sc)).toEqual(ok);
     expect(checkFacts("Pendaftaran ditutup 13 Desember 2026.", sc)).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
   });
-  it("nama pelanggan yang kebetulan nama bulan (dari memori) tidak ditahan sebagai klaim tanggal bila ikut sebagai teks pelanggan (F10a)", () => {
+  it("nama pelanggan yang kebetulan nama bulan (dari memori) tidak ditahan sebagai klaim tanggal (F10a); sejak D-55 jalurnya HANYA nama memori bersapaan, bukan teks pelanggan", () => {
     expect(checkFacts("Baik, Bu Mei, terima kasih.", scopeOf())).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
-    expect(checkFacts("Baik, Bu Mei, terima kasih.", scopeOf(), { customerTexts: ["Mei"] })).toEqual(ok);
+    // ASERSI LAMA DIBALIK (D-55, ADR-0044 §7): dulu `customerTexts: ["Mei"]` membuat "Mei" sah sebagai bulan (teks pelanggan = sumber tanggal). Kini ketikan pelanggan bukan sumber tanggal;
+    // nama pelanggan dikecualikan lewat `nama` (memori/tervalidasi) seperti R2-J04 di bawah.
+    expect(checkFacts("Baik, Bu Mei, terima kasih.", scopeOf(), { customerOriginTexts: ["Mei"] })).toEqual({ ok: false, rule: "tanggal_tidak_sesuai" });
+    expect(checkFacts("Baik, Bu Mei, terima kasih.", scopeOf(), { nama: "Mei" })).toEqual(ok);
   });
 });
 

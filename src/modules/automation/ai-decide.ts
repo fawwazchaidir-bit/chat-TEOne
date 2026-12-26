@@ -15,8 +15,10 @@ import { reconcileEscalationReason } from "./complaint-signals";
 import { enforceEscalationForAnswer, upgradeWeakReason } from "./escalation-signals";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
 import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./gerbang";
-import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
+import { buildScope, checkRegistrationStatus, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
+import type { OpenClaimRef } from "./card-commit-check";
+import { containsRegistrationOpenClaim } from "@/modules/shared/fact-text";
 
 /** Batas teks pesan WhatsApp (`send.ts` memakai angka yang sama untuk balasan manual). */
 const MAX_WA_TEXT = 4096;
@@ -38,8 +40,9 @@ export type DecideInput = {
    */
   offerRows?: readonly BatchRow[];
   /**
-   * Teks riwayat dari lembar uji (catatan konteks "Riwayat") sebagai sumber TAMBAHAN yang sah untuk tanggal/tempat: pada pipeline nyata riwayat itu adalah giliran pelanggan sungguhan (ikut `ctx.turns`), tetapi harness
-   * hanya menempelkannya pada system prompt. HANYA purpose "set_uji"; tidak dipakai untuk data pelanggan (nama/kota/kualifikasi), hanya penjaga fakta G4I-03.
+   * Teks riwayat dari lembar uji (catatan konteks "Riwayat"): pada pipeline nyata riwayat itu adalah giliran pelanggan sungguhan (ikut `ctx.turns`), tetapi harness hanya menempelkannya pada system prompt.
+   * HANYA purpose "set_uji". Sejak D-55 (ADR-0044) diperlakukan SAMA dengan ketikan pelanggan di pipeline nyata: BUKAN sumber sah tanggal atau tempat pelaksanaan; hanya sumber kota ASAL dalam konteks asal.
+   * Tidak dipakai untuk data pelanggan (nama/kota/kualifikasi).
    */
   extraCustomerTexts?: readonly string[];
   /**
@@ -56,7 +59,7 @@ export type ServedInfo = { model: string | null; provider: string | null; prompt
 /** Panggilan perbaikan gaya (bila terjadi): ID catatan pemakaian + pemakaian yang dilayani (null bila panggilan perbaikan gagal ⇒ biaya TIDAK diketahui). Dipakai harness agar biaya/token/latensi perbaikan terhitung. */
 export type RepairInfo = { runId: string | null; served: ServedInfo; /** Pemakaian panggilan perbaikan yang gagal tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. */ failed?: ServedInfo };
 export type Decided =
-  | { kind: "jawab"; /** Kartu Program yang dipakai jawaban (program yang dinyatakan model): dinilai ulang di titik komit (G4I-06). */ card?: { cardId: string; versionNo: number } | null; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts; /** Gerbang nama+kota (D-48): teks = permintaan resmi dari KODE (bukan teks model); pemanggil nyata menaikkan hitungan di transaksi yang sama dengan pencatatan pesan */ gate?: GateInfo }
+  | { kind: "jawab"; /** Kartu Program yang dipakai jawaban (program yang dinyatakan model): dinilai ulang di titik komit (G4I-06). */ card?: { cardId: string; versionNo: number } | null; /** G4R-02 (D-55): teks model menyatakan pendaftaran masih dibuka ⇒ status buka program/kode_batch/skema ini DIHITUNG ULANG di titik komit (`registrationClosedReason`). */ statusBuka?: OpenClaimRef | null; text: string; link: { kode: string; kodeBatch: string } | null; brief: { kode: string; kodeBatch: string | null } | null; runId: string | null; repairRunId: string | null; served: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan TERVALIDASI dari jawaban ini (ADR-0036); pemanggil nyata menyimpannya, simulator/set uji tidak. */ facts?: CustomerFacts; /** Gerbang nama+kota (D-48): teks = permintaan resmi dari KODE (bukan teks model); pemanggil nyata menaikkan hitungan di transaksi yang sama dengan pencatatan pesan */ gate?: GateInfo }
   | { kind: "tahan"; reason: string; extra: Record<string, unknown>; model?: { data?: ModelSummaryData; ringkasan?: string }; runId: string | null; served: ServedInfo; /** Pemakaian panggilan jawaban yang GAGAL tetapi sudah diproses/ditagih penyedia (jawaban kosong); null bila tidak ada data. Bukan hasil model. */ failed?: ServedInfo; repair?: RepairInfo | null; /** Data pelanggan tervalidasi (bila ada) walau jawaban ditahan: nilai itu tetap diketik pelanggan. */ facts?: CustomerFacts }
   | { kind: "batas_biaya"; runId: string | null };
 
@@ -171,9 +174,14 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   derived = deriveCustomerFacts({ nama, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
   const known = mergeFacts(ctx.facts, derived);
   const namaCek = nama; // sapaan Pak/Bu ditegakkan untuk nama yang dinyatakan model pada giliran ini (prompt: isi nama_pelanggan setiap kali pelanggan sudah menyebut nama); nama memori saja tidak dipakai agar nama sepadan kata biasa ("Hari") tidak menahan jawaban jadwal
-  // G4I-03: fakta yang SAH untuk tanggal dan tempat = baris terpilih (di `scope`), lokasi Kartu Program yang dibahas, kota yang diketik/diingat dari pelanggan, alamat kantor resmi.
+  // G4I-03 + D-55 (ADR-0044): fakta yang SAH untuk tanggal dan tempat pelaksanaan = baris terpilih (di `scope`), lokasi/nama Kartu Program yang dibahas, alamat kantor resmi. Tanggal dan kota yang DIKETIK
+  // pelanggan (juga catatan "Riwayat" set uji) BUKAN sumber sah jadwal/lokasi: model tidak boleh membenarkan "5 Maret di Surabaya kan?" bila jadwal terbit berkata lain. Kota pelanggan (memori/ketikan) hanya
+  // sah sebagai KOTA ASAL dalam konteks asal yang dapat dipastikan kode ("Pak Andi dari Kota Surabaya"); bila tidak pasti ⇒ ditahan.
   // Nama pelanggan dari memori (sah walau pesan aslinya lewat dari batas giliran) dikecualikan dari penjaga fakta bila disebut bersapaan ("Bu Mei"), agar nama yang kebetulan nama bulan/kota tidak ditahan; nama TIDAK menjadi sumber sah tanggal/tempat.
-  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerTexts: [...customerTexts, ...(i.extraCustomerTexts ?? [])], nama: known.nama ?? null, kartuLokasi: card?.lokasi ?? null, kartuNama: card?.nama ?? null, kartuTeks: card?.sourceText ? withoutBriefTemplate(card.sourceText) : null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
+  // G4R-02 (D-55): status pendaftaran DIHITUNG KODE (dinilai `checkRegistrationStatus` di bawah): terbuka hanya bila model menyatakan program yang ada di kartu yang diizinkan DAN ada baris yang boleh ditawarkan (terbit, Buka, cut-off > waktu server) untuk
+  // program/kode_batch/skema itu. Model yang tidak mengisi `program`, kartu yang tidak lagi ada di runtime, jadwal ditutup, atau cut-off lewat ⇒ "masih dibuka" ditahan.
+  const pendaftaranTerbuka = !!card && narrowed.length > 0;
+  const guardOpts = { nama: namaCek, known, tutup, sertakanAlamat: decision.sertakanAlamat, fakta: { customerOriginTexts: [...customerTexts, ...(i.extraCustomerTexts ?? [])], nama: known.nama ?? null, kartuLokasi: card?.lokasi ?? null, kartuNama: card?.nama ?? null, kartuTeks: card?.sourceText ? withoutBriefTemplate(card.sourceText) : null, alamatKantor: rt.config.alamatKantor, knownKota: known.kota ?? null } };
   let teks = decision.teks;
   let v = teks ? guardAnswer(teks, rt.config, scope, guardOpts) : ({ ok: true } as const);
   let repairRunId: string | null = null;
@@ -246,10 +254,14 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     if (!alamat) return hold("alamat:belum_diatur");
     finalText = `${finalText}\nAlamat kantor: ${alamat}`;
   }
+  // G4R-02 (D-55; ADR-0044 §4.2): pernyataan "masih dibuka" pada teks MODEL hanya bila status buka dihitung kode terbuka. Sesudah tautan/brief/persyaratan agar alasan yang lebih spesifik didahulukan.
+  if (teks) { const st = checkRegistrationStatus(teks, pendaftaranTerbuka); if (!st.ok) return hold(`validasi:${st.rule}`, { ...(decision.program ? { program: decision.program } : {}), ...(repairRunId ? { repairRunId } : {}) }); }
   // Batas teks WhatsApp (4096): pesan yang melewatinya akan ditolak Meta tanpa eskalasi ⇒ tahan sekarang agar tereskalasi (mis. persyaratan panjang + brief + tautan).
   if (finalText.length > MAX_WA_TEXT) return hold("teks_terlalu_panjang", { panjang: finalText.length });
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
-  return { kind: "jawab", card: card ? { cardId: card.cardId, versionNo: card.versionNo } : null, text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
+  // G4R-02: pernyataan buka yang lolos (status terbuka saat keputusan) dibawa ke titik komit untuk dihitung ulang pada keadaan terbaru (jadwal ditutup / cut-off lewat sesudah keputusan ⇒ tahan).
+  const statusBuka: OpenClaimRef | null = teks && containsRegistrationOpenClaim(teks) && card ? { kode: decision.program!, kodeBatch: decision.kodeBatch ?? null, skema: decision.skema ?? null } : null;
+  return { kind: "jawab", card: card ? { cardId: card.cardId, versionNo: card.versionNo } : null, statusBuka, text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
 }

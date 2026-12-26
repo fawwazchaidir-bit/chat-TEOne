@@ -336,24 +336,24 @@ const NOT_A_PLACE = new Set([
 const ADMIN_WORDS = new Set(["kota", "kabupaten", "kab", "provinsi", "wilayah", "area", "daerah"]);
 const words = (s: string) => s.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? [];
 
-type PlaceClaim = { name: string; kind: "venue" | "label" | "prep" | "tail" | "paren"; /** kata depan (di/ke/kota/…), hanya untuk kind "prep" */ prep?: string; /** sisa teks sesudah nama */ after: string };
+type PlaceClaim = { name: string; kind: "venue" | "label" | "prep" | "tail" | "paren"; /** kata depan (di/ke/kota/…), hanya untuk kind "prep" */ prep?: string; /** kata label (lokasi/tempat/venue/domisili/kota), hanya untuk kind "label" */ label?: string; /** posisi awal penanda tempat pada teks (−1 untuk lanjutan daftar/kurung: tidak pernah dinilai sebagai kota asal) */ start: number; /** sisa teks sesudah nama */ after: string };
 const PAREN_RE = new RegExp(String.raw`^\s*\(\s*${NAME}\s*\)`, "u");
 
 function placeClaims(text: string): PlaceClaim[] {
   const out: PlaceClaim[] = [];
   const keep = (c: PlaceClaim) => { const toks = words(c.name); if (toks.length > 0 && !toks.every((t) => NOT_A_PLACE.has(t) || ADMIN_WORDS.has(t))) out.push(c); };
-  for (const m of text.matchAll(VENUE_RE)) keep({ name: m[1]!, kind: "venue", after: text.slice(m.index! + m[0].length) });
-  for (const m of text.matchAll(PLACE_LABEL_RE)) keep({ name: m[1]!, kind: "label", after: text.slice(m.index! + m[0].length) });
+  for (const m of text.matchAll(VENUE_RE)) keep({ name: m[1]!, kind: "venue", start: m.index!, after: text.slice(m.index! + m[0].length) });
+  for (const m of text.matchAll(PLACE_LABEL_RE)) keep({ name: m[1]!, kind: "label", label: m[0].match(/^\p{L}+/u)![0].toLowerCase(), start: m.index!, after: text.slice(m.index! + m[0].length) });
   for (const m of text.matchAll(PLACE_PREP_RE)) {
     let rest = text.slice(m.index! + m[0].length);
-    keep({ name: m[1]!, kind: "prep", prep: m[0].split(/\s+/)[0]!, after: rest });
+    keep({ name: m[1]!, kind: "prep", prep: m[0].split(/\s+/)[0]!, start: m.index!, after: rest });
     const pr = PAREN_RE.exec(rest); // "di PT (Surabaya)": nama dalam kurung sesudah singkatan
-    if (pr) keep({ name: pr[1]!, kind: "paren", after: rest.slice(pr[0].length) });
+    if (pr) keep({ name: pr[1]!, kind: "paren", start: -1, after: rest.slice(pr[0].length) });
     for (let i = 0; i < 6; i++) { // daftar lanjutan sesudah tempat pertama
       const t = PLACE_TAIL_RE.exec(rest);
       if (!t) break;
       rest = rest.slice(t[0].length);
-      keep({ name: t[1]!, kind: "tail", after: rest });
+      keep({ name: t[1]!, kind: "tail", start: -1, after: rest });
     }
   }
   return out;
@@ -365,14 +365,48 @@ export function placeClaimsIn(text: string): string[] { return placeClaims(text)
 const OFFICE_CUE_RE = /\b(?:kantor|alamat|sekretariat|kunjung\w*|berkunjung|mampir)\b/i;
 
 /**
- * Setiap nama tempat pada teks harus tersusun dari kata yang ada pada `allowedTexts` (kota/metode/lokasi ujian/program/skema baris terpilih, lokasi dan nama kartu, kota/nama yang diketik pelanggan sendiri).
+ * KOTA ASAL pelanggan (D-55, ADR-0044 §3). Kota yang diketik/diingat dari pelanggan BUKAN sumber sah lokasi pelaksanaan; ia hanya boleh muncul sebagai ASAL pelanggan, dan kode harus dapat MEMASTIKAN
+ * peran itu dari bentuk kalimat. Konteks asal yang dikenali (selain itu = bukan asal ⇒ nama harus dari sumber resmi, kalau tidak ditahan):
+ *   • label "Domisili: X" / "Domisilinya X";
+ *   • "tinggal/berdomisili/domisili/menetap di X";
+ *   • "dari/asal/berasal dari/tinggal di/berdomisili di Kota|Kabupaten|Wilayah|Daerah X" ("Pak Andi dari Kota Surabaya").
+ * DAN anak kalimat (dipisah koma/titik koma/titik dua/tanda pisah) yang memuat sebutan itu TIDAK memuat kata pelaksanaan (pelatihan, kelas, jadwal, lokasi, dimulai, offline, …): "Kelas untuk Bapak dari
+ * Kota Surabaya dimulai …" ditahan. "Bapak di Surabaya ya?" dan "Pelatihan di Surabaya" bukan konteks asal. Lanjutan daftar ("di Bandung dan Surabaya") dan nama dalam kurung tidak pernah dianggap asal.
+ * ("dari Surabaya" tanpa kata "Kota" bukan klaim tempat sama sekali, jadi sapaan "Bapak Andi dari Surabaya" tidak dinilai.)
+ */
+const ORIGIN_BEFORE_DI_RE = /\b(?:tinggal|berdomisili|domisili|menetap)\s*$/i;
+const ORIGIN_BEFORE_ADMIN_RE = /\b(?:dari|asal|asalnya|berasal\s+dari|(?:tinggal|berdomisili|domisili|menetap)\s+di)\s*$/i;
+const EXEC_CUE_RE = /\b(?:pelatihan\w*|kelas\w*|diklat\w*|ujian\w*|uji|asesmen\w*|kegiatan\w*|pelaksanaan\w*|dilaksanakan|diadakan|diselenggarakan|berlangsung|digelar|jadwal\w*|batch\w*|gelombang|tatap\s+muka|offline|luring|lokasi\w*|tempat(?!\s+tinggal)\w*|venue|dimulai|mulai|dibuka|buka|tersedia|sesi|training|workshop|sertifikasi|program\w*|pendaftaran\w*|daftar|mendaftar)\b/i;
+const clauseAround = (sentence: string, idx: number): string => {
+  const seps = /[,;:]|\s[-–—]\s/g;
+  let from = 0, to = sentence.length;
+  for (const m of sentence.matchAll(seps)) { if (m.index! < idx) from = m.index! + m[0].length; else { to = m.index!; break; } }
+  return sentence.slice(from, to);
+};
+function isOriginContext(sentence: string, c: PlaceClaim): boolean {
+  if (c.start < 0) return false;
+  let origin = false;
+  if (c.kind === "label") origin = (c.label ?? "").startsWith("domisili");
+  else if (c.kind === "prep") {
+    const before = sentence.slice(0, c.start);
+    const prep = (c.prep ?? "").toLowerCase();
+    if (prep === "di") origin = ORIGIN_BEFORE_DI_RE.test(before);
+    else if (prep === "kota" || prep === "wilayah" || prep === "daerah" || prep === "area") origin = ORIGIN_BEFORE_ADMIN_RE.test(before);
+  }
+  return origin && !EXEC_CUE_RE.test(clauseAround(sentence, c.start));
+}
+
+/**
+ * Setiap nama tempat pada teks harus tersusun dari kata yang ada pada `allowedTexts` (kota/metode/lokasi ujian/program/skema baris terpilih, lokasi dan nama kartu). Sejak D-55 (ADR-0044) ketikan pelanggan
+ * TIDAK lagi termasuk di sini: `originTexts` (kota asal pelanggan dari memori + ketikan pelanggan) hanya sah bila sebutan itu berada dalam konteks ASAL yang dapat dipastikan (`isOriginContext`).
  * `officeTexts` (alamat kantor resmi) hanya sah untuk KALIMAT yang membicarakan kantor/alamat; untuk lokasi PELAKSANAAN pelatihan, kota kantor tidak otomatis sah.
  * `referenceTexts` (teks Kartu Program yang dibahas): frasa BERKATA JAMAK sesudah kata depan yang tertulis persis di sana dengan kata depan yang sama ("di Lembaga Pelatihan Kerja", "ke Alamat Peserta")
  * adalah istilah kartu, bukan tempat — kecuali nama itu masih disambung kata berkapital lain di teks model ("… Lembaga Pelatihan Kerja Surabaya"); nama SATU kata (kota) tetap harus berasal dari sumber di atas.
  */
-export function checkPlaceClaims(text: string, allowedTexts: readonly (string | null | undefined)[], officeTexts: readonly (string | null | undefined)[] = [], referenceTexts: readonly (string | null | undefined)[] = []): FactCheck {
+export function checkPlaceClaims(text: string, allowedTexts: readonly (string | null | undefined)[], officeTexts: readonly (string | null | undefined)[] = [], referenceTexts: readonly (string | null | undefined)[] = [], originTexts: readonly (string | null | undefined)[] = []): FactCheck {
   const base = new Set(allowedTexts.flatMap((t) => (t ? words(t) : [])));
   const office = new Set(officeTexts.flatMap((t) => (t ? words(t) : [])));
+  const origin = new Set(originTexts.flatMap((t) => (t ? words(t) : [])));
   const reference = referenceTexts.filter((t): t is string => !!t);
   for (const sentence of splitSentences(text)) {
     const allowed = OFFICE_CUE_RE.test(sentence) ? new Set([...base, ...office]) : base;
@@ -380,6 +414,7 @@ export function checkPlaceClaims(text: string, allowedTexts: readonly (string | 
       const toks = words(claim.name).filter((t) => !NOT_A_PLACE.has(t) && !ADMIN_WORDS.has(t));
       if (toks.length === 0) continue;
       if (toks.every((t) => allowed.has(t))) continue;
+      if (origin.size > 0 && toks.every((t) => allowed.has(t) || origin.has(t)) && isOriginContext(sentence, claim)) continue; // D-55: kota asal pelanggan, hanya dalam konteks asal yang dapat dipastikan
       if (claim.kind === "prep" && toks.length >= 2 && !/^\s+\p{Lu}/u.test(claim.after)) {
         const phrase = new RegExp(String.raw`\b${claim.prep!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\s+${claim.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
         if (reference.some((r) => phrase.test(r))) continue; // istilah kartu berkata jamak
@@ -388,6 +423,40 @@ export function checkPlaceClaims(text: string, allowedTexts: readonly (string | 
     }
   }
   return { ok: true };
+}
+
+// ───────────────────────────── Status pendaftaran ─────────────────────────────
+/**
+ * Bentuk yang BUKAN pernyataan "sedang dibuka": belum/tidak/akan/segera/kapan dibuka ("Pendaftaran batch berikutnya akan dibuka …", "belum dibuka"), dan penyangkalan status
+ * ("tidak aktif", "tidak tersedia", "sudah tidak ada", "tidak bisa daftar"). Dibuang sebelum pola di bawah dinilai.
+ */
+const REG_NOT_OPEN_RE = /\b(?:belum|tidak|tak|nggak|gak|ga|akan|bakal|segera|nanti|kapan)\s+(?:lagi\s+|kembali\s+|segera\s+)?(?:(?:di|ter)?buka|berlangsung|berjalan|aktif|open|tersedia|tersisa|ada|cukup|bisa|dapat|boleh|menerima)\b/giu;
+const REG_TOK = String.raw`[\p{L}\p{N}/'’-]+`;
+const REG_NOUN = String.raw`(?:pendaftaran|registrasi|pendaftar|batch|gelombang|kuota|kursi|slot|seat)(?:nya)?`;
+/**
+ * Pernyataan bahwa pendaftaran SEDANG terbuka (G4R-02; D-55; ADR-0044 §4). DAFTAR TERTUTUP; sinonim di luar daftar tidak terdeteksi (batas jujur ADR-0044 §6):
+ *   "masih dibuka/buka/terbuka", "pendaftaran/registrasi/batch/gelombang/kuota … dibuka", "pendaftaran … masih/sudah/sedang/kembali buka", "pendaftaran … berlangsung/berjalan/terbuka/aktif/open",
+ *   "belum ditutup/tutup", "masih bisa/dapat/boleh daftar/mendaftar/ikut/bergabung/registrasi", "masih/sedang menerima pendaftaran/peserta", "masih ada/tersedia/tersisa kuota/kursi/slot/tempat",
+ *   "kuota/kursi/slot … masih ada/tersedia/tersisa", "silakan/ayo/yuk/segera (langsung) daftar/mendaftar", "open registration".
+ * BUKAN pernyataan buka: "sudah ditutup", "belum dibuka", "akan dibuka", "jadwal berikutnya belum tersedia". Status buka/tutup DIHITUNG KODE (waktu server, `bolehDitawarkan`), bukan dari teks ini.
+ */
+const REG_OPEN_RE = new RegExp([
+  String.raw`\bmasih\s+(?:di|ter)?buka\b`,
+  String.raw`\b${REG_NOUN}\s+(?:${REG_TOK}\s+){0,4}?dibuka\b`,
+  String.raw`\b${REG_NOUN}\s+(?:${REG_TOK}\s+){0,4}?(?:masih|sudah|sedang|telah|tetap|kembali)\s+(?:di|ter)?buka\b`,
+  String.raw`\b(?:pendaftaran|registrasi)(?:nya)?\s+(?:${REG_TOK}\s+){0,4}?(?:(?:masih|sedang|tetap|sudah)\s+)?(?:berlangsung|berjalan|terbuka|aktif|open)\b`,
+  String.raw`\bbelum\s+(?:di)?tutup\b`,
+  String.raw`\b(?:masih|tetap)\s+(?:bisa|dapat|boleh|sempat)\s+(?:${REG_TOK}\s+){0,2}?(?:daftar|mendaftar|didaftarkan|mendaftarkan|ikut|mengikuti|bergabung|gabung|registrasi|join)\b`,
+  String.raw`\b(?:masih|sedang|tetap)\s+menerima\s+(?:pendaftar\w*|peserta)\b`,
+  String.raw`\b(?:masih|tetap)\s+(?:ada|tersedia|tersisa|terbuka)\s+(?:${REG_TOK}\s+){0,2}?(?:kuota|kursi|slot|tempat|seat)\b`,
+  String.raw`\b(?:kuota|kursi|slot|seat)(?:nya)?\s+(?:${REG_TOK}\s+){0,2}?(?:masih\s+)?(?:ada|tersedia|tersisa|terbuka|cukup)\b`,
+  String.raw`\b(?:silakan|silahkan|ayo|yuk|mari|segera)\s+(?:langsung\s+|segera\s+)?(?:daftar|mendaftar|registrasi)\b`,
+  String.raw`\bopen\s+(?:registration|regist\w*|pendaftaran)\b|\bregistration\s+(?:is\s+)?open\b`,
+].join("|"), "iu");
+
+export function containsRegistrationOpenClaim(raw: string): boolean {
+  const text = raw.normalize("NFKC").replace(/\s+/g, " ").replace(REG_NOT_OPEN_RE, " ");
+  return REG_OPEN_RE.test(text);
 }
 
 // ───────────────────────────── Persyaratan ─────────────────────────────
