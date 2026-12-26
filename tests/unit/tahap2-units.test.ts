@@ -199,7 +199,7 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
     expect(senders).toEqual(["src/modules/conversations-messages/send.ts"]);
     expect(src.filter((f) => /graph\.facebook\.com/.test(read(f))).map(rel).sort()).toEqual(["src/lib/env.ts", "src/modules/whatsapp-adapter/client.ts", "src/modules/whatsapp-adapter/config.ts"]); // env.ts: hanya nilai bawaan basis URL
   });
-  it("@tahap-6 Tahap 6 (ADR-0044): daftar template Meta (`listMessageTemplates`, GET /{WABA}/message_templates) hanya didefinisikan di whatsapp-adapter/client.ts dan hanya DIPANGGIL dari modul templates; tidak ada jalur lain ke Meta untuk daftar template", () => {
+  it("@tahap-6 Tahap 6 (ADR-0045): daftar template Meta (`listMessageTemplates`, GET /{WABA}/message_templates) hanya didefinisikan di whatsapp-adapter/client.ts dan hanya DIPANGGIL dari modul templates; tidak ada jalur lain ke Meta untuk daftar template", () => {
     const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
     const callers = src.filter((f) => /\blistMessageTemplates\(/.test(strip(read(f))) && !f.endsWith("whatsapp-adapter/client.ts")).map(rel);
     expect(callers).toEqual(["src/modules/templates/service.ts"]);
@@ -248,11 +248,11 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
       expect(t, rel(f)).not.toMatch(/console\.error\([^;]*\.message\b/);
     }
   });
-  it("tidak membawa konektor tidak resmi, dan belum membangun follow-up (template sah sejak Tahap 6 PR A — ADR-0044; inbox sah sejak Tahap 3 — ADR-0007)", () => {
+  it("tidak membawa konektor tidak resmi, dan belum membangun follow-up (template sah sejak Tahap 6 PR A — ADR-0045; inbox sah sejak Tahap 3 — ADR-0007)", () => {
     const pkg = JSON.parse(read(path.join(root, "package.json")));
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
     // ADR-0014: `program-cards` kini sah (Tahap 4); ADR-0016: `knowledge`; ADR-0017: `ai-agents`. ADR-0012: label dan pipeline (Tahap 5).
-    // ADR-0044 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); hanya `follow-up` yang tetap dilarang sampai PR B Tahap 6 (penjadwal).
+    // ADR-0045 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); hanya `follow-up` yang tetap dilarang sampai PR B Tahap 6 (penjadwal).
     expect(src.some((f) => /follow-up/.test(rel(f)))).toBe(false);
   });
 });

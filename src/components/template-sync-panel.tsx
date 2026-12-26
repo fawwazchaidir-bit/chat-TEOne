@@ -1,6 +1,6 @@
 "use client";
 /**
- * Panel sinkron daftar template WhatsApp per channel (Tahap 6, PR A; ADR-0044), mengikuti pola `HistorySyncPanel`. Izin dan flag dihitung di SERVER halaman channel
+ * Panel sinkron daftar template WhatsApp per channel (Tahap 6, PR A; ADR-0045), mengikuti pola `HistorySyncPanel`. Izin dan flag dihitung di SERVER halaman channel
  * (`view`); tombol di sini hanya mencerminkannya — penjaga sebenarnya tetap server (flag `follow_up` mati ⇒ 404 FEATURE_DISABLED SEBELUM izin; `template.sync` pada channel;
  * channel operasional/arsip ditolak). Sinkron MANUAL, teraudit, tanpa percobaan ulang otomatis; galat Meta ditampilkan apa adanya. Daftar dimuat malas (saat ditampilkan).
  * Tanpa innerHTML: nama template, alasan tidak didukung, dan teks lain dari Meta dirender sebagai teks React.

@@ -1,7 +1,7 @@
 /**
  * Pemetaan kode galat Meta → kategori operasional (Indonesia).
  * STATUS: pemetaan awal (Tahap 2) disusun dari sumber SEKUNDER dan pengetahuan umum — BELUM diverifikasi seluruhnya ke tabel kode galat resmi Meta.
- * Yang SUDAH dibaca dari tabel resmi (26 Des 2026; ADR-0044): 131047, 131049, 131050, 130497, 132000/132001/132005/132007/132012/132015/132016 (artinya, bukan seluruh pemetaan di bawah).
+ * Yang SUDAH dibaca dari tabel resmi (26 Des 2026; ADR-0045): 131047, 131049, 131050, 130497, 132000/132001/132005/132007/132012/132015/132016 (artinya, bukan seluruh pemetaan di bawah).
  * Kode tak dikenal → `tidak_dikenal` (aman).
  */
 export type MetaErrorCategory =
@@ -13,7 +13,7 @@ export function categorizeMetaError(code?: number | null, httpStatus?: number | 
   if (code === 10 || code === 3 || code === 133010 || (code !== undefined && code !== null && code >= 200 && code <= 299)) return "izin";
   if (code === 4 || code === 80007 || code === 130429 || code === 131048 || code === 131056) return "rate_limit";
   if (code === 131047) return "jendela_layanan";
-  // Tahap 6 (ADR-0044; dokumentasi resmi Meta, tabel kode galat, dibaca 26 Des 2026): 131049 = pesan pemasaran tidak dikirim demi "healthy ecosystem engagement"
+  // Tahap 6 (ADR-0045; dokumentasi resmi Meta, tabel kode galat, dibaca 26 Des 2026): 131049 = pesan pemasaran tidak dikirim demi "healthy ecosystem engagement"
   // (batas per-pengguna; jangan diulang buta); 131050 = penerima berhenti menerima pesan pemasaran dari bisnis ini; 130497 = pembatasan lintas negara (disebut mencakup Indonesia).
   if (code === 131049 || code === 131050) return "pemasaran_dibatasi";
   if (code === 130497) return "pembatasan_negara";
@@ -30,7 +30,7 @@ export function categorizeMetaError(code?: number | null, httpStatus?: number | 
   return "tidak_dikenal";
 }
 
-/** Alasan penolakan template SEBELUM panggilan Meta (Tahap 6; ADR-0044). Disimpan sebagai `messages.error_category` dan diberi label di sini agar terbaca di UI/baca ulang. */
+/** Alasan penolakan template SEBELUM panggilan Meta (Tahap 6; ADR-0045). Disimpan sebagai `messages.error_category` dan diberi label di sini agar terbaca di UI/baca ulang. */
 export type TemplateBlockReason =
   | "template_tidak_ditemukan" | "waba_tidak_cocok" | "template_dihapus_di_meta" | "template_belum_disetujui" | "template_tidak_didukung" | "sinkron_kedaluwarsa" | "koneksi_belum_terverifikasi";
 export const TEMPLATE_BLOCK_LABEL: Record<TemplateBlockReason, string> = {

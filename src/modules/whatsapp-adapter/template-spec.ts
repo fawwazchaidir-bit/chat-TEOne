@@ -1,5 +1,5 @@
 /**
- * Template WhatsApp (Tahap 6, PR A; ADR-0044): normalisasi daftar dari Meta, analisis "dapat dikirim dari TE One?", validasi nilai parameter,
+ * Template WhatsApp (Tahap 6, PR A; ADR-0045): normalisasi daftar dari Meta, analisis "dapat dikirim dari TE One?", validasi nilai parameter,
  * pembangun komponen kirim, dan pratinjau. MURNI (tanpa DB/jaringan/impor server) — dipakai server DAN UI supaya pratinjau == yang dikirim.
  *
  * Bentuk data Meta: dokumentasi resmi (halaman Message Template API, Template Components, dibaca 26 Des 2026): `GET /{WABA-ID}/message_templates`

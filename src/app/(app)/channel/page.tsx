@@ -29,7 +29,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
   // S-12: sinkronisasi kontak & riwayat hanya untuk channel coexistence; flag `history_sync` mati → panel menampilkan "Belum tersedia".
   const syncViews = new Map<string, HistorySyncView>();
   if (connectorOn) for (const c of items.filter((x) => !x.archivedAt && x.integrationKind === "cloud_api_coexistence")) syncViews.set(c.id, JSON.parse(JSON.stringify(await getHistorySyncView(ctx, c.id))) as HistorySyncView);
-  // Tahap 6 (ADR-0044): sinkron daftar template per channel. Flag `follow_up` mati (bawaan) ⇒ panel hanya menampilkan "Belum tersedia" tanpa tombol; izin dihitung di server, dan server tetap menjadi penjaga.
+  // Tahap 6 (ADR-0045): sinkron daftar template per channel. Flag `follow_up` mati (bawaan) ⇒ panel hanya menampilkan "Belum tersedia" tanpa tombol; izin dihitung di server, dan server tetap menjadi penjaga.
   const templatesOn = connectorOn && (await isFeatureEnabled("follow_up"));
   const templateView = (c: (typeof items)[number]): TemplatePanelView => !templatesOn
     ? { available: false }

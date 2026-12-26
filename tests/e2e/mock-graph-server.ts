@@ -82,7 +82,7 @@ const ctl = http.createServer((req, res) => {
     // S-12: bukti jumlah panggilan SMB App Data API (SIMULASI) + pemrograman perilakunya + pendaftaran nomor di mock agar pemetaan dapat "terverifikasi" (mode simulasi).
     if (url.pathname === "/smb-calls") return out(200, mock.smbCalls().map((c) => ({ path: c.path.replace(/\/\d+\//, "/<id>/"), syncType: (c.json as { sync_type?: string } | undefined)?.sync_type ?? null })));
     if (url.pathname === "/smb-mode" && req.method === "POST") { mock.smbMode = (JSON.parse(Buffer.concat(chunks).toString() || "{}").smbMode ?? "ok") as SmbMode; return out(200, { ok: true }); }
-    // Tahap 6 PR A (SIMULASI; ADR-0044): daftar template per WABA (bentuk Meta apa adanya), ukuran halaman mock (untuk uji paging `after`; bawaan 100), dan bukti jumlah GET message_templates.
+    // Tahap 6 PR A (SIMULASI; ADR-0045): daftar template per WABA (bentuk Meta apa adanya), ukuran halaman mock (untuk uji paging `after`; bawaan 100), dan bukti jumlah GET message_templates.
     if (url.pathname === "/templates-set" && req.method === "POST") {
       let b: { waba?: string; templates?: Record<string, unknown>[]; pageSize?: number } = {};
       try { b = JSON.parse(Buffer.concat(chunks).toString() || "{}"); } catch { return out(400, { error: "bukan JSON" }); }

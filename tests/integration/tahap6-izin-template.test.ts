@@ -1,5 +1,5 @@
 /**
- * @tahap-6 PR A — izin dan flag template WhatsApp (ADR-0044; kontrak inti #1; prompt tahap-6 §1, §11, §15 "Pengguna tanpa izin → ditolak di server").
+ * @tahap-6 PR A — izin dan flag template WhatsApp (ADR-0045; kontrak inti #1; prompt tahap-6 §1, §11, §15 "Pengguna tanpa izin → ditolak di server").
  *
  * STATUS: DIRANCANG sebagai bukti simulasi (database nyata + MockGraph lokal); hasil eksekusi dicatat di PR/laporan Tahap 6; BUKAN bukti Meta nyata. Data SINTETIS bertanda CONTOH.
  * Koneksi channel dunia uji TERVERIFIKASI (mode 'simulasi', ditanam di DB) karena sinkron dan kirim template menolak koneksi yang belum terverifikasi (diuji di berkas sinkron/kirim).

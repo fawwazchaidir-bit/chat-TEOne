@@ -1,5 +1,5 @@
 /**
- * @tahap-6 Migrasi 0023 (PR A; ADR-0044): tabel `whatsapp_templates` + kolom `messages.template_name/template_language` + CHECK `messages_template_shape`.
+ * @tahap-6 Migrasi 0023 (PR A; ADR-0045): tabel `whatsapp_templates` + kolom `messages.template_name/template_language` + CHECK `messages_template_shape`.
  * Diuji pada DATABASE KOSONG (database uji dibuat dari nol) DAN pada SNAPSHOT data contoh sebagian: skema 0000–0022 ditanami baris SINTETIS pada tabel yang tercantum di `SEEDED`
  * (di bawah), lalu 0023 diterapkan. Hanya MAJU dan EXPAND-ONLY: tabel baru, dua kolom nullable tanpa nilai bawaan, satu CHECK yang sah untuk semua baris lama;
  * tidak ada DROP/RENAME/TRUNCATE/DELETE/UPDATE/CASCADE.

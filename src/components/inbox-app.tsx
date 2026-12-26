@@ -31,7 +31,7 @@ type Nav = {
   killSwitches: { scopeType: string; scopeRef: string; reason: string | null; engagedAt: string | null }[];
 };
 type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null; /** Asal pesan AI dari bukti server (job/eskalasi/run); null untuk sumber lain. */ aiOrigin?: AiOrigin | null;
-  /** Tahap 6 (ADR-0044): pesan keluar yang dikirim sebagai template WhatsApp (nama/bahasa template; `body` = teks hasil render). Null untuk pesan biasa. */ templateName?: string | null; templateLanguage?: string | null };
+  /** Tahap 6 (ADR-0045): pesan keluar yang dikirim sebagai template WhatsApp (nama/bahasa template; `body` = teks hasil render). Null untuk pesan biasa. */ templateName?: string | null; templateLanguage?: string | null };
 type Note = { id: string; body: string; authorId: string; at: string };
 type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; hasNewer?: boolean; around?: string | null; before: string | null };
 type Match = { id: string; at: string; direction: string; snippet: string };
@@ -502,7 +502,7 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
   const csrf = useCsrf(); const api = useApi();
   const c = detail.conversation;
   const [modeState, setMode] = useState<"balas" | "catatan" | "template">("balas");
-  // Tahap 6 (ADR-0044): tab Template. Flag `follow_up` mati ⇒ tab nonaktif "Belum tersedia" (hanya untuk yang boleh membalas) dan TANPA permintaan jaringan; menyala tetapi tanpa izin `template.send` ⇒ tab disembunyikan.
+  // Tahap 6 (ADR-0045): tab Template. Flag `follow_up` mati ⇒ tab nonaktif "Belum tersedia" (hanya untuk yang boleh membalas) dan TANPA permintaan jaringan; menyala tetapi tanpa izin `template.send` ⇒ tab disembunyikan.
   const templateOn = !!detail.templatesEnabled && !!detail.can.template;
   const templateOff = !detail.templatesEnabled && detail.can.reply;
   // Mode efektif = pilihan pengguna bila diizinkan; selain itu mode pertama yang diizinkan (mis. hanya `chat.note` + `template.send` ⇒ bukan formulir balasan yang tak boleh dipakai).

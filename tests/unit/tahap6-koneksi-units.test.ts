@@ -1,5 +1,5 @@
 /**
- * Tahap 6 PR A (ADR-0044) — syarat "koneksi channel terverifikasi" untuk sinkron/kirim template. Murni (tanpa DB/jaringan). DIRANCANG sebagai bukti simulasi; hasil eksekusi dicatat di PR/laporan Tahap 6.
+ * Tahap 6 PR A (ADR-0045) — syarat "koneksi channel terverifikasi" untuk sinkron/kirim template. Murni (tanpa DB/jaringan). DIRANCANG sebagai bukti simulasi; hasil eksekusi dicatat di PR/laporan Tahap 6.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { resetEnvCacheForTests } from "@/lib/env";

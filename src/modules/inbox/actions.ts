@@ -85,7 +85,7 @@ export async function replyToConversation(ctx: Ctx, conversationId: string, inpu
   return { ...res, aiStatus: commit.ai.status, aiVersion: commit.ai.version };
 }
 
-// ───────────── Template manual (Tahap 6 PR A; ADR-0044) ─────────────
+// ───────────── Template manual (Tahap 6 PR A; ADR-0045) ─────────────
 export type SendTemplateInput = { templateId: string; params: { header?: unknown; body?: unknown }; idempotencyKey: string };
 export type SendTemplateResult = SendResult & { aiStatus: string; aiVersion: number; templateName: string; preview: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

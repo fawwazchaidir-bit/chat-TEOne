@@ -25,7 +25,7 @@ export const PERMISSIONS = [
   { key: "label.manage", label: "Kelola definisi label (nama, warna, arsip)", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "pipeline.manage", label: "Kelola definisi pipeline, status, alasan gagal & kategori keluhan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "template_followup.manage", label: "Kelola template & follow-up", channelScoped: true, available: false },
-  // Tahap 6 PR A (ADR-0044): izin template yang lebih halus; registri hanya bertambah dan `template_followup.manage` TETAP sebagai izin cadangan (tidak diubah).
+  // Tahap 6 PR A (ADR-0045): izin template yang lebih halus; registri hanya bertambah dan `template_followup.manage` TETAP sebagai izin cadangan (tidak diubah).
   // Semuanya di balik flag `follow_up` (server menjawab 404 FEATURE_DISABLED selama mati). Penanda `feature` ("Fitur belum menyala" di UI peran) ditambahkan di PR C bersama izin follow-up.
   { key: "template.view", label: "Lihat daftar template WhatsApp", channelScoped: true, available: true },
   { key: "template.sync", label: "Sinkronkan daftar template dari Meta", channelScoped: true, available: true },

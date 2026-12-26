@@ -81,7 +81,7 @@ describe("@tahap-4 Beranda — status modul berbukti, tidak basi", () => {
   });
 });
 
-describe("@tahap-6 Beranda — baris Template & follow-up jujur (ADR-0044)", () => {
+describe("@tahap-6 Beranda — baris Template & follow-up jujur (ADR-0045)", () => {
   const row = () => MODULE_STATUS.find((m) => m.flag === "follow_up");
   it("baris ada pada tahap 6 dan tahap 6 sudah menjadi tahap berjalan (kode template ada); gate 6 belum diputuskan ⇒ tidak ada klaim 'Terbukti nyata'", () => {
     expect(row()).toBeDefined();

@@ -57,7 +57,7 @@ export const listWabaPhoneNumbers = (wabaId: string) =>
 export const listSubscribedApps = (wabaId: string) => call<{ data?: unknown[] }>("GET", `${encodeURIComponent(wabaId)}/subscribed_apps`);
 export const subscribeApp = (wabaId: string) => call<{ success?: boolean }>("POST", `${encodeURIComponent(wabaId)}/subscribed_apps`);
 
-// ───────────── Daftar template (Tahap 6; ADR-0044) ─────────────
+// ───────────── Daftar template (Tahap 6; ADR-0045) ─────────────
 const WABA_ID_RE = /^\d{5,30}$/;
 /**
  * `GET /{WABA-ID}/message_templates` (dokumentasi resmi Meta, dibaca 26 Des 2026: query `fields`, `limit`, `after`/`before`; tidak ada filter name/status → disaring di sisi kita).

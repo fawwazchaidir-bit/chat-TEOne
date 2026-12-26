@@ -1,8 +1,8 @@
 /**
- * @tahap-6 PR A (ADR-0044) — unit MURNI `template-spec.ts` (normalisasi daftar Meta, analisis "dapat dikirim?", validasi nilai parameter, komponen kirim, pratinjau)
+ * @tahap-6 PR A (ADR-0045) — unit MURNI `template-spec.ts` (normalisasi daftar Meta, analisis "dapat dikirim?", validasi nilai parameter, komponen kirim, pratinjau)
  * + bukti STATIS bahwa bentuk payload Meta hanya dibangun di satu tempat (adapter) dan dipakai bersama oleh jalur notifikasi staf (D-42) dan template ke pelanggan.
  * Status = DIRANCANG sebagai bukti simulasi (fungsi murni + analisis sumber; tanpa DB, tanpa jaringan); hasil eksekusi dicatat di PR/laporan Tahap 6; BUKAN bukti perilaku Meta nyata:
- * aturan karakter/panjang parameter di sini adalah ASUMSI konservatif (ADR-0044), bukan batas Meta yang terverifikasi. Semua nama template CONTOH dan semua identitas sintetis
+ * aturan karakter/panjang parameter di sini adalah ASUMSI konservatif (ADR-0045), bukan batas Meta yang terverifikasi. Semua nama template CONTOH dan semua identitas sintetis
  * (tanpa data pelanggan).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";

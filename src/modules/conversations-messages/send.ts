@@ -120,7 +120,7 @@ export type ExecuteSendInput = {
   conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>;
   to: string; kind: "text" | "image" | "document" | "template"; text?: string; caption?: string; file?: { bytes: Uint8Array; mime: string; filename: string };
   /**
-   * Hanya untuk `kind: "template"` (Tahap 6, ADR-0044). Pengiriman template manual dari inbox: pemanggil (inbox/actions.ts) sudah memvalidasi template/WABA/parameter di titik komit;
+   * Hanya untuk `kind: "template"` (Tahap 6, ADR-0045). Pengiriman template manual dari inbox: pemanggil (inbox/actions.ts) sudah memvalidasi template/WABA/parameter di titik komit;
    * di sini payload dibangun lewat pembangun adapter yang SAMA dengan notifikasi staf (D-42). Template TIDAK membuka/memperpanjang jendela layanan dan boleh dikirim di luar jendela.
    */
   template?: { name: string; language: string; components: unknown[] };

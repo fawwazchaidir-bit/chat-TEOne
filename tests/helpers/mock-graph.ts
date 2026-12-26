@@ -23,7 +23,7 @@ export class MockGraph {
   smbCount = 0;
   phones = new Map<string, { display: string; name: string }>();
   wabas = new Map<string, string[]>();
-  /** Tahap 6 (ADR-0044): daftar template per WABA, bentuk Meta apa adanya (SIMULASI; bukan bukti Meta nyata). */
+  /** Tahap 6 (ADR-0045): daftar template per WABA, bentuk Meta apa adanya (SIMULASI; bukan bukti Meta nyata). */
   templates = new Map<string, Record<string, unknown>[]>();
   /** Mode untuk `GET /{waba}/message_templates`: "ok" | "http429" | "http500" | "http403" (izin) | "http401" | "timeout" | "badjson" (200 bukan JSON) | "nodata" (200 JSON tanpa `data`) | "datanull" (`data: null`); atau fungsi dari nomor panggilan (mulai 1). */
   templatesMode: string | ((n: number) => string) = "ok";

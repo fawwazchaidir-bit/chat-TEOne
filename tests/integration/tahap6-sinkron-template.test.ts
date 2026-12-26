@@ -1,5 +1,5 @@
 /**
- * @tahap-6 PR A — sinkron daftar template WhatsApp dari Meta per WABA channel (ADR-0044; prompt tahap-6 §4; CCP 6.5).
+ * @tahap-6 PR A — sinkron daftar template WhatsApp dari Meta per WABA channel (ADR-0045; prompt tahap-6 §4; CCP 6.5).
  *
  * STATUS: DIRANCANG sebagai bukti simulasi (database nyata + MockGraph lokal, tests/helpers/mock-graph.ts); hasil eksekusi dicatat di PR/laporan Tahap 6; BUKAN bukti Meta nyata.
  * Bentuk respons `GET /{WABA}/message_templates` mengikuti dokumentasi Meta yang dibaca penulis kode (26 Des 2026), tetapi belum pernah diuji terhadap Meta sungguhan
@@ -65,7 +65,7 @@ describe("@tahap-6 sinkron template: pengambilan dari Meta (MockGraph) per WABA 
     // nilai yang tersimpan terlihat di daftar channel: hanya APPROVED + didukung yang `sendable`
     const list = await channelTpl(a, w.chA.id);
     expect(list.status).toBe(200);
-    expect(list.body).toMatchObject({ configured: true, truncated: false, maxSyncAgeHours: 24 }); // 24 = bawaan TEMPLATE_MAX_SYNC_AGE_HOURS (ASUMSI ADR-0044); daftar tidak terpotong
+    expect(list.body).toMatchObject({ configured: true, truncated: false, maxSyncAgeHours: 24 }); // 24 = bawaan TEMPLATE_MAX_SYNC_AGE_HOURS (ASUMSI ADR-0045); daftar tidak terpotong
     expect(list.body.items).toHaveLength(FIXTURE.total);
     expect(list.body.items.filter((i: { sendable: boolean }) => i.sendable).map((i: { name: string; language: string }) => keyOf(i)).sort()).toEqual([...SENDABLE_KEYS].sort());
     expect(typeof list.body.syncedAt).toBe("string");

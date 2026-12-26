@@ -1,5 +1,5 @@
 /**
- * Template WhatsApp (Tahap 6, PR A; ADR-0044): sinkron daftar dari Meta per WABA, daftar untuk pemilih, dan aturan "boleh dikirim?".
+ * Template WhatsApp (Tahap 6, PR A; ADR-0045): sinkron daftar dari Meta per WABA, daftar untuk pemilih, dan aturan "boleh dikirim?".
  * Logika Meta hanya di `whatsapp-adapter` (di sini hanya memanggilnya). Pengiriman ke pelanggan = `inbox/actions.ts` → `conversations-messages/send.ts`.
  * Semua di balik flag `follow_up` (default MATI → 404 FEATURE_DISABLED SEBELUM pemeriksaan izin, pola G5-06). Audit tanpa isi chat/parameter.
  */
@@ -22,7 +22,7 @@ export const needFollowUp = () => requireFeature("follow_up");
 
 export type TemplateRow = typeof whatsappTemplates.$inferSelect;
 
-/** ASUMSI (ADR-0044): batas halaman sinkron (100 template/halaman) agar sinkron tidak berputar tanpa akhir. */
+/** ASUMSI (ADR-0045): batas halaman sinkron (100 template/halaman) agar sinkron tidak berputar tanpa akhir. */
 export const SYNC_MAX_PAGES = 30;
 
 export const maxSyncAgeMs = () => getEnv().TEMPLATE_MAX_SYNC_AGE_HOURS * 3_600_000;
@@ -75,7 +75,7 @@ export async function syncTemplates(ctx: Ctx, channelId: string): Promise<SyncSu
   const conn = await getConnectionRow(channelId);
   if (!conn) throw conflict("KONEKSI_BELUM_DIKONFIGURASI", "Koneksi Meta untuk channel ini belum dikonfigurasi.");
   if (!getMetaConfig().accessToken) throw conflict("META_BELUM_DIKONFIGURASI", "Token akses Meta belum diisi di environment (META_ACCESS_TOKEN).");
-  // "WABA cocok" (CCP 6.5) hanya berarti bila pemetaan channel↔WABA↔nomor TERBUKTI ke Graph API: tanpa verifikasi, WABA yang diketik admin bisa salah (ADR-0044).
+  // "WABA cocok" (CCP 6.5) hanya berarti bila pemetaan channel↔WABA↔nomor TERBUKTI ke Graph API: tanpa verifikasi, WABA yang diketik admin bisa salah (ADR-0045).
   if (!connectionVerified(conn)) throw conflict("KONEKSI_BELUM_TERVERIFIKASI", TEMPLATE_BLOCK_LABEL.koneksi_belum_terverifikasi);
   // AGENTS §3.1: WABA yang juga dipakai channel operasional (Admisi/Hotline) tidak boleh disentuh sebelum Tahap 9 — sinkron membaca WABA itu.
   const [opShared] = await db.select({ id: channels.id }).from(channelConnections).innerJoin(channels, eq(channels.id, channelConnections.channelId))

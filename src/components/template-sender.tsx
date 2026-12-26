@@ -1,6 +1,6 @@
 "use client";
 /**
- * Kirim template WhatsApp manual dari inbox (Tahap 6, PR A; ADR-0044). Semua keputusan ada di SERVER: daftar di sini hanya kemudahan memilih, dan penjaga sebenarnya
+ * Kirim template WhatsApp manual dari inbox (Tahap 6, PR A; ADR-0045). Semua keputusan ada di SERVER: daftar di sini hanya kemudahan memilih, dan penjaga sebenarnya
  * (APPROVED, WABA cocok, parameter lengkap, penerima uji, idempotensi) dijalankan ulang server tepat sebelum kirim. Pratinjau dan validasi nilai memakai fungsi MURNI yang SAMA
  * dengan server (`template-spec.ts`, diimpor langsung — bukan barrel `whatsapp-adapter` yang memuat kode server) sehingga pratinjau == isi yang disimpan. Tanpa innerHTML:
  * semua teks (termasuk teks template dari Meta dan nilai parameter) dirender sebagai teks React.

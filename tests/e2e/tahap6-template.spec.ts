@@ -1,5 +1,5 @@
 /**
- * E2E Tahap 6 PR A (ADR-0044) — sinkron daftar template dan kirim template MANUAL dari inbox. SIMULASI: server produksi sungguhan (`next start`) + browser sungguhan + webhook bertanda tangan
+ * E2E Tahap 6 PR A (ADR-0045) — sinkron daftar template dan kirim template MANUAL dari inbox. SIMULASI: server produksi sungguhan (`next start`) + browser sungguhan + webhook bertanda tangan
  * sungguhan + database sungguhan, tetapi Meta diganti MOCK lokal (tests/e2e/mock-graph-server.ts: `GET /{waba}/message_templates` dan `POST /messages` bertipe template). Hasil di sini TIDAK
  * membuktikan integrasi Meta nyata (status: terbukti simulasi saja; uji nyata dijalankan pemilik/operator, bukan developer). Semua data = karangan sintetis "CONTOH"/"E2E".
  *
@@ -145,7 +145,7 @@ async function openChannelPanel(p: Page) {
   return { panel, tpl: panel.locator('[aria-label="Template WhatsApp"]'), list: panel.locator('[aria-label="Daftar template tersimpan"]') };
 }
 
-/** Koneksi channel uji: kirim/sinkron template mensyaratkan pemetaan WABA TERVERIFIKASI (ADR-0044). Hanya selama spec ini; dikembalikan ke 'belum_diperiksa' di afterAll. */
+/** Koneksi channel uji: kirim/sinkron template mensyaratkan pemetaan WABA TERVERIFIKASI (ADR-0045). Hanya selama spec ini; dikembalikan ke 'belum_diperiksa' di afterAll. */
 async function setVerified(on: boolean) {
   await owner(async (c) => {
     if (on) await c.query("update channel_connections set verification_status = 'terverifikasi', verification_mode = 'simulasi', verified_at = now() where waba_id = $1", [E2E_WABA]);

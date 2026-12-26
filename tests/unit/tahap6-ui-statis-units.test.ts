@@ -1,5 +1,5 @@
 /**
- * @tahap-6 PR A (ADR-0044) — bukti STATIS atas UI template: `inbox-app.tsx` (tab Template + penanda pesan), `template-sender.tsx` (kirim template manual),
+ * @tahap-6 PR A (ADR-0045) — bukti STATIS atas UI template: `inbox-app.tsx` (tab Template + penanda pesan), `template-sender.tsx` (kirim template manual),
  * `template-sync-panel.tsx` (sinkron daftar per channel). Status = DIRANCANG sebagai bukti simulasi (analisis sumber, tanpa DB, tanpa browser); hasil eksekusi dicatat di PR/laporan
  * Tahap 6; BUKAN bukti perilaku di browser (uji Playwright ada di tests/e2e/tahap6-template.spec.ts) dan BUKAN bukti Meta nyata. Yang dijaga di sini: flag mati ⇒ "Belum tersedia" dan tanpa
  * permintaan jaringan, tanpa innerHTML, tanpa form bersarang, pratinjau memakai fungsi MURNI yang sama dengan server (bukan barrel adapter yang memuat kode server), tidak ada modul

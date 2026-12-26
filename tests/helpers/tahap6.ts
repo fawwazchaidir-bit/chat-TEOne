@@ -1,5 +1,5 @@
 /**
- * Fixture Tahap 6 PR A — template WhatsApp (ADR-0044; prompt tahap-6 §4–§5). Dirancang untuk uji SIMULASI (database nyata + MockGraph): fixture ini TIDAK membuktikan apa pun
+ * Fixture Tahap 6 PR A — template WhatsApp (ADR-0045; prompt tahap-6 §4–§5). Dirancang untuk uji SIMULASI (database nyata + MockGraph): fixture ini TIDAK membuktikan apa pun
  * tentang Meta nyata, dan hasil eksekusi tes yang memakainya dicatat di PR/laporan Tahap 6 (bukan di sini).
  * Semua data SINTETIS dan bertanda CONTOH: nama template, isi, dan nilai parameter bukan data pelanggan; tanpa nomor telepon berbentuk Indonesia.
  * Nama template memakai huruf kecil/angka/garis bawah (CHECK `whatsapp_templates_name`).

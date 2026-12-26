@@ -1,6 +1,6 @@
 # Perubahan database dan migrasi (Tahap 6)
 
-> **Status (26 Des 2026):** Bagian A (PR A, [ADR-0044](../adr/0044-template-whatsapp-model-data-dan-pengiriman-manual.md)) = migrasi **0023**. Bagian B (penjadwal follow-up) dan C belum membuat migrasi: **Belum dibuat**; berkas ini ditambah per PR. Status migrasi: **Dibuat, belum diuji** sampai pembangun mencatat hasil tes migrasi di PR/laporan; hasilnya sengaja **tidak tertulis di sini**.
+> **Status (26 Des 2026):** Bagian A (PR A, [ADR-0045](../adr/0045-template-whatsapp-model-data-dan-pengiriman-manual.md)) = migrasi **0023**. Bagian B (penjadwal follow-up) dan C belum membuat migrasi: **Belum dibuat**; berkas ini ditambah per PR. Status migrasi: **Dibuat, belum diuji** sampai pembangun mencatat hasil tes migrasi di PR/laporan; hasilnya sengaja **tidak tertulis di sini**.
 
 Migrasi hanya **maju** dan **expand-only** (prompt Tahap 6 §13; AGENTS.md §10.3): hanya tabel baru dan kolom baru yang boleh kosong. **Tidak ada** `DROP`, `TRUNCATE`, `DELETE`, `UPDATE` data, atau perubahan tipe/penamaan kolom lama. Nomor 0023 mengikuti migrasi terakhir di `main` (0022).
 
@@ -57,12 +57,12 @@ Berkas tes: `tests/integration/tahap6-migrasi.test.ts` (tag `@tahap-6`; keadaan 
 
 ## Perubahan kode bersama (aditif)
 - `ConvAction` +1 aksi (`template` → izin `template.send`); registri izin +3 kunci (`template.view`, `template.sync`, `template.send`; `template_followup.manage` **tidak diubah**).
-- `MetaErrorCategory` +2 kategori (`pemasaran_dibatasi`, `pembatasan_negara`), untuk kode 131049/131050 dan 130497. `TemplateBlockReason` + `TEMPLATE_BLOCK_LABEL` (termasuk `koneksi_belum_terverifikasi`) digabung ke `CATEGORY_LABEL`. Daftar 16 kode yang dilaporkan terbaca di tabel resmi Meta ada di ADR-0044 §3.1 dan harus sama dengan kepala `whatsapp-adapter/errors.ts`.
+- `MetaErrorCategory` +2 kategori (`pemasaran_dibatasi`, `pembatasan_negara`), untuk kode 131049/131050 dan 130497. `TemplateBlockReason` + `TEMPLATE_BLOCK_LABEL` (termasuk `koneksi_belum_terverifikasi`) digabung ke `CATEGORY_LABEL`. Daftar 16 kode yang dilaporkan terbaca di tabel resmi Meta ada di ADR-0045 §3.1 dan harus sama dengan kepala `whatsapp-adapter/errors.ts`.
 - Variabel lingkungan baru `TEMPLATE_MAX_SYNC_AGE_HOURS` (bawaan 24, ASUMSI; lihat [`../pengembangan.md`](../pengembangan.md)).
 - Rute baru: `GET /api/v1/channels/{id}/templates`, `POST /api/v1/channels/{id}/templates/sync`, `GET /api/v1/conversations/{id}/templates`, `POST /api/v1/conversations/{id}/template`.
 - `getConversationDetail` +`can.template`, +`templatesEnabled` (flag `follow_up`); daftar pesan +`templateName`/`templateLanguage`.
-- Kode galat API baru: `KONEKSI_BELUM_TERVERIFIKASI`, `WABA_OPERASIONAL`, `KONEKSI_BERUBAH`, `SINKRON_TEMPLATE_GAGAL`, `TEMPLATE_PARAMETER_TIDAK_VALID`, `KONTAK_TANPA_NOMOR_WA`, dan kode huruf besar alasan penolakan template (ADR-0044 §2.3.8).
-- **Perubahan pada tes yang sudah ada** (tiga tes statis dipersempit untuk kata `templates`; simulator ditambah identifier terlarang; daftar tag jurnal tes retensi bertambah satu; `CURRENT_STAGE` 5→6 di `module-status.ts`): lihat ADR-0044 §2.6. Larangan `follow-up` tetap sampai PR B.
+- Kode galat API baru: `KONEKSI_BELUM_TERVERIFIKASI`, `WABA_OPERASIONAL`, `KONEKSI_BERUBAH`, `SINKRON_TEMPLATE_GAGAL`, `TEMPLATE_PARAMETER_TIDAK_VALID`, `KONTAK_TANPA_NOMOR_WA`, dan kode huruf besar alasan penolakan template (ADR-0045 §2.3.8).
+- **Perubahan pada tes yang sudah ada** (tiga tes statis dipersempit untuk kata `templates`; simulator ditambah identifier terlarang; daftar tag jurnal tes retensi bertambah satu; `CURRENT_STAGE` 5→6 di `module-status.ts`): lihat ADR-0045 §2.6. Larangan `follow-up` tetap sampai PR B.
 - `docs/tahap-2/arsitektur-konektor.md` diberi catatan pembaruan (riwayat Tahap 2 dibiarkan; `buildTemplate` kini juga dipakai kirim template manual).
 - **Data uji E2E** (bukan bagian migrasi): `tests/e2e/prepare-db.ts` menambah dua penerima uji sintetis, satu peran dan satu pengguna "Pengirim Template E2E" dengan izin template pada channel Kemitraan CONTOH saja; flag `follow_up` **tidak** dinyalakan oleh seed (spec menyalakannya sementara).
 

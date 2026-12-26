@@ -276,7 +276,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     assign: await canAccessConversation(ctx, id, "assign"), transfer: await canAccessConversation(ctx, id, "transfer"),
     // Tahap 5: hanya bermakna bila fitur menyala (UI menyembunyikan panel label/pipeline saat mati).
     label: await canAccessConversation(ctx, id, "label"), labelView: await canAccessConversation(ctx, id, "label_view"), pipeline: await canAccessConversation(ctx, id, "pipeline"),
-    // Tahap 6 (ADR-0044): kirim template manual. Hanya bermakna bila `templatesEnabled` (flag `follow_up`); selama mati UI menandai "Belum tersedia".
+    // Tahap 6 (ADR-0045): kirim template manual. Hanya bermakna bila `templatesEnabled` (flag `follow_up`); selama mati UI menandai "Belum tersedia".
     template: await canAccessConversation(ctx, id, "template"),
   };
   // ADR-0043: status AI mengikuti BUKTI server (flag ai_answers, penempatan agent aktif di channel, keadaan provider). Nama agent hanya untuk yang berhak mengelola AI pada percakapan ini.

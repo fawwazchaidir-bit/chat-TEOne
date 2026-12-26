@@ -1,5 +1,5 @@
 /**
- * @tahap-6 PR A — STRUKTUR & PENJAGA DATABASE migrasi 0023 (ADR-0044): tabel `whatsapp_templates`, kolom `messages.template_name/template_language`, constraint
+ * @tahap-6 PR A — STRUKTUR & PENJAGA DATABASE migrasi 0023 (ADR-0045): tabel `whatsapp_templates`, kolom `messages.template_name/template_language`, constraint
  * `messages_template_shape`. Hal yang harus ditegakkan PostgreSQL sendiri, bukan hanya aplikasi. Status = DIRANCANG sebagai bukti simulasi (database uji nyata, data SINTETIS,
  * tanpa Meta); hasil eksekusi dicatat di PR/laporan Tahap 6; BUKAN bukti Meta nyata. Nama template CONTOH; tidak ada data pelanggan.
  */

@@ -36,7 +36,7 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
 
 /**
  * Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4).
- * Dinaikkan ke 6 pada Tahap 6 PR A (ADR-0044): baris "Template & follow-up" kini sebagian dibuat (status "dibuat"), dan test Beranda mewajibkan
+ * Dinaikkan ke 6 pada Tahap 6 PR A (ADR-0045): baris "Template & follow-up" kini sebagian dibuat (status "dibuat"), dan test Beranda mewajibkan
  * tahap di atas CURRENT_STAGE berstatus "belum". Gate 6 belum diputuskan; kenaikan ini TIDAK menyatakan Tahap 5 atau Tahap 6 diterima.
  */
 export const CURRENT_STAGE = 6;

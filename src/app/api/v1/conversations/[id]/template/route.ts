@@ -9,5 +9,5 @@ const body = z.object({
   params: z.object({ header: z.array(z.string().max(2000)).max(10).optional(), body: z.array(z.string().max(2000)).max(30).optional() }).strict(),
 }).strict();
 
-/** Kirim template manual dari inbox (Tahap 6, ADR-0044). Kill switch tidak berlaku (manual); jendela layanan tidak disyaratkan. */
+/** Kirim template manual dari inbox (Tahap 6, ADR-0045). Kill switch tidak berlaku (manual); jendela layanan tidak disyaratkan. */
 export const POST = apiFull(async ({ req, ctx, params }) => json(await sendTemplateToConversation(ctx, idParam(params), await readJson(req, body)), 200));

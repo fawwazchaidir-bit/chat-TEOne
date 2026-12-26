@@ -490,7 +490,7 @@ export const messages = pgTable(
     createdBy: uuid("created_by"),
     /** Menambah jumlah belum dibaca (D-16): HANYA pesan pelanggan langsung yang baru — bukan history, duplikat, echo, atau pesan yang digolongkan ulang. */
     unreadEligible: boolean("unread_eligible").notNull().default(false),
-    /** Tahap 6 (ADR-0044; migrasi 0023, expand-only): pesan keluar TEMPLATE WhatsApp. NULL untuk semua pesan lain. `type` tetap `text` dan `body` = teks hasil render LOKAL dari salinan sinkron + nilai parameter (bukan jaminan teks akhir yang Meta kirim). Berpasangan dengan `template_language` (CHECK `messages_template_shape`). */
+    /** Tahap 6 (ADR-0045; migrasi 0023, expand-only): pesan keluar TEMPLATE WhatsApp. NULL untuk semua pesan lain. `type` tetap `text` dan `body` = teks hasil render LOKAL dari salinan sinkron + nilai parameter (bukan jaminan teks akhir yang Meta kirim). Berpasangan dengan `template_language` (CHECK `messages_template_shape`). */
     templateName: text("template_name"),
     templateLanguage: text("template_language"),
   },
@@ -505,7 +505,7 @@ export const messages = pgTable(
     check("messages_status", sql`${t.status} IS NULL OR ${t.status} IN ('diproses','diterima_api','terkirim','diterima','dibaca','gagal','belum_pasti')`),
     // History tidak pernah berasal dari sumber lain, dan sebaliknya.
     check("messages_history_consistent", sql`(${t.source} = 'history') = ${t.isHistory}`),
-    // Tahap 6: penanda template berpasangan (nama + bahasa) dan hanya untuk pesan keluar TE One bertipe text (ADR-0044).
+    // Tahap 6: penanda template berpasangan (nama + bahasa) dan hanya untuk pesan keluar TE One bertipe text (ADR-0045).
     check("messages_template_shape", sql`(${t.templateName} IS NULL) = (${t.templateLanguage} IS NULL) AND (${t.templateName} IS NULL OR (${t.direction} = 'keluar' AND ${t.source} = 'te_one' AND ${t.type} = 'text'))`),
     // Pesan masuk hanya dari pelanggan atau history; pesan keluar dari TE One / WhatsApp Business App / history.
     check("messages_direction_source", sql`(${t.direction} = 'masuk' AND ${t.source} IN ('pelanggan','history')) OR (${t.direction} = 'keluar' AND ${t.source} IN ('te_one','whatsapp_business_app','history','ai'))`),
@@ -1551,7 +1551,7 @@ export const pipelineItemEvents = pgTable(
 );
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
-// TAHAP 6 — Template WhatsApp (ADR-0044; migrasi 0023, expand-only). Kunci = (waba_id, name, language): template milik WABA, bukan channel
+// TAHAP 6 — Template WhatsApp (ADR-0045; migrasi 0023, expand-only). Kunci = (waba_id, name, language): template milik WABA, bukan channel
 // (dua channel dapat berbagi satu WABA). Data = salinan hasil sinkron manual dari Meta lewat `whatsapp-adapter`; status disimpan sebagai teks mentah
 // (himpunan nilai Meta terbuka) — hanya 'APPROVED' yang boleh dipilih/dikirim. Baris tidak dihapus: yang hilang dari Meta ditandai `removed_at` ("tidak dihapus" = konvensi
 // kode, bukan penjaga DB). Sinkron dan kirim mensyaratkan koneksi channel TERVERIFIKASI (`channel_connections.verification_status`); `param_spec` dan `supported` dihitung

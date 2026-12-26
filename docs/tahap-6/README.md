@@ -8,7 +8,7 @@
 | Dokumen | Isi | Status |
 |---|---|---|
 | [`../prompts/tahap-6.md`](../prompts/tahap-6.md) | Prompt Tahap 6, disimpan utuh | ada |
-| [`../adr/0044-…`](../adr/0044-template-whatsapp-model-data-dan-pengiriman-manual.md) | Model data, sinkron manual, pengiriman manual (koneksi terverifikasi, analisis ulang saat kirim), izin sementara, perubahan pada tes yang sudah ada, fakta dokumentasi Meta (dibaca vs tidak terbaca; 16 kode galat), batas jujur, ASUMSI | **ada** (PR A) |
+| [`../adr/0045-…`](../adr/0045-template-whatsapp-model-data-dan-pengiriman-manual.md) | Model data, sinkron manual, pengiriman manual (koneksi terverifikasi, analisis ulang saat kirim), izin sementara, perubahan pada tes yang sudah ada, fakta dokumentasi Meta (dibaca vs tidak terbaca; 16 kode galat), batas jujur, ASUMSI | **ada** (PR A) |
 | [`panduan-template.md`](panduan-template.md) | Panduan pengguna: prasyarat (izin, koneksi terverifikasi), sinkron daftar template, kirim dari inbox, arti status dan kode penolakan, yang tidak didukung | **ada** (PR A; dicocokkan dengan kode UI, **UI belum diuji di browser**) |
 | [`perubahan-database.md`](perubahan-database.md) | Migrasi 0023 (expand-only), apa yang sebenarnya ditanam pada snapshot uji migrasi, dan perubahan kode bersama | **ada** (PR A; ditambah per PR) |
 | ADR penjadwal follow-up dan aturan waktu | | **Belum dibuat** (PR B) |

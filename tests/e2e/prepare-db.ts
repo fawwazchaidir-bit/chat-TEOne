@@ -18,7 +18,7 @@ export const E2E_PENGELOLA = { email: "pengelola@e2e.contoh.test", name: "Pengel
 // G5-06: pengguna dengan izin kelola peran (GLOBAL) untuk membuka /peran dan memeriksa penanda "Fitur belum menyala" (bukan Super Admin: tanpa 2FA).
 export const E2E_PERAN = { email: "peran@e2e.contoh.test", name: "Pengelola Peran E2E", password: "Sandi-E2E-Pengelola-Peran-1" };
 export const E2E_KILLER = { email: "killswitch@e2e.contoh.test", name: "Pengendali Kill Switch E2E", password: "Sandi-E2E-Kill-Switch-1" };
-// Tahap 6 PR A (ADR-0044): pengirim template (bukan Super Admin: tanpa 2FA) dengan izin template.view/sync/send HANYA pada channel Kemitraan, dipakai spec tahap6-template.spec.ts.
+// Tahap 6 PR A (ADR-0045): pengirim template (bukan Super Admin: tanpa 2FA) dengan izin template.view/sync/send HANYA pada channel Kemitraan, dipakai spec tahap6-template.spec.ts.
 export const E2E_TEMPLATE = { email: "template@e2e.contoh.test", name: "Pengirim Template E2E", password: "Sandi-E2E-Template-T6-1" };
 
 /** Membuat database E2E dari nol, migrasi, seed contoh, Super Admin (lewat jalur bootstrap CLI), dan satu Admin Hotline. */
@@ -108,7 +108,7 @@ export async function prepareE2eDatabase() {
   await d.insert(roleGrants).values([{ roleId: prr!.id, permission: "role.manage", scopeAll: true, channelIds: [] }, { roleId: prr!.id, permission: "channel.view", scopeAll: true, channelIds: [] }]);
   const [pru] = await d.insert(users).values({ email: E2E_PERAN.email, name: E2E_PERAN.name, passwordHash: await hashPassword(E2E_PERAN.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: pru!.id, roleId: prr!.id });
-  // ── Tahap 6 PR A (ADR-0044): dua peserta uji khusus spec template + pengirim template dengan izin template.* pada channel Kemitraan saja. Flag `follow_up` SENGAJA tidak dinyalakan di sini
+  // ── Tahap 6 PR A (ADR-0045): dua peserta uji khusus spec template + pengirim template dengan izin template.* pada channel Kemitraan saja. Flag `follow_up` SENGAJA tidak dinyalakan di sini
   //    (default MATI; G1–G6 memeriksa "fitur mati"); spec tahap6-template menyalakannya sementara lalu mematikannya lagi (juga bila gagal). Peran bawaan TIDAK diberi izin template (default menolak). ──
   await d.insert(testRecipients).values([{ label: "Peserta uji template A E2E", identityValue: E2E_T6_CUSTOMER_A }, { label: "Peserta uji template B E2E", identityValue: E2E_T6_CUSTOMER_B }]);
   const [t6r] = await d.insert(roles).values({ name: "Pengirim Template E2E" }).returning({ id: roles.id });

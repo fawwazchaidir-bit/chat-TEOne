@@ -1,5 +1,5 @@
 /**
- * @tahap-6 PR A — kirim template WhatsApp MANUAL dari inbox (ADR-0044; prompt tahap-6 §5, §15 "Template"; CCP 6.5 dan 6.6).
+ * @tahap-6 PR A — kirim template WhatsApp MANUAL dari inbox (ADR-0045; prompt tahap-6 §5, §15 "Template"; CCP 6.5 dan 6.6).
  *
  * STATUS: DIRANCANG sebagai bukti simulasi (database nyata + MockGraph lokal, tests/helpers/mock-graph.ts); hasil eksekusi dicatat di PR/laporan Tahap 6; BUKAN bukti Meta nyata.
  * Yang diuji adalah keputusan dan urutan di sisi aplikasi (validasi server, titik komit, pemeriksaan terakhir, satu panggilan tanpa retry), bukan penerimaan template oleh Meta.
@@ -77,7 +77,7 @@ describe("@tahap-6 kirim template manual: jalur sah (CCP 6.5)", () => {
     const picker = await listTpl(a, conv);
     expect(picker.status).toBe(200);
     expect(picker.body.items.find((i: { id: string }) => i.id === T.sapaan)).toMatchObject({ name: "contoh_sapaan_peserta", language: "id", spec: { header: 0, body: 2 } });
-    expect(picker.body).toMatchObject({ truncated: false, maxSyncAgeHours: 24 }); // daftar pemilih tidak terpotong; umur maksimum salinan (ASUMSI ADR-0044) ikut dikirim ke UI
+    expect(picker.body).toMatchObject({ truncated: false, maxSyncAgeHours: 24 }); // daftar pemilih tidak terpotong; umur maksimum salinan (ASUMSI ADR-0045) ikut dikirim ke UI
 
     const key = "kunci-template-happy-1";
     const r = await sendTpl(a, conv, { templateId: T.sapaan, key, body: [S1, S2] });
