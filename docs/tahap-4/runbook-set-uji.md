@@ -44,7 +44,7 @@ TEONE_TAG=staging-<sha7> $TT npm run ai:testset -- --agent <id-agent> --sheet /l
 |---|---|
 | `Jawaban_model` | Teks yang akan dikirim aplikasi (sudah dengan tautan/brief yang disisipkan kode), apa adanya. Untuk eskalasi/penahanan: `[TIDAK ADA BALASAN KE PELANGGAN]` |
 | `Aksi_model` | `JAWAB`, `JAWAB+BRIEF`, `JAWAB+TAUTAN`, `JAWAB+BRIEF+TAUTAN`, `ESKALASI` (model memilih eskalasi), `TAHAN_SISTEM` (model menjawab tetapi penjaga/sistem menahan ⇒ eskalasi ke admin; **bukan** galat provider — galat provider tidak disimpan), `BATAS_BIAYA` |
-| `Tag_model` | Untuk `ESKALASI`: kode alasan (mis. `waitlist`, `tanya_identitas`); untuk `TAHAN_SISTEM`: penyebab (mis. `validasi:harga_tidak_sah`, `keluaran_tidak_valid:…`) |
+| `Tag_model` | Untuk `ESKALASI`: kode alasan (mis. `waitlist`, `tanya_identitas`); untuk `TAHAN_SISTEM`: penyebab (mis. `validasi:harga_tidak_sah`, `keluaran_tidak_valid:…`) atau, sejak G4I-05 (ADR-0042), alasan eskalasi yang dipaksakan KODE walau model memutuskan menjawab (mis. `minta_manusia`, `keluhan`, `lead_b2b`); hasil sebelum dan sesudah G4I-05 untuk baris sejenis tidak sebanding |
 | `Model` / `Pengaturan` / `Tanggal_uji` (baris 1) | ID model, parameter harness dan nomor ulangan, tanggal jalan |
 
 ## Larangan dan batas

@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
-import { CreateRoleForm, GrantEditor, RoleMetaForm } from "@/components/admin-forms";
+import { CreateRoleForm, FeatureOffBadge, GrantEditor, RoleMetaForm } from "@/components/admin-forms";
+import { featureOff } from "@/components/grant-initial";
 import { Badge, Denied, PageHeader } from "@/components/ui";
 import { getDb } from "@/db/client";
 import { userRoles } from "@/db/schema";
 import { requireFull } from "@/lib/page-auth";
 import { listChannels } from "@/modules/channels/service";
-import { PERMISSIONS } from "@/modules/roles-permissions/registry";
+import { permissionsForUi } from "@/modules/roles-permissions/feature-state";
 import { listRoles } from "@/modules/roles-permissions/service";
 
 export default async function RolesPage() {
@@ -13,6 +14,9 @@ export default async function RolesPage() {
   if (!ctx.perms.can("role.manage") && !ctx.perms.can("user.manage")) return <Denied what="peran & izin" />;
   const canManage = ctx.perms.can("role.manage");
   const roles = await listRoles(ctx);
+  // G5-06: keadaan feature flag dihitung di SERVER saat render; izin yang fiturnya masih mati ditandai "Fitur belum menyala" (hanya penanda; izin dan penegakan server tidak berubah).
+  const permissions = await permissionsForUi();
+  const meta = new Map(permissions.map((p) => [p.key, p]));
   const channels = ctx.perms.canAny("channel.view") ? await listChannels(ctx) : [];
   const held = new Set((await getDb().select({ r: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, ctx.user.id))).map((x) => x.r));
   return (
@@ -31,9 +35,9 @@ export default async function RolesPage() {
               <>
                 {lock && <p className="notice warn">Anda memegang peran ini, sehingga tidak dapat mengubahnya sendiri.</p>}
                 <RoleMetaForm role={r} isSuperAdmin={ctx.user.isSuperAdmin} />
-                <GrantEditor mode="role" permissions={[...PERMISSIONS]} channels={channels.map((c) => ({ id: c.id, name: c.name }))} initial={r.grants} saveUrl={`/api/v1/roles/${r.id}/grants`} canGrantSuperAdminOnly={ctx.user.isSuperAdmin} disabled={lock} />
+                <GrantEditor mode="role" permissions={permissions} channels={channels.map((c) => ({ id: c.id, name: c.name }))} initial={r.grants} saveUrl={`/api/v1/roles/${r.id}/grants`} canGrantSuperAdminOnly={ctx.user.isSuperAdmin} disabled={lock} />
               </>
-            ) : <ul>{r.grants.map((g) => <li key={g.permission}>{g.permission} — {g.scopeAll ? "semua channel" : `${g.channelIds.length} channel`}</li>)}</ul>}
+            ) : <ul>{r.grants.map((g) => { const m = meta.get(g.permission); return <li key={g.permission}>{g.permission}{m && featureOff(m) && <> <FeatureOffBadge feature={m.feature} /></>} — {g.scopeAll ? "semua channel" : `${g.channelIds.length} channel`}</li>; })}</ul>}
           </details>
         );
       })}
