@@ -2,6 +2,10 @@
  * Golden E2E Tahap 5 — G6 (SIMULASI): label kata kunci diterapkan TANPA mengirim pesan; data pipeline dibuat dari chat dan terhubung benar; konflik dua admin
  * terdeteksi; chat dibuka kembali dari pipeline; semua perubahan tercatat di audit. Server produksi sungguhan + browser sungguhan + webhook bertanda tangan
  * sungguhan, tetapi Meta diganti MOCK (tests/e2e/mock-graph-server.ts). Ini BUKAN uji nyata dengan nomor uji (CCP 5 "uji nyata" = Belum dapat diuji di sini).
+ *
+ * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; urutan alfabet): KPI "Percakapan baru" = 1 di bawah hanya benar selama spec-spec sebelumnya memakai SATU percakapan (peserta E2E_CUSTOMER) di database
+ * E2E bersama. golden-g4-ai.spec.ts (G4I-11) membuat percakapan peserta G4 (E2E_G4_CUSTOMER) sehingga HARUS berjalan SESUDAH berkas ini; jangan mengganti nama berkas itu (atau menambah spec yang membuat
+ * percakapan peserta lain) menjadi nama yang berurutan lebih awal daripada "g6".
  */
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -158,6 +162,7 @@ test.describe("@tahap-5 G6 (SIMULASI) label otomatis tanpa kirim pesan; pipeline
     // 10) laporan + ekspor (teraudit; tanpa isi chat)
     await p.goto("/laporan");
     await p.getByRole("button", { name: "Tampilkan laporan" }).click();
+    // Hitungan ABSOLUT: bergantung pada urutan berkas (lihat komentar di atas berkas) — golden-g4-ai.spec.ts menambah percakapan dan berjalan sesudah berkas ini.
     await expect(p.locator(".kpi", { hasText: "Percakapan baru" }).locator(".v")).toHaveText("1");
     await expect(p.getByText("Belum tersedia").first()).toBeVisible(); // eskalasi per alasan: jujur "Belum tersedia"
     const ymd = (x: Date) => x.toISOString().slice(0, 10);

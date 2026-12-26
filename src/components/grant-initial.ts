@@ -22,3 +22,10 @@ export function initialGrantState(permissions: PermLite[], initial: GrantIn[]): 
   }
   return s;
 }
+
+/**
+ * Penanda "Fitur belum menyala" (G5-06; murni, dipakai `GrantEditor`, halaman peran, dan diuji unit). Hanya menyatakan fitur MATI bila SERVER sudah menghitungnya (`featureEnabled === false`
+ * pada izin yang punya `feature`; lihat `roles-permissions/feature-state.ts`). Data tanpa keterangan dari server TIDAK ditebak oleh klien: tidak ada penanda. Penanda tidak mengubah apa pun
+ * pada izin: tetap dapat diberikan/ditolak, dan penegakan di server tidak berubah (API fiturnya tetap menjawab 404 selama flag mati). Redaksi keterangan per permukaan ada di `admin-forms.tsx`.
+ */
+export const featureOff = (p: { feature?: string; featureEnabled?: boolean }): boolean => Boolean(p.feature) && p.featureEnabled === false;

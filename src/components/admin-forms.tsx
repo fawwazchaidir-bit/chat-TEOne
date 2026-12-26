@@ -1,9 +1,10 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Feedback, useAction } from "./client";
-import { initialGrantState, isUsableGrant, type GrantIn } from "./grant-initial";
+import { featureOff, initialGrantState, isUsableGrant, type GrantIn } from "./grant-initial";
 
-export type PermMeta = { key: string; label: string; channelScoped: boolean; available: boolean; superAdminOnlyGrant?: boolean };
+/** `feature`/`featureEnabled` (G5-06) berasal dari SERVER (`roles-permissions/feature-state.ts`); klien tidak membaca atau menebak feature flag. */
+export type PermMeta = { key: string; label: string; channelScoped: boolean; available: boolean; superAdminOnlyGrant?: boolean; feature?: string; featureEnabled?: boolean };
 export type ChannelLite = { id: string; name: string };
 export type RoleLite = { id: string; name: string };
 
@@ -98,6 +99,15 @@ export function UserRolesForm({ userId, roles, current, disabled }: { userId: st
 }
 
 // ───────────── Editor izin (peran & per pengguna) ─────────────
+/**
+ * Keadaan fitur di server selama feature flag-nya mati, PER PERMUKAAN (jangan diringkas menjadi "server menolak (404)": hanya API yang menjawab 404). API fitur: 404; halaman fitur (label, pipeline, laporan):
+ * keterangan "Fitur ini mati", bukan 404; inbox: chip label dan filter label kosong (200). Dipakai oleh penanda dan keterangan di bawah agar redaksinya satu dan sama.
+ */
+const FEATURE_OFF_STATE = 'API fiturnya menjawab 404, halaman fiturnya menampilkan "Fitur ini mati", dan tampilan terkait di inbox kosong';
+/** Penanda TEKS (bukan hanya warna) bahwa fitur izin ini masih mati (feature flag). Hanya penanda: izin tetap dapat diberikan atau ditolak; fiturnya belum menyala di server sampai flag menyala. */
+export function FeatureOffBadge({ feature }: { feature?: string }) {
+  return <span className="badge na" title={feature ? `Feature flag ${feature} masih mati, jadi fitur ini belum menyala di server: ${FEATURE_OFF_STATE}. Izin tetap dapat diberikan.` : undefined}>Fitur belum menyala</span>;
+}
 type GS = { effect: "none" | "allow" | "deny"; scopeAll: boolean; channelIds: string[] };
 export function GrantEditor({ mode, permissions, channels, initial, saveUrl, canGrantSuperAdminOnly, disabled }: { mode: "role" | "user"; permissions: PermMeta[]; channels: ChannelLite[]; initial: GrantIn[]; saveUrl: string; canGrantSuperAdminOnly: boolean; disabled?: boolean }) {
   const a = useAction();
@@ -116,8 +126,10 @@ export function GrantEditor({ mode, permissions, channels, initial, saveUrl, can
     });
     void a.run("PUT", saveUrl, { grants: [...grants, ...kept] }, { success: "Izin disimpan." });
   };
+  const offFeatures = [...new Set(permissions.filter(featureOff).map((p) => p.feature!))];
   return (
     <div>
+      {offFeatures.length > 0 && <p className="notice info" role="note">Izin bertanda <strong>Fitur belum menyala</strong> tetap dapat diberikan atau ditolak. Selama feature flag <code className="mono">{offFeatures.join(", ")}</code> belum dinyalakan Super Admin, fitur ini belum menyala di server: {FEATURE_OFF_STATE}. Penanda hilang sendiri saat fitur menyala.</p>}
       <div className="tablewrap">
         <table>
           <thead><tr><th>Izin (aksi)</th><th>{mode === "user" ? "Efek" : "Diberikan"}</th><th>Cakupan channel</th></tr></thead>
@@ -127,7 +139,7 @@ export function GrantEditor({ mode, permissions, channels, initial, saveUrl, can
               const blocked = disabled || (p.superAdminOnlyGrant && !canGrantSuperAdminOnly) || multi.has(p.key);
               return (
                 <tr key={p.key}>
-                  <td>{p.label}{!p.available && <> <span className="badge na">Belum tersedia</span></>}{p.superAdminOnlyGrant && <> <span className="badge warn">Hanya Super Admin</span></>}<div className="small muted mono">{p.key}</div></td>
+                  <td>{p.label}{!p.available && <> <span className="badge na">Belum tersedia</span></>}{featureOff(p) && <> <FeatureOffBadge feature={p.feature} /></>}{p.superAdminOnlyGrant && <> <span className="badge warn">Hanya Super Admin</span></>}<div className="small muted mono">{p.key}</div></td>
                   <td>
                     {mode === "role" ? (
                       <input type="checkbox" aria-label={`Berikan ${p.label}`} disabled={blocked} checked={g.effect === "allow"} onChange={(e) => set(p.key, { effect: e.target.checked ? "allow" : "none" })} />

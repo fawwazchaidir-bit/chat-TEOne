@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
-import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_WABA, FIXTURE_FILE } from "./env";
+import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_G4_CUSTOMER, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_WABA, FIXTURE_FILE } from "./env";
 
 export const E2E_SA = { email: "superadmin@e2e.contoh.test", name: "Super Admin E2E", password: "Sandi-E2E-Super-Admin-1" };
 export const E2E_KEMITRAAN = { email: "kemitraan@e2e.contoh.test", name: "Penguji Kemitraan E2E", password: "Sandi-E2E-Kemitraan-Uji-1" };
@@ -15,6 +15,8 @@ export const E2E_SYNC_SA = { email: "syncsa@e2e.contoh.test", name: "Super Admin
 export const E2E_KARTU = { email: "kartu@e2e.contoh.test", name: "Pengelola Kartu E2E", password: "Sandi-E2E-Kartu-Jadwal-1" };
 // Tahap 5: pengelola label/pipeline/laporan dengan semua izin Tahap 5 di semua channel (+ audit) — dipakai spec G6.
 export const E2E_PENGELOLA = { email: "pengelola@e2e.contoh.test", name: "Pengelola Tahap 5 E2E", password: "Sandi-E2E-Pengelola-T5-1" };
+// G5-06: pengguna dengan izin kelola peran (GLOBAL) untuk membuka /peran dan memeriksa penanda "Fitur belum menyala" (bukan Super Admin: tanpa 2FA).
+export const E2E_PERAN = { email: "peran@e2e.contoh.test", name: "Pengelola Peran E2E", password: "Sandi-E2E-Pengelola-Peran-1" };
 export const E2E_KILLER = { email: "killswitch@e2e.contoh.test", name: "Pengendali Kill Switch E2E", password: "Sandi-E2E-Kill-Switch-1" };
 
 /** Membuat database E2E dari nol, migrasi, seed contoh, Super Admin (lewat jalur bootstrap CLI), dan satu Admin Hotline. */
@@ -57,6 +59,7 @@ export async function prepareE2eDatabase() {
   await d.insert(featureFlagOverrides).values({ key: "whatsapp_connector", enabled: true });
   await d.insert(channelConnections).values({ channelId: kem.id, wabaId: E2E_WABA, phoneNumberId: E2E_PHONE_ID });
   await d.insert(testRecipients).values({ label: "Peserta uji E2E", identityValue: E2E_CUSTOMER });
+  await d.insert(testRecipients).values({ label: "Peserta uji G4 E2E", identityValue: E2E_G4_CUSTOMER }); // G4I-11: spec golden-g4-ai.spec.ts
   // S-12: channel coexistence tersendiri + pemetaan + penerima uji. Flag `history_sync` SENGAJA tidak dinyalakan di sini (spec menyalakan lalu mematikannya).
   // Bootstrap CLI hanya berlaku SEKALI (Super Admin pertama); Super Admin kedua khusus uji dibuat langsung (tanpa 2FA: spec mendaftarkannya lewat UI).
   await d.insert(users).values({ email: E2E_SYNC_SA.email, name: E2E_SYNC_SA.name, passwordHash: await hashPassword(E2E_SYNC_SA.password), isSuperAdmin: true, mustChangePassword: false });
@@ -99,10 +102,14 @@ export async function prepareE2eDatabase() {
   await d.insert(roleGrants).values(["channel.view", "chat.view", "chat.reply", "chat.note", "audit.view", "label.view", "label.apply", "label.manage", "labelrule.view", "labelrule.manage", "labelrule.simulate", "pipeline.view", "pipeline.create", "pipeline.update", "pipeline.archive", "pipeline.manage", "report.view", "data.export"].map((permission) => ({ roleId: t5r!.id, permission, scopeAll: true, channelIds: [] as string[] })));
   const [t5u] = await d.insert(users).values({ email: E2E_PENGELOLA.email, name: E2E_PENGELOLA.name, passwordHash: await hashPassword(E2E_PENGELOLA.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: t5u!.id, roleId: t5r!.id });
+  const [prr] = await d.insert(roles).values({ name: "Pengelola Peran E2E" }).returning({ id: roles.id });
+  await d.insert(roleGrants).values([{ roleId: prr!.id, permission: "role.manage", scopeAll: true, channelIds: [] }, { roleId: prr!.id, permission: "channel.view", scopeAll: true, channelIds: [] }]);
+  const [pru] = await d.insert(users).values({ email: E2E_PERAN.email, name: E2E_PERAN.name, passwordHash: await hashPassword(E2E_PERAN.password), mustChangePassword: false }).returning({ id: users.id });
+  await d.insert(userRoles).values({ userId: pru!.id, roleId: prr!.id });
   await closeDb();
 
   mkdirSync(path.dirname(FIXTURE_FILE), { recursive: true });
-  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, kartu: E2E_KARTU, pengelola: E2E_PENGELOLA, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
+  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, kartu: E2E_KARTU, pengelola: E2E_PENGELOLA, peran: E2E_PERAN, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
 }
 
 if (process.argv[1]?.endsWith("prepare-db.ts")) {
