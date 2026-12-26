@@ -199,7 +199,10 @@ test.describe("@tahap-4 G4 (SIMULASI) AI menjawab dari Kartu Program; peserta mi
     const log = p.getByRole("log", { name: "Pesan" });
     await expect(log).toContainText(HARGA, { timeout: 15_000 });
     await expect(log).toContainText(GATE_KE1);
-    await expect(log.locator(".badge", { hasText: "AI (simulasi)" }).first()).toBeVisible();
+    // Asal pesan AI mengikuti BUKTI server (ADR-0043, PR #95): jawaban pipeline Tahap 4 TIDAK lagi berlabel "AI (simulasi)" (itu hanya job simulasi Tahap 3). Provider yang tercatat pada ai_runs = "openrouter"
+    // (adapter asli aplikasi; endpoint-nya mock lokal pada E2E — label tidak membuktikan endpoint asli) ⇒ "AI (agent)".
+    await expect(log.locator(".badge", { hasText: /^AI \(agent\)$/ }).first()).toBeVisible();
+    await expect(log.locator(".badge", { hasText: "AI (simulasi)" })).toHaveCount(0);
     await expect(aiPill(p, true)).toBeVisible({ timeout: 15_000 });
     await expect(aiPill(p, false)).toHaveCount(0);
     await expect(convItem(p).locator(".badge.bad", { hasText: /^Eskalasi$/ })).toHaveCount(0);
