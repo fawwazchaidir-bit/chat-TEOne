@@ -128,5 +128,5 @@ Backup titik-kembali: belum
 - Tetap wajib menurut D-50: butir (2) uji keselamatan nyata sebelum follow-up Tahap 6 dinyalakan di staging; butir (3) uji logika AI sebelum keputusan GO dan sebelum AI menyala di nomor production mana pun.
 - Syarat lain, usulan PIC, dan batas waktunya ada di bagian 8 laporan audit ulang. Itu **syarat yang diusulkan auditor**; pemilik belum menetapkan PIC dan tenggat satu per satu.
 - Status temuan mengikuti bagian 5 dan 6 laporan audit ulang, menggantikan kalimat 24 Des bahwa seluruh G4I-01…G4I-22 terbuka.
-- Keputusan pemilik atas G4I-08, 09, 19, 20 dan G4R-01…03 **belum** tercatat di `docs/decisions.md` pada saat bagian ini ditulis.
+- Keputusan pemilik atas temuan terkait dicatat lewat PR #98 di `docs/decisions.md`: **D-54** (G4I-08, G4I-09, G4I-19, G4I-20), **D-55** (G4R-01, G4R-02), **D-56** (G4R-03), dan **D-57** (pesan `system` dan `request_welcome`, revisi D-51). Dicatat sebagai keputusan bukan berarti temuannya tertutup: perbaikan kodenya masih dikerjakan pada saat bagian ini ditulis.
 - **Independensi (AGENTS §2.6):** catatan ini ditulis oleh sesi yang menjalankan audit ulang (`session_01V7b561ArAiHomWJPX7Y28f`) atas permintaan pemilik, sesudah laporan audit di-merge (PR #99). Hasil audit ulang tetap sah karena dibuat sebelum itu, tetapi sesi tersebut tidak boleh lagi menjalankan audit gate untuk proyek ini.
