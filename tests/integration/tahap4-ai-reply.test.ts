@@ -4,6 +4,8 @@
  * Job dibuat oleh subscriber pesan pelanggan dengan jeda besar (AI_REPLY_DELAY_MS) lalu dijalankan eksplisit oleh tes agar urutan dapat dikendalikan.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
@@ -825,6 +827,29 @@ describe("@tahap-4 kartu hasil IMPOR (hanya source_text): isi kartu sampai ke mo
     const t = await turn(x, () => jawab("Berikut brief-nya.", { program: "ALFA-CONTOH", kode_batch: "B-1", kirim_brief: true }), "minta brief ALFA-CONTOH");
     expect(t.r).toMatchObject({ status: "selesai" });
     expect(sentBody()).toBe("Berikut brief-nya.\n\n🧾 BRIEF Program ALFA-CONTOH\n💰 Investasi: Rp2.222.000");
+  });
+  // D-54 (26 Des 2026, G4I-20; ADR-0023 tambahan): kartu TOT asli pemilik (isi dokumen, bukan data pelanggan) diimpor sebagai source_text; baris jadwal CONTOH.
+  const TOT_MD = readFileSync(join(process.cwd(), "docs/tahap-4/data-j0-08/kartu-TOT.md"), "utf8");
+  it("D-54/G4I-20: brief TOT terkirim, jumlah unit + fasilitas diisi KODE dari bagian 2 kartu aktif untuk jenjang baris terpilih; harga dari baris jadwal", async () => {
+    const x = await world(async (agent) => { await addCardFull(agent, "TOTL4", { priceRule: "GERBANG_SYARAT", sourceText: TOT_MD }); await addBatchFull("TOTL4", { price: "Rp1.999.000", dp: "Rp999.000", exam: "25 Jan 2099" }); });
+    const t = await turn(x, () => jawab("", { program: "TOTL4", kode_batch: "B-1", kirim_brief: true }), "minta brief TOTL4");
+    expect(t.r).toMatchObject({ status: "selesai" });
+    const body = sentBody();
+    expect(body).toContain("🌐 DIKLAT & SERTIFIKASI BNSP METODOLOGI PELATIHAN — Program TOTL4");
+    expect(body).toContain("💰 Investasi: Rp1.999.000, bisa DP Rp999.000, pelunasan saat kegiatan");
+    expect(body).toContain("📚 Materi: 14 unit kompetensi (SKKNI 333/2020, KKNI No. 3/2021)\n✨ Fasilitas: Narasumber Master Trainer BNSP, Modul Pelatihan,");
+    expect(body).toContain("Gelar Non Akademik CPT");
+    for (const asing of ["CJT", "CST", "CMT", "IHK Trier", "{", "}", "bagian 2"]) expect(body, asing).not.toContain(asing);
+    const [a] = await q("select metadata from audit_log where action='ai_reply.committed' and object_id=$1", [t.job]);
+    expect(a.metadata.brief).toMatchObject({ kode: "TOTL4", kodeBatch: "B-1" });
+  });
+  it("D-54/G4I-20: data jenjang tidak ada di bagian 2 kartu aktif ⇒ brief TOT ditahan (eskalasi), 0 jawaban terkirim", async () => {
+    const tanpaUnit = TOT_MD.replace(/^TOTL4 LEVEL 4 .*$/m, "TOTL4 LEVEL 4 INSTRUKTUR: untuk pengajar berpengalaman.");
+    expect(tanpaUnit).not.toBe(TOT_MD);
+    const x = await world(async (agent) => { await addCardFull(agent, "TOTL4", { priceRule: "GERBANG_SYARAT", sourceText: tanpaUnit }); await addBatchFull("TOTL4", { price: "Rp1.999.000" }); });
+    const t = await turn(x, () => jawab("Berikut brief-nya.", { program: "TOTL4", kode_batch: "B-1", kirim_brief: true }), "minta brief TOTL4");
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "brief:data_kartu_tidak_ditemukan:jumlah unit dari bagian 2" });
+    expect(answerSends()).toHaveLength(0);
   });
 });
 
