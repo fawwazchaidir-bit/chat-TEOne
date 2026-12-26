@@ -8,7 +8,7 @@ const MODUL: Record<string, { nama: string; stage: number; ket: string; /** Peng
   "kartu-program": { nama: "Kartu Program & Knowledge", stage: 4, ket: "Sumber tunggal harga, jadwal, dan tautan program." },
   knowledge: { nama: "Knowledge", stage: 4, ket: "Basis pengetahuan (teks, TXT, PDF teks, DOCX) yang diizinkan per agent." },
   "label-pipeline": { nama: "Label & Pipeline", stage: 5, ket: "Label kata kunci dan pipeline Admisi/Kemitraan/Komplain." },
-  "template-followup": { nama: "Template & Follow-up", stage: 6, ket: "Template WhatsApp dan follow-up FU-1/FU-2.", status: "Sebagian modul ini sudah dibuat dan masih berada di balik feature flag follow_up yang mati: sinkron daftar template per channel dan kirim template manual dari inbox (belum terbukti nyata). Follow-up FU-1/FU-2 belum dibuat. Tidak ada yang tampil sebelum flag dinyalakan dengan keputusan pemilik." },
+  "template-followup": { nama: "Template & Follow-up", stage: 6, ket: "Template WhatsApp dan follow-up FU-1/FU-2.", status: "Sebagian modul ini sudah dibuat dan masih berada di balik feature flag yang mati. Template WhatsApp (sinkron daftar template per channel dan kirim template manual dari inbox; flag template_whatsapp) sudah ada kodenya, belum terbukti nyata. Follow-up otomatis FU-1/FU-2 (flag follow_up, terpisah) belum dibuat. Tidak ada yang tampil sebelum flag-nya dinyalakan dengan keputusan pemilik." },
   laporan: { nama: "Laporan", stage: 5, ket: "Laporan dasar mengikuti izin channel." },
 };
 

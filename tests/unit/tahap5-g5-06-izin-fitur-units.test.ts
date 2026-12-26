@@ -66,7 +66,7 @@ describe("@tahap-5 G5-06 withFeatureState: keadaan flag dihitung dari data serve
   });
 
   it("gagal-tertutup: keadaan flag tidak diketahui (peta kosong / flag lain saja) dianggap MATI — penanda tidak pernah menyatakan fitur 'menyala' tanpa bukti", () => {
-    for (const m of [new Map<string, boolean>(), new Map([["inbox", true], ["ai_agents", true], ["follow_up", true]])]) {
+    for (const m of [new Map<string, boolean>(), new Map([["inbox", true], ["ai_agents", true], ["follow_up", true], ["template_whatsapp", true]])]) {
       expect(sorted(withFeatureState(all, m).filter(featureOff).map((p) => p.key))).toEqual(sorted(T5));
     }
   });

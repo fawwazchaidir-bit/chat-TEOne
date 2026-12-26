@@ -3,16 +3,17 @@
  * sungguhan + database sungguhan, tetapi Meta diganti MOCK lokal (tests/e2e/mock-graph-server.ts: `GET /{waba}/message_templates` dan `POST /messages` bertipe template). Hasil di sini TIDAK
  * membuktikan integrasi Meta nyata (status: terbukti simulasi saja; uji nyata dijalankan pemilik/operator, bukan developer). Semua data = karangan sintetis "CONTOH"/"E2E".
  *
- * Yang dicakup (satu berkas, serial): (1) flag `follow_up` MATI (bawaan) → tab Template nonaktif "Belum tersedia", tanpa permintaan jaringan ke .../templates, server 404 FEATURE_DISABLED, panel sinkron
- * di halaman Channel "Belum tersedia"; (2) flag menyala + izin template.* → sinkron lewat UI (dua halaman Meta → paging `after`) → ringkasan + daftar; (3) percakapan di LUAR jendela 24 jam: teks bebas
+ * Yang dicakup (satu berkas, serial): (1) flag `template_whatsapp` MATI (bawaan) → tab Template nonaktif "Belum tersedia", tanpa permintaan jaringan ke .../templates, server 404 FEATURE_DISABLED, panel sinkron
+ * di halaman Channel "Belum tersedia"; (2) flag `template_whatsapp` menyala (SAJA; flag `follow_up` tetap mati, diperiksa di database) + izin template.* → sinkron lewat UI (dua halaman Meta → paging `after`) → ringkasan + daftar; (3) percakapan di LUAR jendela 24 jam: teks bebas
  * diblokir, template APPROVED terkirim (parameter wajib, pratinjau, badge "Template: <nama>", AI Off, jendela tidak terbuka, tepat satu POST template dengan name/language/components yang benar);
  * (4) klik ganda → satu POST; niat baru → POST baru; replay API dengan kunci idempotensi sama → satu POST; kunci yang sama untuk percakapan lain → 409; (5) template berubah menjadi PAUSED setelah dipilih
  * → ditolak di SERVER (0 POST) dan hilang dari pemilih sesudah sinkron ulang; (6) pengguna tanpa izin template.* ditolak di server dan UI; (7) audit tanpa nilai parameter/nomor lengkap.
  *
  * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; berkas berjalan menurut urutan alfabet): berkas ini ("tahap6-template") berjalan SESUDAH golden-g4-ai.spec.ts dan golden-placeholders.spec.ts.
  * Spec ini TIDAK mengasersi hitungan absolut tabel bersama dan tidak me-reset mock: bukti kirim difilter menurut `to` (dua peserta uji khusus, env.ts) dan jenis `template`, dan jumlah dibandingkan sebagai
- * SELISIH terhadap keadaan sebelum aksi. Flag `follow_up` (dan `inbox`) dinyalakan hanya selama spec ini dan DIMATIKAN lagi di `afterAll` (juga bila ada tes yang gagal) agar keadaan akhir sama dengan
- * sebelumnya ("fitur mati"). Data spec (percakapan, template tersimpan, audit) tidak dibersihkan; tidak ada spec yang berjalan sesudahnya. Daftar template di mock dibersihkan di `afterAll`.
+ * SELISIH terhadap keadaan sebelum aksi. Flag `template_whatsapp` (dan `inbox`) dinyalakan hanya selama spec ini dan DIMATIKAN lagi di `afterAll` (juga bila ada tes yang gagal) agar keadaan akhir sama dengan
+ * sebelumnya ("fitur mati"). Flag `follow_up` (follow-up OTOMATIS, terpisah sejak masukan peninjauan PR #105) TIDAK PERNAH dinyalakan oleh spec ini: ia dipaksa mati di `beforeAll`/`afterAll` dan skenario 2 memeriksa bahwa tidak ada
+ * baris `follow_up` berstatus menyala di database sementara template berjalan. Data spec (percakapan, template tersimpan, audit) tidak dibersihkan; tidak ada spec yang berjalan sesudahnya. Daftar template di mock dibersihkan di `afterAll`.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -70,6 +71,8 @@ async function owner<T>(fn: (c: Client) => Promise<T>): Promise<T> {
 async function setFlags(flags: Record<string, boolean>) {
   await owner(async (c) => { for (const [key, on] of Object.entries(flags)) await c.query("insert into feature_flag_overrides(key, enabled) values($1,$2) on conflict (key) do update set enabled = excluded.enabled", [key, on]); });
 }
+/** Jumlah baris `feature_flag_overrides` untuk `follow_up` yang berstatus MENYALA (harus 0 sepanjang spec ini: flag follow-up otomatis terpisah dari template). */
+const followUpEnabledRows = () => owner(async (c) => Number((await c.query("select count(*)::int as n from feature_flag_overrides where key = 'follow_up' and enabled = true")).rows[0].n));
 const aiState = (id: string) => owner(async (c) => (await c.query("select ai_status, ai_off_reason from conversations where id = $1", [id])).rows[0] as { ai_status: string; ai_off_reason: string | null });
 const lastCustomerAt = (id: string) => owner(async (c) => ((await c.query("select last_customer_message_at as t from conversations where id = $1", [id])).rows[0] as { t: Date | null }).t?.getTime() ?? null);
 const templateMessages = (conversationId: string) => owner(async (c) => (await c.query("select direction, source, type, template_name, template_language, status, idempotency_key, provider_message_id from messages where conversation_id = $1 and template_name is not null order by received_at", [conversationId])).rows as { direction: string; source: string; type: string; template_name: string; template_language: string; status: string; idempotency_key: string; provider_message_id: string | null }[]);
@@ -154,12 +157,12 @@ async function setVerified(on: boolean) {
 }
 test.beforeAll(async () => {
   await setVerified(true);
-  await setFlags({ inbox: true, follow_up: false }); // follow_up MATI = keadaan bawaan (skenario 1)
+  await setFlags({ inbox: true, template_whatsapp: false, follow_up: false }); // template_whatsapp MATI = keadaan bawaan (skenario 1); follow_up MATI sepanjang spec
   await ctlPost("/mode", { sendMode: "ok" });
   await ctlPost("/templates-clear", {});
 });
 test.afterAll(async () => {
-  try { await setFlags({ inbox: false, follow_up: false }); } finally { await ctlPost("/templates-clear", {}); await setVerified(false); }
+  try { await setFlags({ inbox: false, template_whatsapp: false, follow_up: false }); } finally { await ctlPost("/templates-clear", {}); await setVerified(false); }
 });
 test.describe.configure({ mode: "serial" });
 
@@ -167,7 +170,7 @@ test.describe("@tahap-6 Template manual PR A (SIMULASI — Meta = mock lokal, BU
   let idA = ""; // percakapan A: pelanggan terakhir menulis 50 jam lalu (jendela 24 jam tertutup)
   let idB = ""; // percakapan B: jendela terbuka
 
-  test("1) flag follow_up MATI (bawaan): tab Template nonaktif 'Belum tersedia', tanpa permintaan ke .../templates, server 404 FEATURE_DISABLED, panel sinkron di Channel 'Belum tersedia' tanpa tombol aktif", async ({ browser, request }) => {
+  test("1) flag template_whatsapp MATI (bawaan): tab Template nonaktif 'Belum tersedia', tanpa permintaan ke .../templates, server 404 FEATURE_DISABLED, panel sinkron di Channel 'Belum tersedia' tanpa tombol aktif", async ({ browser, request }) => {
     test.setTimeout(120_000);
     await customerSays(request, { waId: E2E_T6_CUSTOMER_A, name: NAMA_A, text: TEXT_A, ts: nowSec() - OLD_SEC });
     await customerSays(request, { waId: E2E_T6_CUSTOMER_B, name: NAMA_B, text: TEXT_B });
@@ -210,7 +213,7 @@ test.describe("@tahap-6 Template manual PR A (SIMULASI — Meta = mock lokal, BU
     const { panel } = await openChannelPanel(p);
     await expect(panel.getByText("Template WhatsApp (sinkron daftar dari Meta):")).toBeVisible();
     await expect(panel.getByText("Belum tersedia · Tahap 6")).toBeVisible();
-    await expect(panel.getByText(/feature flag follow_up masih mati/)).toBeVisible();
+    await expect(panel.getByText(/feature flag template_whatsapp masih mati/)).toBeVisible();
     await expect(panel.getByRole("button", { name: "Sinkronkan daftar template" })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Tampilkan daftar template" })).toHaveCount(0);
 
@@ -221,9 +224,10 @@ test.describe("@tahap-6 Template manual PR A (SIMULASI — Meta = mock lokal, BU
     await ctx.close();
   });
 
-  test("2) flag follow_up + izin template.* aktif: halaman Channel menyinkronkan daftar (2 halaman Meta) → ringkasan total 2 / disetujui 1 → daftar dimuat (APPROVED dapat dikirim, PENDING tidak)", async ({ browser }) => {
+  test("2) flag template_whatsapp (follow_up tetap mati) + izin template.* aktif: halaman Channel menyinkronkan daftar (2 halaman Meta) → ringkasan total 2 / disetujui 1 → daftar dimuat (APPROVED dapat dikirim, PENDING tidak)", async ({ browser }) => {
     test.setTimeout(120_000);
-    await setFlags({ follow_up: true });
+    await setFlags({ template_whatsapp: true }); // HANYA template_whatsapp; follow_up tidak disentuh
+    expect(await followUpEnabledRows(), "follow_up tidak boleh menyala saat template dinyalakan").toBe(0);
     await setTemplates([tplOk(), TPL_PENDING], 1); // satu template per halaman mock → sinkron wajib mengikuti kursor `after`
     const before = await templateCalls();
 
@@ -262,6 +266,7 @@ test.describe("@tahap-6 Template manual PR A (SIMULASI — Meta = mock lokal, BU
     await expect(list.getByRole("row", { name: new RegExp(TPL_OK_NAME) })).toBeVisible({ timeout: 15_000 });
     await expect(list.getByRole("row", { name: new RegExp(TPL_PENDING_NAME) })).toBeVisible();
     await expect(tpl.getByText(/2 template tersimpan/)).toBeVisible();
+    expect(await followUpEnabledRows(), "follow_up masih mati sesudah sinkron dan pemuatan daftar template").toBe(0); // template berjalan TANPA menyalakan follow-up otomatis
     await a.ctx.close();
   });
 

@@ -117,17 +117,35 @@ describe("@tahap-6 UI statis: 'Belum tersedia' selama fitur mati, tanpa perminta
     expect(c).toMatch(/if \(off\) return <p[^\n]*<NotAvailable stage=\{6\} \/>/);
     expect(c).toMatch(/r\.status === 404 && r\.error\.code === "FEATURE_DISABLED"/);
   });
-  it("halaman Channel menghitung flag follow_up DI SERVER (mati ⇒ { available: false }); izin dihitung di server per channel; tombol hanya mencerminkannya", () => {
+  it("halaman Channel menghitung flag template_whatsapp DI SERVER (mati ⇒ { available: false }; BUKAN flag follow_up); izin dihitung di server per channel; tombol hanya mencerminkannya", () => {
     const page = strip(read("src/app/(app)/channel/page.tsx"));
-    expect(page).toMatch(/const templatesOn = connectorOn && \(await isFeatureEnabled\("follow_up"\)\);/);
+    // Asersi lama menyebut flag `follow_up`; sejak flag dipisah (masukan peninjauan PR #105) panel template mengikuti `template_whatsapp`. Ditambah: `follow_up` tidak boleh dipakai di halaman ini.
+    expect(page).toMatch(/const templatesOn = connectorOn && \(await isFeatureEnabled\("template_whatsapp"\)\);/);
+    expect(page).not.toMatch(/templatesOn[^\n]*"follow_up"/); // penentu panel template tidak boleh follow_up (halaman ini boleh memuat follow_up untuk keperluan follow-up kelak, PR B)
     expect(page).toMatch(/!templatesOn\s*\?\s*\{ available: false \}/);
     expect(page).toMatch(/canView: ctx\.perms\.can\("template\.view", c\.id\), canSync: ctx\.perms\.can\("template\.sync", c\.id\)/);
     expect(page).toMatch(/operational: c\.isOperational/);
   });
-  it("data percakapan dari server memuat templatesEnabled (flag follow_up) dan can.template (izin template.send + akses percakapan) — UI tidak menghitungnya sendiri", () => {
+  it("data percakapan dari server memuat templatesEnabled (flag template_whatsapp, bukan follow_up) dan can.template (izin template.send + akses percakapan) — UI tidak menghitungnya sendiri", () => {
     const list = strip(read("src/modules/inbox/list.ts"));
-    expect(list).toMatch(/templatesEnabled: await isFeatureEnabled\("follow_up"\)/);
+    // Asersi lama menyebut flag `follow_up`; diganti `template_whatsapp` karena flag dipisah. Ditambah: `follow_up` tidak boleh menentukan templatesEnabled.
+    expect(list).toMatch(/templatesEnabled: await isFeatureEnabled\("template_whatsapp"\)/);
+    expect(list).not.toMatch(/templatesEnabled[^\n]*"follow_up"/); // `follow_up` tidak boleh menentukan templatesEnabled (berkas bersama: PR B boleh menambah status follow-up di sini)
     expect(list).toMatch(/template: await canAccessConversation\(ctx, id, "template"\)/);
+  });
+});
+
+describe("@tahap-6 UI statis: halaman 'Belum tersedia' untuk Template & Follow-up menyebut KEDUA flag sebagai flag terpisah dan tidak mengklaim hasil", () => {
+  it("entri template-followup menyebut template_whatsapp (template, sudah ada kodenya) dan follow_up (belum dibuat) sebagai dua flag; tanpa kata 'lulus'/'aktif'", () => {
+    const page = read("src/app/(app)/belum-tersedia/[modul]/page.tsx");
+    const i = page.indexOf('"template-followup":');
+    expect(i).toBeGreaterThan(-1);
+    const entry = page.slice(i, page.indexOf("\n", i));
+    expect(entry).toMatch(/template_whatsapp/);
+    expect(entry).toMatch(/follow_up/);
+    expect(entry).toMatch(/belum terbukti nyata/);
+    expect(entry).toMatch(/belum dibuat/);
+    expect(entry).not.toMatch(/\b(lulus|aktif)\b/i);
   });
 });
 

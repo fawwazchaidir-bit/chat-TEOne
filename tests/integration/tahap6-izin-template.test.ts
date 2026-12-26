@@ -5,7 +5,7 @@
  * Koneksi channel dunia uji TERVERIFIKASI (mode 'simulasi', ditanam di DB) karena sinkron dan kirim template menolak koneksi yang belum terverifikasi (diuji di berkas sinkron/kirim).
  *
  * Yang ditegaskan:
- *  (a) flag `follow_up` MATI (default; D-31) → SETIAP operasi template menjawab 404 FEATURE_DISABLED SEBELUM pemeriksaan izin — bagi pemegang izin, pemegang semua izin, pengguna tanpa
+ *  (a) flag `template_whatsapp` MATI (default; D-31) → SETIAP operasi template menjawab 404 FEATURE_DISABLED SEBELUM pemeriksaan izin — bagi pemegang izin, pemegang semua izin, pengguna tanpa
  *      izin, dan Super Admin — tanpa efek (0 panggilan Meta, 0 baris, 0 pesan, 0 audit template.*); setelah menyala, operasi yang sama tidak lagi FEATURE_DISABLED (pola G5-06). Perilaku Tahap 3 identik;
  *  (b) kirim template: izin `template.send` per channel diperiksa di server; tanpa izin 403 (percakapan terlihat) / 404 (tak terlihat); percakapan yang DIALIHKAN ke tim pengguna hanya terbuka
  *      untuk percakapan itu; penolakan eksplisit per pengguna mengalahkan izin peran dan akses pengalihan;
@@ -25,7 +25,7 @@ import { resetDb } from "../helpers/db";
 import { addUserGrant, loginFull, makeSuperAdminSession, makeUser, type Client } from "../helpers/fixtures";
 import { CUSTOMER2, CUSTOMER3, PHONE_ADM, PHONE_HOT, convId, inbound, reply } from "../helpers/inbox";
 import { WABA } from "../helpers/whatsapp";
-import { C_SAPAAN, SENT, channelTpl, enableFollowUp, grantedUser, leaked, listTpl, q, scopedUser, secretInAudit, seedTemplate, sendTpl, syncTpl, t6World, templatesFixture } from "../helpers/tahap6";
+import { C_SAPAAN, SENT, channelTpl, enableTemplates, grantedUser, leaked, listTpl, q, scopedUser, secretInAudit, seedTemplate, sendTpl, syncTpl, t6World, templatesFixture } from "../helpers/tahap6";
 
 const mock = new MockGraph();
 let prevBase: string | undefined;
@@ -41,8 +41,8 @@ const templateAudit = async () => Number((await q("select count(*)::int n from a
 
 type Ids = { channel: string; conv: string };
 /**
- * Tabel izin → operasi (pola G5-06 PERM_OPS): untuk SETIAP izin template satu operasi API yang diotorisasi izin itu dan berada di balik flag `follow_up`
- * (`needFollowUp()` = `requireFeature` dipanggil SEBELUM pemeriksaan izin dan pencarian data). Isi permintaan sah menurut skema route sehingga 404 bukan berasal dari validasi
+ * Tabel izin → operasi (pola G5-06 PERM_OPS): untuk SETIAP izin template satu operasi API yang diotorisasi izin itu dan berada di balik flag `template_whatsapp`
+ * (`needTemplateFeature()` = `requireFeature("template_whatsapp")` dipanggil SEBELUM pemeriksaan izin dan pencarian data). Isi permintaan sah menurut skema route sehingga 404 bukan berasal dari validasi
  * (`readJson` dievaluasi sebelum layanan); id percakapan/template mengacu data nyata atau acak karena guard flag mendahului pencarian data.
  */
 const PERM_OPS: [permission: string, op: string, call: (c: Client, x: Ids) => Promise<ApiResult>][] = [
@@ -52,9 +52,9 @@ const PERM_OPS: [permission: string, op: string, call: (c: Client, x: Ids) => Pr
   ["template.send", "POST /conversations/:id/template", (c, x) => sendTpl(c, x.conv, { templateId: randomUUID(), body: ["x"] })],
 ];
 
-describe("@tahap-6 izin/flag: flag follow_up MATI → 404 FEATURE_DISABLED sebelum izin, tanpa efek", () => {
+describe("@tahap-6 izin/flag: flag template_whatsapp MATI → 404 FEATURE_DISABLED sebelum izin, tanpa efek", () => {
   it("untuk SETIAP izin template yang dipegang (view/sync/send) operasinya 404 FEATURE_DISABLED — juga bagi pemegang semua izin dan pengguna tanpa izin; 0 panggilan Meta/baris/pesan/audit; setelah flag menyala tidak lagi FEATURE_DISABLED", async () => {
-    const w = await t6World({ followUp: false });
+    const w = await t6World({ templates: false });
     await inbound({ text: "halo" });
     const conv = await convId(w.chA.id);
     const ids: Ids = { channel: w.chA.id, conv };
@@ -84,7 +84,7 @@ describe("@tahap-6 izin/flag: flag follow_up MATI → 404 FEATURE_DISABLED sebel
     expect(await templateAudit()).toBe(audit0);
 
     // kontras: flag menyala → operasi yang SAMA tidak lagi FEATURE_DISABLED (hasilnya bergantung data/izin), sehingga 404 tadi berasal dari flag
-    await enableFollowUp();
+    await enableTemplates();
     for (const [permission, op, call] of PERM_OPS) {
       const r = await call(holders.get(permission)!, ids);
       expect(r.body?.error?.code, `flag menyala: ${permission} → ${op}`).not.toBe("FEATURE_DISABLED");
@@ -99,23 +99,23 @@ describe("@tahap-6 izin/flag: flag follow_up MATI → 404 FEATURE_DISABLED sebel
   });
 
   it("Super Admin pun mendapat 404 FEATURE_DISABLED selama flag mati; menyalakan flag lewat API mengubahnya; mematikan lagi mengembalikan 404", async () => {
-    const w = await t6World({ followUp: false });
+    const w = await t6World({ templates: false });
     await inbound({ text: "halo" });
     const ids: Ids = { channel: w.chA.id, conv: await convId(w.chA.id) };
     mock.templates.set(WABA, templatesFixture());
     const sa = (await makeSuperAdminSession()).client;
     for (const [, op, call] of PERM_OPS) expect(st(await call(sa, ids)), `Super Admin, flag mati → ${op}`).toEqual([404, "FEATURE_DISABLED"]);
     expect(mock.calls).toHaveLength(0);
-    expect((await sa.put("/api/v1/feature-flags", { key: "follow_up", enabled: true })).status).toBe(200);
+    expect((await sa.put("/api/v1/feature-flags", { key: "template_whatsapp", enabled: true })).status).toBe(200);
     for (const [, op, call] of PERM_OPS) expect((await call(sa, ids)).body?.error?.code, `Super Admin, flag menyala → ${op}`).not.toBe("FEATURE_DISABLED");
     expect(mock.templateListCalls()).toHaveLength(1); // sinkron oleh Super Admin berjalan
-    expect((await sa.put("/api/v1/feature-flags", { key: "follow_up", enabled: false })).status).toBe(200);
+    expect((await sa.put("/api/v1/feature-flags", { key: "template_whatsapp", enabled: false })).status).toBe(200);
     for (const [, op, call] of PERM_OPS) expect(st(await call(sa, ids)), `Super Admin, flag dimatikan lagi → ${op}`).toEqual([404, "FEATURE_DISABLED"]);
     expect(mock.templateListCalls()).toHaveLength(1); // tidak ada sinkron baru
   });
 
   it("flag MATI: perilaku Tahap 3 identik — balasan teks biasa tetap terkirim; detail percakapan menandai templatesEnabled:false ('Belum tersedia' di UI); can.template mengikuti izin, bukan flag", async () => {
-    const w = await t6World({ followUp: false });
+    const w = await t6World({ templates: false });
     await inbound({ text: "halo" });
     const conv = await convId(w.chA.id);
     const [a, a2] = [await w.login(w.adminA), await w.login(w.adminA2)];
@@ -127,7 +127,7 @@ describe("@tahap-6 izin/flag: flag follow_up MATI → 404 FEATURE_DISABLED sebel
     expect(mock.sends()).toHaveLength(1);
     expect(mock.sends()[0]!.json).toMatchObject({ type: "text", text: { body: "balasan biasa" } });
     expect(mock.templateListCalls()).toHaveLength(0);
-    await enableFollowUp();
+    await enableTemplates();
     expect((await a.get(`/api/v1/conversations/${conv}`)).body).toMatchObject({ templatesEnabled: true, can: { template: true } });
   });
 

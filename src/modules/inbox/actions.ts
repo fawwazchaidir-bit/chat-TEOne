@@ -12,7 +12,7 @@ import {
   asResult, byKey, evaluateWindow, executeSend, getConversationForAction, KEY_RE, maskIdentity, recipientAllowed, setAiState, validateSendInput,
   type AiActor, type AiChange, type SendInput, type SendResult,
 } from "@/modules/conversations-messages";
-import { BLOCK_MESSAGE, connectionVerified, needFollowUp, sendBlockReason } from "@/modules/templates";
+import { BLOCK_MESSAGE, connectionVerified, needTemplateFeature, sendBlockReason } from "@/modules/templates";
 import { analyzeTemplate, buildSendComponents, getConnectionRow, getMetaConfig, renderTemplatePreview, TEMPLATE_BLOCK_LABEL, validateParamValues } from "@/modules/whatsapp-adapter";
 import { pgErrorCode } from "@/db/client";
 import { loadPermissionSet } from "@/modules/roles-permissions/loader";
@@ -100,7 +100,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Audit: nama template, bahasa, status, kategori, `to` tersamarkan — TANPA nilai parameter/teks.
  */
 export async function sendTemplateToConversation(ctx: Ctx, conversationId: string, input: SendTemplateInput): Promise<SendTemplateResult> {
-  await needFollowUp(); // flag mati ⇒ 404 FEATURE_DISABLED sebelum apa pun
+  await needTemplateFeature(); // flag `template_whatsapp` mati ⇒ 404 FEATURE_DISABLED sebelum apa pun
   await requireFeature("inbox");
   await requireFeature("whatsapp_connector");
   const conv = await getConversationForAction(ctx, conversationId, "template");

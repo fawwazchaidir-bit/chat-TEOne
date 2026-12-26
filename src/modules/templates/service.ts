@@ -1,7 +1,7 @@
 /**
  * Template WhatsApp (Tahap 6, PR A; ADR-0045): sinkron daftar dari Meta per WABA, daftar untuk pemilih, dan aturan "boleh dikirim?".
  * Logika Meta hanya di `whatsapp-adapter` (di sini hanya memanggilnya). Pengiriman ke pelanggan = `inbox/actions.ts` → `conversations-messages/send.ts`.
- * Semua di balik flag `follow_up` (default MATI → 404 FEATURE_DISABLED SEBELUM pemeriksaan izin, pola G5-06). Audit tanpa isi chat/parameter.
+ * Semua di balik flag `template_whatsapp` (default MATI; terpisah dari follow-up otomatis `follow_up` → 404 FEATURE_DISABLED SEBELUM pemeriksaan izin, pola G5-06). Audit tanpa isi chat/parameter.
  */
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { channelConnections, whatsappTemplates, channels } from "@/db/schema";
@@ -18,7 +18,7 @@ import {
 } from "@/modules/whatsapp-adapter";
 import type { Ctx } from "@/modules/shared/context";
 
-export const needFollowUp = () => requireFeature("follow_up");
+export const needTemplateFeature = () => requireFeature("template_whatsapp");
 
 export type TemplateRow = typeof whatsappTemplates.$inferSelect;
 
@@ -65,7 +65,7 @@ export type SyncSummary = { channelId: string; wabaId: string; total: number; ap
  * Channel operasional (Admisi/Hotline) dan channel arsip ditolak (AGENTS §3.1).
  */
 export async function syncTemplates(ctx: Ctx, channelId: string): Promise<SyncSummary> {
-  await needFollowUp();
+  await needTemplateFeature();
   await requireFeature("whatsapp_connector");
   const ch = await getChannel(ctx, channelId); // 404 di luar cakupan
   if (!ctx.perms.can("template.sync", channelId)) throw forbidden();
@@ -154,7 +154,7 @@ const SENDABLE_LIST_LIMIT = 200;
 export type ChannelTemplateItem = { name: string; language: string; category: string; status: string; supported: boolean; unsupportedReason: string | null; removed: boolean; syncedAt: string; sendable: boolean };
 /** Daftar template WABA channel (halaman pengaturan channel). Pengguna dengan `template.view` atau `template.sync` pada channel itu. */
 export async function listChannelTemplates(ctx: Ctx, channelId: string) {
-  await needFollowUp();
+  await needTemplateFeature();
   await getChannel(ctx, channelId);
   if (!ctx.perms.can("template.view", channelId) && !ctx.perms.can("template.sync", channelId)) throw forbidden();
   const conn = await getConnectionRow(channelId);
@@ -175,7 +175,7 @@ export async function listChannelTemplates(ctx: Ctx, channelId: string) {
 export type SendableTemplate = { id: string; name: string; language: string; category: string; spec: ParamSpec; components: unknown[]; syncedAt: string };
 /** Template yang BOLEH dikirim pada percakapan ini (APPROVED, didukung, milik WABA channel percakapan, tidak hilang, sinkron belum kedaluwarsa). Hanya sebagai kemudahan pemilih: penjaga sebenarnya = pemeriksaan saat kirim. */
 export async function listSendableTemplates(ctx: Ctx, conversationId: string): Promise<{ items: SendableTemplate[]; maxSyncAgeHours: number; truncated: boolean }> {
-  await needFollowUp();
+  await needTemplateFeature();
   await requireFeature("inbox");
   const conv = await getConversationForAction(ctx, conversationId, "template"); // 404 di luar akses; 403 tanpa izin template.send
   const conn = await getConnectionRow(conv.channelId);

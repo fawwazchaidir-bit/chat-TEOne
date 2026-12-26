@@ -39,7 +39,7 @@ CHECK baru **`messages_template_shape`**: kedua kolom terisi **bersama atau koso
 
 ## Sifat expand-only dan keamanan migrasi
 - Pesan yang sudah ada tidak berubah: kedua kolom baru NULL, sehingga CHECK baru terpenuhi untuk semua baris lama. `ADD CONSTRAINT … CHECK` memeriksa seluruh tabel `messages` saat dijalankan (pada skala pengguna awal dianggap kecil; **tidak diukur**).
-- Tidak ada data yang dibuat migrasi (tabel baru kosong); daftar template baru terisi setelah **sinkron manual** oleh pengguna berizin pada koneksi channel yang **terverifikasi**, itu pun hanya bila flag `follow_up` menyala.
+- Tidak ada data yang dibuat migrasi (tabel baru kosong); daftar template baru terisi setelah **sinkron manual** oleh pengguna berizin pada koneksi channel yang **terverifikasi**, itu pun hanya bila flag `template_whatsapp` menyala (flag `follow_up` terpisah dan tidak membuka sinkron).
 - Menjalankan `db:migrate` ulang tidak menerapkan 0023 dua kali karena drizzle mencatatnya di jurnal; berkas SQL-nya sendiri **bukan** skrip idempoten (tanpa `IF NOT EXISTS`). Tidak ada penulisan data yang perlu diulang.
 
 ## Pengujian migrasi: apa yang ditanam dan apa yang tidak
@@ -60,11 +60,12 @@ Berkas tes: `tests/integration/tahap6-migrasi.test.ts` (tag `@tahap-6`; keadaan 
 - `MetaErrorCategory` +2 kategori (`pemasaran_dibatasi`, `pembatasan_negara`), untuk kode 131049/131050 dan 130497. `TemplateBlockReason` + `TEMPLATE_BLOCK_LABEL` (termasuk `koneksi_belum_terverifikasi`) digabung ke `CATEGORY_LABEL`. Daftar 16 kode yang dilaporkan terbaca di tabel resmi Meta ada di ADR-0045 §3.1 dan harus sama dengan kepala `whatsapp-adapter/errors.ts`.
 - Variabel lingkungan baru `TEMPLATE_MAX_SYNC_AGE_HOURS` (bawaan 24, ASUMSI; lihat [`../pengembangan.md`](../pengembangan.md)).
 - Rute baru: `GET /api/v1/channels/{id}/templates`, `POST /api/v1/channels/{id}/templates/sync`, `GET /api/v1/conversations/{id}/templates`, `POST /api/v1/conversations/{id}/template`.
-- `getConversationDetail` +`can.template`, +`templatesEnabled` (flag `follow_up`); daftar pesan +`templateName`/`templateLanguage`.
+- `getConversationDetail` +`can.template`, +`templatesEnabled` (flag `template_whatsapp`); daftar pesan +`templateName`/`templateLanguage`.
 - Kode galat API baru: `KONEKSI_BELUM_TERVERIFIKASI`, `WABA_OPERASIONAL`, `KONEKSI_BERUBAH`, `SINKRON_TEMPLATE_GAGAL`, `TEMPLATE_PARAMETER_TIDAK_VALID`, `KONTAK_TANPA_NOMOR_WA`, dan kode huruf besar alasan penolakan template (ADR-0045 §2.3.8).
 - **Perubahan pada tes yang sudah ada** (tiga tes statis dipersempit untuk kata `templates`; simulator ditambah identifier terlarang; daftar tag jurnal tes retensi bertambah satu; `CURRENT_STAGE` 5→6 di `module-status.ts`): lihat ADR-0045 §2.6. Larangan `follow-up` tetap sampai PR B.
+- **Pemisahan flag** (ADR-0045 §9, masukan peninjauan PR #105): `src/modules/feature-flags/index.ts` mendaftarkan flag baru `template_whatsapp` (tahap 6, default MATI); `follow_up` tetap terdaftar (default MATI, label "Follow-up otomatis (FU-1/FU-2)") dan tidak dipakai kode PR A. **Tidak ada migrasi untuk ini:** flag tersimpan sebagai baris override hanya bila operator mengubahnya, dan bawaan flag ada di kode, sehingga 0023 tidak berubah. Baris `module-status.ts` dipecah menjadi dua (template; follow-up otomatis).
 - `docs/tahap-2/arsitektur-konektor.md` diberi catatan pembaruan (riwayat Tahap 2 dibiarkan; `buildTemplate` kini juga dipakai kirim template manual).
-- **Data uji E2E** (bukan bagian migrasi): `tests/e2e/prepare-db.ts` menambah dua penerima uji sintetis, satu peran dan satu pengguna "Pengirim Template E2E" dengan izin template pada channel Kemitraan CONTOH saja; flag `follow_up` **tidak** dinyalakan oleh seed (spec menyalakannya sementara).
+- **Data uji E2E** (bukan bagian migrasi): `tests/e2e/prepare-db.ts` menambah dua penerima uji sintetis, satu peran dan satu pengguna "Pengirim Template E2E" dengan izin template pada channel Kemitraan CONTOH saja; flag `template_whatsapp` dan `follow_up` **tidak** dinyalakan oleh seed (spec menyalakan flag yang diperlukannya hanya selama spec berjalan; rincian flag mana yang disentuh ada di berkas spec).
 
 ## Rencana berikutnya (belum dibuat)
 Migrasi 0024 dan seterusnya untuk jadwal follow-up, pengaturan teks/jam kirim, opt-out, dan jeda per chat (PR B) mengikuti aturan yang sama: expand-only, maju saja, nomor sesudah migrasi terakhir di `main` pada saat PR itu dibuka, diuji pada DB kosong dan snapshot Tahap 1–5/6.

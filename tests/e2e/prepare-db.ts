@@ -108,8 +108,8 @@ export async function prepareE2eDatabase() {
   await d.insert(roleGrants).values([{ roleId: prr!.id, permission: "role.manage", scopeAll: true, channelIds: [] }, { roleId: prr!.id, permission: "channel.view", scopeAll: true, channelIds: [] }]);
   const [pru] = await d.insert(users).values({ email: E2E_PERAN.email, name: E2E_PERAN.name, passwordHash: await hashPassword(E2E_PERAN.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: pru!.id, roleId: prr!.id });
-  // ── Tahap 6 PR A (ADR-0045): dua peserta uji khusus spec template + pengirim template dengan izin template.* pada channel Kemitraan saja. Flag `follow_up` SENGAJA tidak dinyalakan di sini
-  //    (default MATI; G1–G6 memeriksa "fitur mati"); spec tahap6-template menyalakannya sementara lalu mematikannya lagi (juga bila gagal). Peran bawaan TIDAK diberi izin template (default menolak). ──
+  // ── Tahap 6 PR A (ADR-0045): dua peserta uji khusus spec template + pengirim template dengan izin template.* pada channel Kemitraan saja. Flag `template_whatsapp` dan `follow_up` SENGAJA tidak dinyalakan di sini
+  //    (default MATI; G1–G6 memeriksa "fitur mati"); spec tahap6-template menyalakan `template_whatsapp` SAJA sementara lalu mematikannya lagi (juga bila gagal); `follow_up` (follow-up otomatis) tidak pernah dinyalakan. Peran bawaan TIDAK diberi izin template (default menolak). ──
   await d.insert(testRecipients).values([{ label: "Peserta uji template A E2E", identityValue: E2E_T6_CUSTOMER_A }, { label: "Peserta uji template B E2E", identityValue: E2E_T6_CUSTOMER_B }]);
   const [t6r] = await d.insert(roles).values({ name: "Pengirim Template E2E" }).returning({ id: roles.id });
   await d.insert(roleGrants).values(["channel.view", "chat.view", "chat.reply", "template.view", "template.sync", "template.send"].map((permission) => ({ roleId: t6r!.id, permission, scopeAll: false, channelIds: [kem.id] })));

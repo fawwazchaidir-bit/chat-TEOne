@@ -276,7 +276,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     assign: await canAccessConversation(ctx, id, "assign"), transfer: await canAccessConversation(ctx, id, "transfer"),
     // Tahap 5: hanya bermakna bila fitur menyala (UI menyembunyikan panel label/pipeline saat mati).
     label: await canAccessConversation(ctx, id, "label"), labelView: await canAccessConversation(ctx, id, "label_view"), pipeline: await canAccessConversation(ctx, id, "pipeline"),
-    // Tahap 6 (ADR-0045): kirim template manual. Hanya bermakna bila `templatesEnabled` (flag `follow_up`); selama mati UI menandai "Belum tersedia".
+    // Tahap 6 (ADR-0045): kirim template manual. Hanya bermakna bila `templatesEnabled` (flag `template_whatsapp`); selama mati UI menandai "Belum tersedia".
     template: await canAccessConversation(ctx, id, "template"),
   };
   // ADR-0043: status AI mengikuti BUKTI server (flag ai_answers, penempatan agent aktif di channel, keadaan provider). Nama agent hanya untuk yang berhak mengelola AI pada percakapan ini.
@@ -314,7 +314,7 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
-    can, routing, labelsEnabled: await isFeatureEnabled("labels_pipelines"), templatesEnabled: await isFeatureEnabled("follow_up"),
+    can, routing, labelsEnabled: await isFeatureEnabled("labels_pipelines"), templatesEnabled: await isFeatureEnabled("template_whatsapp"),
     aiEvents: aiEvents.map((e) => ({ from: e.from_status, to: e.to_status, reason: e.reason, version: e.version, actor: e.actor_label, at: iso(e.created_at) })),
     activity: activity.map((a) => ({ action: a.action, actor: a.actor_label, result: a.result, at: iso(a.created_at) })),
   };

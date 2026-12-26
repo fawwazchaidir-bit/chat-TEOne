@@ -120,12 +120,12 @@ describe("@tahap-5 G5-06 (a) flag labels_pipelines MATI: data UI peran menandai 
     expect(JSON.parse(JSON.stringify(await permissionsForUi()))).toEqual(items);
   });
 
-  it("penanda hanya mengikuti flag labels_pipelines: menyalakan flag tahap lain (follow_up, ai_agents, inbox, history_sync) tidak menghapus penanda Tahap 5", async () => {
+  it("penanda hanya mengikuti flag labels_pipelines: menyalakan flag tahap lain (follow_up, template_whatsapp, ai_agents, inbox, history_sync) tidak menghapus penanda Tahap 5", async () => {
     const sa = await makeSuperAdminSession();
     const c = sa.client;
     const marked = async () => (await fetchPerms(c)).filter(featureOff).length;
     expect(await marked()).toBe(13);
-    for (const key of ["follow_up", "ai_agents", "inbox", "history_sync"]) expect((await c.put("/api/v1/feature-flags", { key, enabled: true })).status, key).toBe(200);
+    for (const key of ["follow_up", "template_whatsapp", "ai_agents", "inbox", "history_sync"]) expect((await c.put("/api/v1/feature-flags", { key, enabled: true })).status, key).toBe(200);
     expect(await marked()).toBe(13);
   });
 });

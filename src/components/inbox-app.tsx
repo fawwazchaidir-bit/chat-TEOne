@@ -50,7 +50,7 @@ type Detail = {
   routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] };
   can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean; /** Tahap 6: izin `template.send` pada percakapan ini (hanya bermakna bila `templatesEnabled`). */ template?: boolean };
   labelsEnabled?: boolean;
-  /** Tahap 6: flag `follow_up` (default MATI). Mati ⇒ tab Template "Belum tersedia" dan tanpa permintaan jaringan; server tetap menjawab 404 FEATURE_DISABLED. */
+  /** Tahap 6: flag `template_whatsapp` (default MATI; terpisah dari `follow_up`). Mati ⇒ tab Template "Belum tersedia" dan tanpa permintaan jaringan; server tetap menjawab 404 FEATURE_DISABLED. */
   templatesEnabled?: boolean;
 };
 type QuickReply = { id: string; title: string; text: string };
@@ -502,7 +502,7 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
   const csrf = useCsrf(); const api = useApi();
   const c = detail.conversation;
   const [modeState, setMode] = useState<"balas" | "catatan" | "template">("balas");
-  // Tahap 6 (ADR-0045): tab Template. Flag `follow_up` mati ⇒ tab nonaktif "Belum tersedia" (hanya untuk yang boleh membalas) dan TANPA permintaan jaringan; menyala tetapi tanpa izin `template.send` ⇒ tab disembunyikan.
+  // Tahap 6 (ADR-0045): tab Template. Flag `template_whatsapp` mati ⇒ tab nonaktif "Belum tersedia" (hanya untuk yang boleh membalas) dan TANPA permintaan jaringan; menyala tetapi tanpa izin `template.send` ⇒ tab disembunyikan.
   const templateOn = !!detail.templatesEnabled && !!detail.can.template;
   const templateOff = !detail.templatesEnabled && detail.can.reply;
   // Mode efektif = pilihan pengguna bila diizinkan; selain itu mode pertama yang diizinkan (mis. hanya `chat.note` + `template.send` ⇒ bukan formulir balasan yang tak boleh dipakai).

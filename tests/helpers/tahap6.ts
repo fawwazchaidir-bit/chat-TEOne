@@ -17,7 +17,15 @@ export const WABA_LAIN = "100000000000077";
 
 export const TPL_PERMS = ["template.view", "template.sync", "template.send"] as const;
 
-/** Flag `follow_up` (Template & follow-up) — default MATI; Tahap 6 seluruhnya di baliknya (D-31). */
+/**
+ * Flag `template_whatsapp` (sinkron daftar template + kirim template MANUAL oleh admin) — default MATI; seluruh fitur template Tahap 6 PR A di baliknya (D-31).
+ * Terpisah dari `follow_up` (masukan peninjauan PR #105): template manual dapat diuji di staging tanpa menyalakan follow-up otomatis.
+ */
+export const enableTemplates = (on = true) => enableFlag("template_whatsapp", on);
+/**
+ * Flag `follow_up` (follow-up OTOMATIS FU-1/FU-2) — default MATI. Tidak dipakai kode mana pun di PR A (kosong sampai PR B1); helper ini ada khusus untuk uji INDEPENDENSI flag:
+ * menyalakan `follow_up` saja TIDAK boleh membuka operasi template, dan menyalakan `template_whatsapp` saja TIDAK boleh menyalakan `follow_up`.
+ */
 export const enableFollowUp = (on = true) => enableFlag("follow_up", on);
 
 // ───────────── Komponen template (bentuk Meta) ─────────────
@@ -120,14 +128,14 @@ export async function connectChannel(channelId: string, wabaId: string, phoneNum
 export type T6World = Awaited<ReturnType<typeof t6World>>;
 
 /**
- * `inboxWorld` (Admisi + Hotline, KEDUANYA memakai satu WABA — dasar uji "kunci per WABA") + flag `follow_up` menyala (kecuali `followUp: false`) +
+ * `inboxWorld` (Admisi + Hotline, KEDUANYA memakai satu WABA — dasar uji "kunci per WABA") + flag `template_whatsapp` menyala (kecuali `templates: false`; flag `follow_up` TIDAK disentuh dan tetap mati) +
  *  - koneksi kedua channel TERVERIFIKASI (kecuali `verified: false`: koneksi dibiarkan 'belum diperiksa' untuk menguji penolakan KONEKSI_BELUM_TERVERIFIKASI);
  *  - adminA: izin chat Admisi + `template.view/sync/send` pada Admisi; adminB: izin chat Hotline + izin template pada Hotline;
  *  - adminA2 (Admisi): izin chat TANPA izin template; viewer: hanya melihat Admisi.
  */
-export async function t6World(o: { followUp?: boolean; verified?: boolean } = {}) {
+export async function t6World(o: { templates?: boolean; verified?: boolean } = {}) {
   const w = await inboxWorld();
-  if (o.followUp !== false) await enableFollowUp();
+  if (o.templates !== false) await enableTemplates();
   if (o.verified !== false) await markVerified([w.chA.id, w.chB.id]);
   const roleTplA = await makeRole("Operator Template Admisi (uji T6)", grants([...TPL_PERMS], [w.chA.id]));
   const roleTplB = await makeRole("Operator Template Hotline (uji T6)", grants([...TPL_PERMS], [w.chB.id]));
