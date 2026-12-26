@@ -12,6 +12,8 @@ import { canAccessConversation, conversationAccessSql, permittedChannelIds, eval
 import { getEngagedKillSwitches } from "@/modules/kill-switch";
 import { labelChipsFor, labelFilterSql, type LabelChip } from "@/modules/labels";
 import type { Ctx } from "@/modules/shared/context";
+import { AI_LABEL_BELUM_TERHUBUNG, type AiOrigin } from "./ai-status";
+import { loadAiOrigins, loadAiServingContext, servingForChannel, type AiServingContext } from "./ai-serving";
 
 export type ListFilters = {
   channelId?: string; teamId?: string; assignee?: "me" | "none" | string; unread?: boolean; aiStatus?: "aktif" | "off"; escalated?: boolean; strayLead?: boolean; review?: boolean; q?: string;
@@ -32,7 +34,11 @@ export type ListItem = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
-const aiLabel = (status: string, reason: string | null) => (status === "aktif" ? "AI disiapkan — agent belum terhubung" : `AI Off — ${AI_OFF_LABEL[reason as AiOffReason] ?? reason ?? ""}`);
+/**
+ * Label dasar TANPA bukti layanan: AI Aktif tidak pernah diakui "terhubung" di sini. Label sesuai keadaan nyata (agent terpasang, provider) ditempelkan oleh `withAi`
+ * (ADR-0043); bila penempelan terlewat, hasilnya tetap jujur (tidak mengklaim apa pun).
+ */
+const aiLabel = (status: string, reason: string | null) => (status === "aktif" ? AI_LABEL_BELUM_TERHUBUNG : `AI Off — ${AI_OFF_LABEL[reason as AiOffReason] ?? reason ?? ""}`);
 
 /** Jumlah belum dibaca PER PENGGUNA (D-16): pesan `unread_eligible` yang diterima setelah `last_read_at` (null → semua). */
 const unreadExpr = (userId: string) => sql`(SELECT count(*)::int FROM messages um WHERE um.conversation_id = ${conversations.id} AND um.unread_eligible
@@ -125,6 +131,13 @@ async function withLabels(ctx: Ctx, items: ListItem[]): Promise<ListItem[]> {
   return items.map((i) => ({ ...i, labels: chips.get(i.id) ?? [] }));
 }
 
+/** Menempelkan label AI sesuai bukti server (flag `ai_answers`, penempatan agent aktif di channel, keadaan provider) pada item yang berstatus AI Aktif. Daftar tidak memuat nama agent. */
+async function withAi(items: ListItem[], aiCtx?: AiServingContext): Promise<ListItem[]> {
+  if (!items.some((i) => i.aiStatus === "aktif")) return items;
+  const c = aiCtx ?? await loadAiServingContext(items.map((i) => i.channelId));
+  return items.map((i) => (i.aiStatus === "aktif" ? { ...i, aiLabel: servingForChannel(c, i.channelId, { showAgentName: false }).label } : i));
+}
+
 const needInbox = async (ctx: Ctx) => { await requireFeature("inbox"); void ctx; };
 
 /** Daftar percakapan (kursor keyset: yang disematkan pengguna dulu, lalu terbaru dulu). Jumlah `total` memakai akses + filter yang sama. */
@@ -150,7 +163,7 @@ export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { curs
   const term = messageSearchTerm(f.q);
   const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id, term)} WHERE ${sql.join(page, sql` AND `)} ORDER BY ${pinned} DESC, ${conversations.lastMessageAt} DESC NULLS LAST, ${conversations.id} DESC LIMIT ${limit + 1}`)).rows as Row[];
   const more = rows.length > limit;
-  const items = await withLabels(ctx, rows.slice(0, limit).map((r) => toItem(r, term)));
+  const items = await withAi(await withLabels(ctx, rows.slice(0, limit).map((r) => toItem(r, term))));
   const last = items[items.length - 1];
   return { items, total: tot?.n ?? 0, nextCursor: more && last ? `${last.pinned ? 1 : 0}|${last.lastMessageAt ?? "-"}|${last.id}` : null };
 }
@@ -189,7 +202,7 @@ export async function inboxChanges(ctx: Ctx, since: string | null) {
   if (!since || Number.isNaN(new Date(since).getTime())) return { serverTime, items: [] as ListItem[], truncated: false, resync: true, killSwitches };
   const where = [await conversationAccessSql(ctx, "view"), sql`${conversations.changeAt} > ${new Date(since)}`];
   const rows = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${sql.join(where, sql` AND `)} ORDER BY ${conversations.changeAt} ASC LIMIT 101`)).rows as Row[];
-  return { serverTime, items: await withLabels(ctx, rows.slice(0, 100).map((r) => toItem(r))), truncated: rows.length > 100, resync: false, killSwitches };
+  return { serverTime, items: await withAi(await withLabels(ctx, rows.slice(0, 100).map((r) => toItem(r)))), truncated: rows.length > 100, resync: false, killSwitches };
 }
 
 /** Membuka/membaca percakapan: batas baca = sekarang dan penanda "belum dibaca" manual dihapus. */
@@ -244,7 +257,6 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
   const db = getDb();
   const [row] = (await db.execute(sql`${SELECT_ROWS(ctx.user.id)} WHERE ${conversations.id} = ${id}::uuid`)).rows as Row[];
   if (!row) throw notFound("Percakapan tidak ditemukan.");
-  const item = (await withLabels(ctx, [toItem(row)]))[0] as ListItem;
   const [contact] = (await db.execute(sql`SELECT c.id, c.public_ref, c.display_name FROM contacts c WHERE c.id = ${conv.contactId}::uuid`)).rows as { id: string; public_ref: string; display_name: string | null }[];
   const identities = (await db.execute(sql`SELECT identity_type, identity_value FROM contact_identities WHERE contact_id = ${conv.contactId}::uuid ORDER BY created_at`)).rows as { identity_type: string; identity_value: string }[];
   const leadSources = (await db.execute(sql`SELECT source_type, source_id, source_url, headline, created_at FROM lead_sources WHERE conversation_id = ${id}::uuid ORDER BY created_at LIMIT 5`)).rows as Row[];
@@ -265,6 +277,11 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     // Tahap 5: hanya bermakna bila fitur menyala (UI menyembunyikan panel label/pipeline saat mati).
     label: await canAccessConversation(ctx, id, "label"), labelView: await canAccessConversation(ctx, id, "label_view"), pipeline: await canAccessConversation(ctx, id, "pipeline"),
   };
+  // ADR-0043: status AI mengikuti BUKTI server (flag ai_answers, penempatan agent aktif di channel, keadaan provider). Nama agent hanya untuk yang berhak mengelola AI pada percakapan ini.
+  const aiCtx = await loadAiServingContext([conv.channelId, ...others.map((r) => r.channel_id as string)]);
+  const serving = servingForChannel(aiCtx, conv.channelId, { showAgentName: can.ai });
+  const item = (await withAi(await withLabels(ctx, [toItem(row)]), aiCtx))[0] as ListItem;
+  const otherItems = await withAi(others.map((r) => toItem(r)), aiCtx);
   // Data routing hanya untuk yang berhak memakainya (nama tim/anggota adalah informasi internal).
   let routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] } = { teams: [], allTeams: [] };
   if (can.assign || can.transfer) {
@@ -279,8 +296,19 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     conversation: item,
     contact: { id: contact?.id, publicRef: contact?.public_ref, displayName: contact?.display_name ?? null, identities: identities.map((i) => ({ type: i.identity_type, value: i.identity_value })) },
     leadSources: leadSources.map((l) => ({ sourceType: l.source_type, sourceId: l.source_id, sourceUrl: l.source_url, headline: l.headline, at: iso(l.created_at) })),
-    otherChannels: others.map((r) => toItem(r)),
-    ai: { status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null, label: aiLabel(conv.aiStatus, conv.aiOffReason), connected: false },
+    otherChannels: otherItems,
+    ai: {
+      status: conv.aiStatus, reason: conv.aiOffReason, version: conv.aiVersion, boundaryAt: conv.aiBoundaryAt?.toISOString() ?? null,
+      label: conv.aiStatus === "aktif" ? serving.label : aiLabel(conv.aiStatus, conv.aiOffReason),
+      /** Bukti server: pipeline jawab terpasang di channel ini (flag + agent aktif berversi terbit + provider siap). BUKAN bukti uji nyata. */
+      connected: serving.connected,
+      /** KONFIGURASI server menunjuk OpenRouter resmi. Bukan bukti panggilan sukses: tidak boleh dipakai untuk menyatakan "AI sungguhan". */
+      realConfigured: serving.realConfigured,
+      state: serving.state,
+      /** Penjelasan untuk panel (hanya bermakna saat AI Aktif). */
+      note: conv.aiStatus === "aktif" ? serving.note : null,
+      tone: conv.aiStatus === "aktif" ? serving.tone : "na",
+    },
     window: { open: win.open, reason: win.reason, closesAt: win.closesAt?.toISOString() ?? null, message: win.message },
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
@@ -293,11 +321,18 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
 const MSG_ORD = sql`COALESCE(m.provider_ts, CASE WHEN m.is_history THEN 'epoch'::timestamptz ELSE m.received_at END)`;
 const MSG_COLS = sql`m.id, m.direction, m.source, m.type, m.raw_type, m.body, m.status, m.error_category, m.is_history, m.provider_ts, m.received_at,
       COALESCE(m.provider_ts, m.received_at) AS t, ${MSG_ORD} AS ord, md.id AS media_id, md.status AS media_status, md.mime AS media_mime`;
+type MessageOut = ReturnType<typeof mapMessage> & { aiOrigin: AiOrigin | null };
 const mapMessage = (m: Row) => ({
   id: m.id as string, direction: m.direction as string, source: m.source as string, type: m.type as string, rawType: (m.raw_type as string | null) ?? null,
   body: ((m.body as string | null) ?? null)?.slice(0, 4096) ?? null, status: (m.status as string | null) ?? null, errorCategory: (m.error_category as string | null) ?? null,
   isHistory: !!m.is_history, at: iso(m.t) as string, mediaId: (m.media_id as string | null) ?? null, mediaStatus: (m.media_status as string | null) ?? null,
 });
+
+/** Memetakan baris pesan + asal pesan AI (ADR-0043): pesan bersumber `ai` dilengkapi bukti dari job/eskalasi/run; sumber lain `aiOrigin: null`. Satu kueri tambahan, hanya bila ada pesan AI. */
+async function mapMessages(conversationId: string, rows: Row[]): Promise<MessageOut[]> {
+  const origins = await loadAiOrigins(conversationId, rows.filter((r) => r.source === "ai").map((r) => r.id as string));
+  return rows.map((r) => ({ ...mapMessage(r), aiOrigin: r.source === "ai" ? (origins.get(r.id as string) ?? { kind: "tidak_tercatat" as const, provider: null }) : null }));
+}
 
 /**
  * Pesan (urut naik) + catatan internal. Halaman mundur lewat `before` (ISO). Catatan DITANDAI terpisah dan tidak pernah berasal dari tabel pesan.
@@ -323,7 +358,7 @@ export async function listConversationMessages(ctx: Ctx, id: string, o: { before
     const to = win.at(-1)?.ord ? new Date(win.at(-1)!.ord as string) : null;
     const notes = await db.select().from(conversationNotes).where(eq(conversationNotes.conversationId, id)).orderBy(conversationNotes.createdAt);
     const inRange = notes.filter((n) => (!from || !hasMore || n.createdAt >= from) && (!to || !hasNewer || n.createdAt <= to));
-    return { hasMore, hasNewer, around: tgt.id, before: from ? from.toISOString() : null, messages: win.map(mapMessage), notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })) };
+    return { hasMore, hasNewer, around: tgt.id, before: from ? from.toISOString() : null, messages: await mapMessages(id, win), notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })) };
   }
   const before = o.before && !Number.isNaN(new Date(o.before).getTime()) ? new Date(o.before) : null;
   const rows = (await db.execute(sql`SELECT ${MSG_COLS}
@@ -338,7 +373,7 @@ export async function listConversationMessages(ctx: Ctx, id: string, o: { before
   const inRange = notes.filter((n) => (!from || hasMore === false || n.createdAt >= from) && (!before || n.createdAt < before));
   return {
     hasMore, hasNewer: false, around: null as string | null, before: from ? from.toISOString() : null,
-    messages: page.map(mapMessage),
+    messages: await mapMessages(id, page),
     notes: inRange.map((n) => ({ id: n.id, body: n.body, authorId: n.authorId, at: n.createdAt.toISOString() })),
   };
 }

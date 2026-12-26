@@ -40,6 +40,30 @@ export function getProviderInfo(): ProviderInfo {
   return { baseHost: new URL(c.baseUrl).hostname, isReal: isRealOpenRouterEndpoint(c), keyConfigured: c.apiKey !== undefined, dataCollection: c.dataCollection, timeoutMs: c.timeoutMs };
 }
 
+/**
+ * Keadaan provider yang MELAYANI jawaban AI saat ini (ADR-0043; AGENTS.md §4): dibaca dari konfigurasi server, mencerminkan `getProvider()` — bukan hasil uji.
+ * `isReal` pada `getProviderInfo()` hanya memeriksa host URL dasar (bawaan = host resmi), jadi `AI_PROVIDER=mock` tetap `isReal=true`; di sini keduanya digabung.
+ *  - `nyata`: AI_PROVIDER=openrouter + kunci terisi + endpoint resmi.
+ *  - `tiruan`: AI_PROVIDER=mock (tanpa jaringan; di production dilarang ⇒ `tidak_siap`).
+ *  - `bukan_asli`: AI_PROVIDER=openrouter tetapi endpoint bukan host resmi (mock server uji) ⇒ hasil = SIMULASI.
+ *  - `tidak_siap`: tidak ada panggilan yang dapat berhasil (kunci belum diisi, mock di production, atau basis URL tidak diizinkan).
+ */
+export type ServingProvider = { mode: "nyata" | "tiruan" | "bukan_asli" | "tidak_siap"; real: boolean; canServe: boolean; notReadyReason: "kunci_belum_diisi" | "mock_dilarang_production" | "endpoint_tidak_diizinkan" | null };
+export function describeServingProvider(): ServingProvider {
+  const env = getEnv();
+  if (env.AI_PROVIDER === "mock") {
+    return env.APP_ENV === "production"
+      ? { mode: "tidak_siap", real: false, canServe: false, notReadyReason: "mock_dilarang_production" }
+      : { mode: "tiruan", real: false, canServe: true, notReadyReason: null };
+  }
+  const c = getOpenRouterConfig();
+  if (c.apiKey === undefined) return { mode: "tidak_siap", real: false, canServe: false, notReadyReason: "kunci_belum_diisi" };
+  try { assertSafeBaseUrl(c); } catch { return { mode: "tidak_siap", real: false, canServe: false, notReadyReason: "endpoint_tidak_diizinkan" }; }
+  return isRealOpenRouterEndpoint(c)
+    ? { mode: "nyata", real: true, canServe: true, notReadyReason: null }
+    : { mode: "bukan_asli", real: false, canServe: true, notReadyReason: null };
+}
+
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
 /** Hanya endpoint OpenRouter asli yang dihitung "nyata"; basis lain (mock server) = hasil SIMULASI. */
 export const isRealOpenRouterEndpoint = (c: OpenRouterConfig = getOpenRouterConfig()) => new URL(c.baseUrl).hostname === "openrouter.ai";

@@ -6,6 +6,9 @@ export const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
 export const E2E_GRAPH_PORT = 3101;
 export const E2E_CTL_PORT = 3102;
 export const E2E_CTL_URL = `http://127.0.0.1:${E2E_CTL_PORT}`;
+/** G4I-11: mock penyedia AI (SIMULASI, bukan OpenRouter) di proses mock yang sama; adapter OpenRouter NYATA dari aplikasi diarahkan ke sini (localhost hanya diizinkan di non-production). */
+export const E2E_AI_PORT = 3103;
+export const E2E_AI_API_KEY = "e2e-openrouter-key-sintetis-0001"; // nilai uji; bukan rahasia nyata
 export const E2E_ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const host = process.env.TEST_DB_HOST ?? new URL(E2E_ADMIN_URL).host; // sama dengan tests/test-env.ts: turunan dari TEST_ADMIN_DATABASE_URL
 export const E2E_OWNER_URL = `postgres://teone_owner:owner_test_pw@${host}/${E2E_DB}`;
@@ -24,6 +27,11 @@ export const E2E_ENV = {
   META_ACCESS_TOKEN: "e2e-access-token-sintetis-0001",
   META_GRAPH_BASE_URL: `http://127.0.0.1:${E2E_GRAPH_PORT}`,
   META_HTTP_TIMEOUT_MS: "1500",
+  // G4I-11: provider AI = adapter OpenRouter sungguhan yang menembak MOCK lokal (tests/e2e/mock-graph-server.ts, port E2E_AI_PORT). Flag `ai_answers` tetap mati kecuali pada spec golden-g4-ai.spec.ts; semua hasil = SIMULASI, bukan model nyata.
+  AI_PROVIDER: "openrouter",
+  OPENROUTER_BASE_URL: `http://127.0.0.1:${E2E_AI_PORT}/v1`,
+  OPENROUTER_API_KEY: E2E_AI_API_KEY,
+  OPENROUTER_TIMEOUT_MS: "5000",
   MEDIA_DIR: ".data/e2e-media",
   PORT: String(E2E_PORT),
   HOSTNAME: "localhost",
@@ -33,6 +41,7 @@ export const FIXTURE_FILE = ".test-results/e2e-fixtures.json";
 export const E2E_WABA = "100000000000009";
 export const E2E_PHONE_ID = "200000000000009";
 export const E2E_CUSTOMER = "15550007001"; // peserta uji sintetis
+export const E2E_G4_CUSTOMER = "15550007004"; // peserta uji sintetis khusus spec golden-g4-ai.spec.ts (percakapan terpisah agar status AI-nya tidak memengaruhi spec lain)
 export const E2E_STRANGER = "15550007999"; // di luar daftar uji
 
 // S-12: channel khusus uji sinkronisasi (coexistence, mode uji) — terpisah dari channel G1/G2/G3 agar tidak saling memengaruhi.

@@ -11,6 +11,7 @@ import { getEnv } from "@/lib/env";
 import { REASON_LABEL, MODEL_ESCALATION_REASONS, parseConfig, type AgentConfigV1, type ChatMessage, type SourceVersionRef } from "@/modules/ai-agents";
 import { searchForAgent } from "@/modules/knowledge";
 import { loadCustomerFacts, loadGateRequests, renderFactsBlock, type CustomerFacts } from "./customer-facts";
+import { evaluateEligibility } from "@/modules/conversations-messages";
 import { loadLogicalWindow } from "./conversation-window";
 import { GATE_MAX_REQUESTS, gateConfigured } from "./gerbang";
 import { extractBriefTemplate, listOfferableBatches, proyeksiUntukModel, selectOfferable, withoutBriefTemplate, type BatchRow, type BatchUntukModel } from "@/modules/program-cards";
@@ -104,10 +105,16 @@ const NAMA = (s: string | null) => (s && s.trim() ? s.trim() : "-");
 /** Salam pembuka (U19P-01): hanya di AWAL pesan (maks. 30 karakter pertama) agar kata seperti "siang" di tengah kalimat tidak terhitung. Fungsi murni. */
 const GREETING_RE = /^[\s\p{P}]*(?:ha+l+o+\b|hai+\b|hi+\b|hey\b|hello\b|selamat\s+(?:pagi|siang|sore|malam)\b|(?:pagi|siang|sore|malam)(?=\s*(?:kak|pak|bu|bapak|ibu|admin|min|mbak|mas|[,.!?]|$))|assalam\S*|asalam\S*|salam\b|permisi\b|om\s+swastiastu|shalom|waalaikum\S*)/iu;
 export function hasGreeting(texts: readonly string[]): boolean { return texts.some((t) => GREETING_RE.test(t.trim().slice(0, 30))); }
-/** Pesan pelanggan yang SEDANG dijawab = pesan user beruntun di ujung percakapan (D-43: pesan beruntun dijawab sekali). */
-export function pendingCustomerTexts(turns: readonly ChatMessage[]): string[] {
+/**
+ * Giliran konteks. `ineligible` (HANYA di sisi automation) menandai pesan pelanggan yang ikut dilihat model sebagai konteks tetapi TIDAK layak diproses otomatisasi (history sinkronisasi, sebelum batas aktivasi ulang AI, waktu tidak terbukti,
+ * lebih tua dari batas D-26; sama dengan `evaluateEligibility`): penanda kode tidak boleh memicu eskalasi karenanya (AGENTS §6.3). Tanpa tanda = layak (simulator dan set uji tidak pernah menandai). Properti ini tidak pernah sampai ke provider
+ * (`minimizeRequest` dan adapter hanya meneruskan `role` + `content`), ke `ai_runs`, maupun ke audit.
+ */
+export type Turn = ChatMessage & { ineligible?: true };
+/** Pesan pelanggan yang SEDANG dijawab = pesan user beruntun di ujung percakapan (D-43: pesan beruntun dijawab sekali), TANPA pesan yang ditandai tidak layak (history, sebelum batas aktivasi ulang, terlalu lama). */
+export function pendingCustomerTexts(turns: readonly Turn[]): string[] {
   const out: string[] = [];
-  for (let i = turns.length - 1; i >= 0 && turns[i]!.role === "user"; i--) out.unshift(turns[i]!.content);
+  for (let i = turns.length - 1; i >= 0 && turns[i]!.role === "user"; i--) { if (!turns[i]!.ineligible) out.unshift(turns[i]!.content); }
   return out;
 }
 
@@ -204,15 +211,15 @@ export function buildSystemPrompt(rt: AgentRuntime, offer: Array<OfferForModel>,
 
 export type BuiltContext = { /** Keadaan gerbang nama+kota (D-48) untuk `decideReply`; undefined = tanpa gerbang */ gate?: { requests: number };
   /** Pesan pelanggan TERAKHIR yang ada di `turns` (G4I-01; ADR-0038): batas cakupan jawaban. Disimpan pada job saat jawaban dicatat dan dipakai pemeriksaan "ada pesan lebih baru" serta "sudah dijawab". undefined/null = tidak ada (simulator, set uji). */
-  coverageMessageId?: string | null; system: string; turns: ChatMessage[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel>; /** Data pelanggan yang sudah diketahui dan dimasukkan ke prompt (memori percakapan; kosong untuk simulator/set uji). */ facts: CustomerFacts };
+  coverageMessageId?: string | null; system: string; turns: Turn[]; sourceVersions: SourceVersionRef[]; offer: Array<OfferForModel>; /** Data pelanggan yang sudah diketahui dan dimasukkan ke prompt (memori percakapan; kosong untuk simulator/set uji). */ facts: CustomerFacts };
 
 /**
  * Cakupan jawaban (G4I-01): id pesan pelanggan terakhir pada giliran yang dilihat model, dibawa sebagai properti BERSIMBOL pada array `turns` (tidak ikut tersalin oleh spread/slice,
  * tidak pernah terkirim ke provider). Dengan begitu cakupan berasal dari snapshot yang sama dengan konteks tanpa mengubah bentuk pemanggilan `buildContextFromTurns` (dikunci tes struktural simulator).
  */
 const COVERAGE = Symbol("coverageMessageId");
-type TurnsWithCoverage = ChatMessage[] & { [COVERAGE]?: string | null };
-const coverageOf = (turns: readonly ChatMessage[]): string | null => (turns as TurnsWithCoverage)[COVERAGE] ?? null;
+type TurnsWithCoverage = Turn[] & { [COVERAGE]?: string | null };
+const coverageOf = (turns: readonly Turn[]): string | null => (turns as TurnsWithCoverage)[COVERAGE] ?? null;
 
 /** Merakit konteks lengkap. `triggerText` = pesan pelanggan terbaru (untuk pencarian knowledge). Riwayat = pesan teks terakhir (history ikut sebagai konteks, bukan antrean). */
 export async function buildContext(rt: AgentRuntime, conversationId: string, now: Date): Promise<BuiltContext> {
@@ -220,7 +227,15 @@ export async function buildContext(rt: AgentRuntime, conversationId: string, now
   // Urutan LOGIS (G4I-01): balasan AI ditempatkan tepat sesudah pesan pelanggan terakhir yang ada di konteksnya, sehingga pesan yang masuk saat model berjalan
   // tampil sebagai pesan yang MENUNGGU JAWABAN (turn terakhir = pelanggan), bukan tertimbun di balik balasan yang tidak pernah melihatnya.
   const rows = await loadLogicalWindow(db, conversationId, { limit: 24, textOnly: true });
-  const turns: TurnsWithCoverage = rows.map((r) => ({ role: r.direction === "masuk" ? "user" : "assistant", content: r.body! }));
+  // G4I-05 (F4): pesan masuk yang TIDAK layak diproses (history, sebelum batas aktivasi ulang AI, waktu tak terbukti, terlalu lama) tetap menjadi konteks model tetapi ditandai agar penanda kode tidak menghitungnya sebagai "pesan yang sedang dijawab".
+  // Aturannya `evaluateEligibility` (sama dengan pembuatan job/titik komit/`loadPendingBurst`); status AI dinilai terpisah oleh pemeriksaan pra-model dan titik komit, jadi di sini selalu "aktif".
+  const [convRow] = await db.select({ aiBoundaryAt: conversations.aiBoundaryAt }).from(conversations).where(eq(conversations.id, conversationId));
+  const aiBoundaryAt = convRow?.aiBoundaryAt ?? null;
+  const turns: TurnsWithCoverage = rows.map((r) => {
+    const masuk = r.direction === "masuk";
+    const layak = !masuk || evaluateEligibility({ aiStatus: "aktif", aiBoundaryAt, message: { source: r.source, direction: r.direction, isHistory: r.isHistory, providerTs: r.providerTs }, now }).eligible;
+    return { role: masuk ? "user" : "assistant", content: r.body!, ...(layak ? {} : { ineligible: true as const }) };
+  });
   turns[COVERAGE] = [...rows].reverse().find((r) => r.direction === "masuk")?.id ?? null; // dibawa pada array giliran yang SAMA yang dilihat model (satu snapshot); dibaca `buildContextFromTurns`
   const facts = await loadCustomerFacts(conversationId); // ADR-0036: memori data pelanggan percakapan ini
   const returning = await isReturningCustomer(conversationId, now); // D-48: pelanggan lama melewati gerbang dan urutan pengumpulan data
@@ -232,7 +247,7 @@ export async function buildContext(rt: AgentRuntime, conversationId: string, now
  * Merakit konteks dari GILIRAN yang diberikan (tanpa membaca percakapan): dipakai pipeline nyata (giliran dari DB) dan simulator (giliran ketikan pengguna). Hanya MEMBACA
  * (pencarian knowledge, jadwal terbuka); tidak menulis apa pun.
  */
-export async function buildContextFromTurns(rt: AgentRuntime, turns: ChatMessage[], now: Date, opts: { offerRows?: readonly BatchRow[]; relevanceExtra?: string; /** Memori data pelanggan percakapan (pipeline nyata). Simulator/set uji tidak memilikinya. */ facts?: CustomerFacts; /** Pelanggan lama (D-48); simulator/set uji tidak memilikinya = false */ returning?: boolean; /** Keadaan gerbang nama+kota (D-48): hanya pipeline nyata untuk pelanggan baru; undefined = tanpa gerbang (simulator/set uji/pelanggan lama) */ gate?: { requests: number } } = {}): Promise<BuiltContext> {
+export async function buildContextFromTurns(rt: AgentRuntime, turns: Turn[], now: Date, opts: { offerRows?: readonly BatchRow[]; relevanceExtra?: string; /** Memori data pelanggan percakapan (pipeline nyata). Simulator/set uji tidak memilikinya. */ facts?: CustomerFacts; /** Pelanggan lama (D-48); simulator/set uji tidak memilikinya = false */ returning?: boolean; /** Keadaan gerbang nama+kota (D-48): hanya pipeline nyata untuk pelanggan baru; undefined = tanpa gerbang (simulator/set uji/pelanggan lama) */ gate?: { requests: number } } = {}): Promise<BuiltContext> {
   const lastUser = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
   const hits = lastUser ? await searchForAgent(rt.agentId, knowledgeQuery(lastUser), { allowSample: allowSample(), limit: 3 }) : [];
   const offer = await loadOfferable(rt, now, opts.offerRows);

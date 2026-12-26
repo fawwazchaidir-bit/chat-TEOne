@@ -12,6 +12,7 @@ import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateR
 import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { reconcileEscalationReason } from "./complaint-signals";
+import { enforceEscalationForAnswer, upgradeWeakReason } from "./escalation-signals";
 import { deriveCustomerFacts, mergeFacts, type CustomerFacts } from "./customer-facts";
 import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./gerbang";
 import { buildScope, guardAnswer, guardComposed, guardFinal } from "./output-guard";
@@ -41,6 +42,11 @@ export type DecideInput = {
    * hanya menempelkannya pada system prompt. HANYA purpose "set_uji"; tidak dipakai untuk data pelanggan (nama/kota/kualifikasi), hanya penjaga fakta G4I-03.
    */
   extraCustomerTexts?: readonly string[];
+  /**
+   * Jam TERBARU (G4I-06 R1; ADR-0040 tambahan): dipakai untuk membaca ULANG baris jadwal sesudah panggilan perbaikan gaya (panggilan model kedua) agar cut-off yang lewat selama panggilan itu terdeteksi.
+   * Pipeline nyata mengisinya dengan jam titik komit (`deps.now` bila ada, kalau tidak jam sistem); tanpa isi (simulator, harness set uji dengan tanggal tetap) ⇒ memakai `now`.
+   */
+  clock?: () => Date;
   /** Pengguna yang memicu (hanya simulator): dicatat pada `ai_runs.created_by` agar jatah simulator per pengguna dapat dihitung (ADR-0027). Pipeline nyata tidak mengisinya. */
   createdBy?: string | null;
   /** Dipanggil setelah setiap panggilan model dengan ID catatan pemakaian (pipeline nyata menyimpannya pada job). */
@@ -61,6 +67,14 @@ function pickModel(i: DecideInput): string {
   const m = i.model.trim();
   if (!m || resolveModel(m) !== m) throw new Error("ID model penimpa tidak sah (kosong, terlalu panjang, atau karakter tidak diizinkan)");
   return m;
+}
+
+/**
+ * Jejak baris jadwal yang membentuk scope/pilihan jawaban (G4I-06 R1): identitas (id, KODE, kode batch, skema), versi baris, dan nilai yang dapat terkirim (harga, DP, tautan, cut-off).
+ * Urutan tidak berpengaruh. Penerbitan ulang tanpa perubahan isi menaikkan versi dan ikut dianggap berubah (konservatif; sama dengan penggantian versi terbit kartu).
+ */
+export function offerSignature(rows: readonly BatchRow[]): string {
+  return JSON.stringify(rows.map((b) => [b.id, b.kode, b.batchCode, b.skema, b.version, b.priceText, b.dpText, b.registrationUrl, b.cutoffAt ? b.cutoffAt.getTime() : null]).sort((a, c) => String(a[0]).localeCompare(String(c[0]))));
 }
 
 /** Kalimat koreksi untuk perbaikan SATU kali (ditulis kode; tidak memuat isi pelanggan kecuali nama yang sudah tervalidasi pada sapaan). */
@@ -104,8 +118,21 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     // U7-01 (ADR-0037): alasan "lemah" pilihan model dinaikkan KODE menjadi `keluhan` bila pesan pelanggan yang SEDANG dijawab (pesan beruntun, D-43) memuat penanda keluhan yang kuat; alasan prioritas tidak pernah ditimpa.
     // Alasan asli model dan ID penanda (bukan isi chat) dicatat di metadata audit (AGENTS §9). Simulator dan set uji memakai kode yang sama.
     const rec = reconcileEscalationReason(decision.alasan, pendingCustomerTexts(ctx.turns));
-    const alasanKode = rec.reason === "tidak_dikenal" ? "default" : rec.reason;
-    return hold(`eskalasi_model:${alasanKode}`, rec.overridden ? { alasanModel: rec.modelReason === "tidak_dikenal" ? "default" : rec.modelReason, penandaKeluhan: rec.markers } : {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+    // G4I-05 (ADR-0042): alasan "lemah" pilihan model dinaikkan KODE juga ke `lead_b2b` (kelompok/lembaga/≥ 5 peserta, D-20) atau `minta_manusia`; prioritas lead_b2b > keluhan (U7-01) > minta_manusia.
+    const up = upgradeWeakReason(rec, pendingCustomerTexts(ctx.turns));
+    const alasanKode = up.reason === "tidak_dikenal" ? "default" : up.reason;
+    return hold(`eskalasi_model:${alasanKode}`, up.overridden ? { alasanModel: up.modelReason === "tidak_dikenal" ? "default" : up.modelReason, penandaKeluhan: up.signals.complaint, penandaEskalasi: up.ids } : {}, { data: decision.data, ringkasan: decision.ringkasan }); // ringkasan HANYA ke ai_escalations.summary (izin), tidak ke metadata audit (AGENTS §9)
+  }
+
+  if (decision.kind === "jawab") {
+    // G4I-05 (ADR-0042): model memutuskan `jawab`, tetapi pesan yang SEDANG dijawab (hanya pesan LAYAK: bukan history, setelah batas aktivasi ulang, umur sah D-26) memuat penanda kuat (permintaan manusia, keluhan KUAT U7-01, kelompok/lembaga D-20)
+    // ⇒ KODE mengeskalasi dengan alasan yang benar; jawaban model dibuang (tidak dicatat, tidak dikirim). Alasan asli model = "jawab" dan ID penanda (bukan isi chat) dicatat di audit (AGENTS §9); data pelanggan yang sah tetap disimpan ke memori.
+    // Keputusan `jawab` tidak memuat blok data: yang sudah dihitung kode (jumlah peserta terbesar, apa adanya) dibawa ke ringkasan eskalasi (izin), selebihnya "belum diberikan" (batas jujur ADR-0042 §6).
+    const forced = enforceEscalationForAnswer(pendingCustomerTexts(ctx.turns));
+    if (forced) {
+      derived = deriveCustomerFacts({ nama: decision.namaPelanggan, kota: decision.kotaPelanggan, kualifikasi: decision.kualifikasiPelanggan }, customerTexts);
+      return hold(`eskalasi_model:${forced.reason}`, { alasanModel: "jawab", penandaKeluhan: forced.signals.complaint, penandaEskalasi: forced.ids }, forced.jumlahPeserta ? { data: { jumlahPeserta: forced.jumlahPeserta } } : undefined);
+    }
   }
 
   // ── Gerbang nama+kota (D-48): pelanggan baru yang nama/kotanya belum lengkap dan permintaannya belum 2× ⇒ yang terkirim HANYA teks permintaan dari KODE; teks model dibuang (tanpa harga/tanggal/tautan/alamat/brief) ──
@@ -128,9 +155,10 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   const card = decision.program ? rt.cards.find((c) => c.kode.some((k) => kodeSama(k, decision.program!))) : undefined;
   const sampleOk = getEnv().APP_ENV !== "production";
   const offer = !card ? [] : i.offerRows ? selectOfferable(i.offerRows, decision.program!, now, { allowSample: sampleOk }) : await listOfferableBatches(decision.program!, now, { allowSample: sampleOk });
-  const narrowed = offer
+  const narrowTo = (rows: readonly BatchRow[]) => rows
     .filter((b) => !decision.kodeBatch || kodeSama(b.batchCode, decision.kodeBatch))
     .filter((b) => !decision.skema || (b.skema ?? "").trim().toLowerCase() === decision.skema.trim().toLowerCase());
+  const narrowed = narrowTo(offer);
   const noPrice = card?.priceRule === "TANPA_HARGA";
   const scope = buildScope(narrowed, !!card && !noPrice);
   // Sapaan D-38: nama yang dinyatakan model harus sah dan benar-benar diketik pelanggan; bila tidak ⇒ tahan (jangan menebak nama dari nomor/profil).
@@ -165,6 +193,13 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
         const v2 = guardAnswer(d2.teks, rt.config, scope, guardOpts); // nama TERVERIFIKASI dari jawaban pertama tetap ditegakkan pada perbaikan
         if (v2.ok) { teks = d2.teks; v = v2; } else v = v2;
       }
+    }
+    // G4I-06 R1 (ADR-0040 tambahan): baris jadwal di atas dibaca SEBELUM panggilan perbaikan, sedangkan scope, `pick`, harga, tautan, dan cut-off dibentuk dari bacaan itu. Selama panggilan kedua
+    // (hingga OPENROUTER_TIMEOUT_MS) pemilik dapat menutup/mengubah/menerbitkan ulang baris itu, atau cut-off lewat. Jawaban yang lolos dibaca ULANG pada keadaan terbaru: identitas, versi, harga, DP,
+    // tautan, dan cut-off baris terpilih harus SAMA; kalau tidak ⇒ tahan (eskalasi) tanpa mengirim. Baris yang disuntik (`offerRows`, hanya set uji) tidak berubah di tengah jalan: tidak dibaca ulang.
+    if (v.ok && card && !i.offerRows) {
+      const terbaru = narrowTo(await listOfferableBatches(decision.program!, i.clock ? i.clock() : now, { allowSample: sampleOk }));
+      if (offerSignature(terbaru) !== offerSignature(narrowed)) return hold("jadwal_berubah_saat_perbaikan", { program: decision.program, repairRunId });
     }
   }
   if (!v.ok) {

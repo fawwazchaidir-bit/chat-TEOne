@@ -48,6 +48,7 @@ Test memakai jam `Date` palsu agar kode TOTP bisa dipakai berulang tanpa melangg
 
 ## 5. Menambah sesuatu
 - **Izin baru** → tambah di `src/modules/roles-permissions/registry.ts` (`channelScoped`, `available`). Layanan WAJIB memanggil `ctx.perms.can(...)`. Test arsitektur memeriksa bahwa layanan memeriksa izin.
+  Bila fiturnya sudah dibuat tetapi dibungkus feature flag, tambahkan `feature: "<kunci flag>"` pada izin itu: selama flag mati, UI peran/pengguna menandainya "Fitur belum menyala" (nilai flag dihitung server, `roles-permissions/feature-state.ts`; hanya penanda — izin dan penegakan server tidak berubah; ADR-0012, tambahan 25 Des 2026). Ini berbeda dari `available: false` ("Belum tersedia" = fiturnya belum dibuat).
 - **Endpoint** → `src/app/api/v1/.../route.ts` dengan `apiFull`/`apiSession` (jangan `apiPublic` kecuali login — dijaga test arsitektur).
 - **Migrasi** → ubah `src/db/schema.ts` lalu `npm run db:generate`; untuk trigger/constraint gunakan `npx drizzle-kit generate --custom`. **Maju saja.** Perubahan destruktif memakai pola *expand → migrasi data → contract*. Setelah menambah tabel baru, pastikan `db/grants.sql` tetap sesuai (tabel sensitif di-REVOKE).
 - **Feature flag** → `src/modules/feature-flags/index.ts` (default mati); fitur memanggil `requireFeature(key)`.
