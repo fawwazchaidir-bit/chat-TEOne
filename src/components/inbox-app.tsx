@@ -6,10 +6,11 @@
  * (React meng-escape) — tidak ada innerHTML. Penanda jujur: status AI dan asal pesan AI mengikuti BUKTI dari server (ADR-0043), bukan teks tetap; hasil kirim "belum pasti" tidak disembunyikan.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Badge } from "./ui";
+import { Badge, NotAvailable } from "./ui";
 import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
 import { ChatLabelsPanel, ChatPipelinePanel, LabelChips, type LabelChipData } from "./chat-label-pipeline";
+import { TemplateSender } from "./template-sender";
 import { aiOriginBadge, type AiOrigin } from "@/modules/inbox/ai-status"; // modul MURNI (tanpa kode server): teks lencana dihitung dari BUKTI yang dikirim server (ADR-0043)
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
@@ -29,7 +30,8 @@ type Nav = {
   teams: { id: string; name: string; count: number }[];
   killSwitches: { scopeType: string; scopeRef: string; reason: string | null; engagedAt: string | null }[];
 };
-type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null; /** Asal pesan AI dari bukti server (job/eskalasi/run); null untuk sumber lain. */ aiOrigin?: AiOrigin | null };
+type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null; /** Asal pesan AI dari bukti server (job/eskalasi/run); null untuk sumber lain. */ aiOrigin?: AiOrigin | null;
+  /** Tahap 6 (ADR-0044): pesan keluar yang dikirim sebagai template WhatsApp (nama/bahasa template; `body` = teks hasil render). Null untuk pesan biasa. */ templateName?: string | null; templateLanguage?: string | null };
 type Note = { id: string; body: string; authorId: string; at: string };
 type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; hasNewer?: boolean; around?: string | null; before: string | null };
 type Match = { id: string; at: string; direction: string; snippet: string };
@@ -46,8 +48,10 @@ type Detail = {
   aiEvents: { from: string; to: string; reason: string | null; version: number; actor: string | null; at: string | null }[];
   activity: { action: string; actor: string | null; result: string; at: string | null }[];
   routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] };
-  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean };
+  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean; /** Tahap 6: izin `template.send` pada percakapan ini (hanya bermakna bila `templatesEnabled`). */ template?: boolean };
   labelsEnabled?: boolean;
+  /** Tahap 6: flag `follow_up` (default MATI). Mati ⇒ tab Template "Belum tersedia" dan tanpa permintaan jaringan; server tetap menjawab 404 FEATURE_DISABLED. */
+  templatesEnabled?: boolean;
 };
 type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
@@ -347,6 +351,7 @@ function MessageBubble({ m, term, focus }: { m: Msg; term?: string; focus?: bool
       <div className="mfoot">
         <span>{timeLabel(m.at)}</span>
         <Badge kind={srcKind}>{src}</Badge>
+        {out && m.templateName && <Badge><span title={m.templateLanguage ? `Bahasa template: ${m.templateLanguage}` : undefined}>Template: {m.templateName}</span></Badge>}
         {out && st && <Badge kind={stKind}>{st}</Badge>}
         {m.status === "gagal" && m.errorCategory && <span>({m.errorCategory})</span>}
       </div>
@@ -455,7 +460,7 @@ function ThreadPane({ detail, thread, onChanged, onJump, onMarkUnread }: { detai
       {searchOpen && res && res.total > res.matches.length && <p className="small muted" style={{ margin: ".3rem 1rem 0" }}>Menampilkan {res.matches.length} hasil terbaru dari {res.total}.</p>}
       <div className={`window-bar ${detail.window.open ? "open" : "closed"}`}>
         <span className="l"><Icon name={detail.window.open ? "check" : "lock"} />{detail.window.open ? <Badge kind="ok">Jendela layanan terbuka{detail.window.closesAt ? ` s.d. ${timeLabel(detail.window.closesAt)}` : ""}</Badge> : <Badge kind="bad">Jendela layanan tertutup</Badge>}</span>
-        <span className="small">{detail.window.open ? "Pesan bebas boleh dikirim." : "Hanya template yang disetujui."}</span>
+        <span className="small">{detail.window.open ? "Pesan bebas boleh dikirim." : !detail.templatesEnabled ? "Pesan bebas diblokir. Template: Belum tersedia." : detail.can.template ? "Pesan bebas diblokir. Gunakan tab Template." : "Pesan bebas diblokir. Anda tidak berizin mengirim template."}</span>
       </div>
       {c.reviewFlag && <Notice kind="warn">{reviewReasonText(c.reviewFlag)} Tinjau lalu tandai selesai. <ReviewButton id={c.id} onDone={onChanged} /></Notice>}
       {thread.around && thread.hasNewer && <div className="jumpbar" role="status"><span>Menampilkan pesan di sekitar hasil pencarian.</span><button type="button" className="secondary" onClick={closeSearch}>Kembali ke pesan terbaru</button></div>}
@@ -492,7 +497,13 @@ function ReviewButton({ id, onDone }: { id: string; onDone: () => void }) {
 function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
   const csrf = useCsrf(); const api = useApi();
   const c = detail.conversation;
-  const [mode, setMode] = useState<"balas" | "catatan">("balas");
+  const [modeState, setMode] = useState<"balas" | "catatan" | "template">("balas");
+  // Tahap 6 (ADR-0044): tab Template. Flag `follow_up` mati ⇒ tab nonaktif "Belum tersedia" (hanya untuk yang boleh membalas) dan TANPA permintaan jaringan; menyala tetapi tanpa izin `template.send` ⇒ tab disembunyikan.
+  const templateOn = !!detail.templatesEnabled && !!detail.can.template;
+  const templateOff = !detail.templatesEnabled && detail.can.reply;
+  // Mode efektif = pilihan pengguna bila diizinkan; selain itu mode pertama yang diizinkan (mis. hanya `chat.note` + `template.send` ⇒ bukan formulir balasan yang tak boleh dipakai).
+  const modeAllowed = (m: "balas" | "catatan" | "template") => (m === "balas" ? !!detail.can.reply : m === "catatan" ? !!detail.can.note : templateOn);
+  const mode = modeAllowed(modeState) ? modeState : (["balas", "catatan", "template"] as const).find(modeAllowed) ?? "balas";
   const [text, setText] = useState(""); const [file, setFile] = useState<File | null>(null);
   const [kind, setKind] = useState<"text" | "image" | "document">("text");
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null); const [info, setInfo] = useState<string | null>(null);
@@ -501,11 +512,11 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
   useEffect(() => { setText(""); setFile(null); setKind("text"); setErr(null); setInfo(null); keyRef.current = crypto.randomUUID(); }, [c.id]);
   useEffect(() => { if (!detail.can.reply) { setQuick([]); return; } void api<{ items: QuickReply[] }>("GET", `/api/v1/conversations/${c.id}/quick-replies`).then((r) => setQuick(r.ok ? r.data.items : [])); }, [api, c.id, detail.can.reply]);
 
-  if (!detail.can.reply && !detail.can.note) return <p className="small muted composer-note">Anda hanya dapat melihat percakapan ini.</p>;
+  if (!detail.can.reply && !detail.can.note && !templateOn) return <p className="small muted composer-note">Anda hanya dapat melihat percakapan ini.</p>;
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || mode === "template") return; // mode Template tidak memakai submit komposer (tombol "Kirim template" ada di panelnya; Enter pada isian tidak mengirim)
     setBusy(true); setErr(null); setInfo(null);
     try {
       if (mode === "catatan") {
@@ -527,12 +538,19 @@ function Composer({ detail, onSent }: { detail: Detail; onSent: () => void }) {
   };
 
   const blockedReason = mode === "balas" && !detail.window.open ? detail.window.message : null;
+  const tabs = (
+    <div className="tabs" role="tablist">
+      {detail.can.reply && <button type="button" role="tab" aria-selected={mode === "balas"} className={mode === "balas" ? "tab on" : "tab"} onClick={() => setMode("balas")}>Balas pelanggan</button>}
+      {detail.can.note && <button type="button" role="tab" aria-selected={mode === "catatan"} className={mode === "catatan" ? "tab on" : "tab"} onClick={() => setMode("catatan")}>Catatan internal</button>}
+      {templateOn && <button type="button" role="tab" aria-selected={mode === "template"} className={mode === "template" ? "tab on" : "tab"} onClick={() => setMode("template")}>Template</button>}
+      {templateOff && <button type="button" role="tab" aria-selected={false} aria-disabled="true" disabled className="tab" title="Belum tersedia: fitur template belum menyala di lingkungan ini">Template <NotAvailable /></button>}
+    </div>
+  );
+  // Panel template: BUKAN form bersarang (komposer sudah <form>); kunci `c.id` mengosongkan seluruh isian saat pindah percakapan.
+  if (mode === "template") return <form className="composer" onSubmit={send} aria-label="Komposer">{tabs}<TemplateSender key={c.id} conversationId={c.id} onSent={onSent} /></form>;
   return (
     <form className="composer" onSubmit={send} aria-label="Komposer">
-      <div className="tabs" role="tablist">
-        {detail.can.reply && <button type="button" role="tab" aria-selected={mode === "balas"} className={mode === "balas" ? "tab on" : "tab"} onClick={() => setMode("balas")}>Balas pelanggan</button>}
-        {detail.can.note && <button type="button" role="tab" aria-selected={mode === "catatan"} className={mode === "catatan" ? "tab on" : "tab"} onClick={() => setMode("catatan")}>Catatan internal</button>}
-      </div>
+      {tabs}
       {blockedReason && <Notice kind="warn">{blockedReason}</Notice>}
       {mode === "catatan" && <p className="small muted" style={{ margin: ".2rem 0 .4rem" }}>Catatan hanya terlihat oleh tim dan <strong>tidak pernah dikirim</strong> ke pelanggan.</p>}
       {mode === "balas" && (

@@ -2,13 +2,13 @@ import { notFound, redirect } from "next/navigation";
 import { NotAvailable, PageHeader } from "@/components/ui";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 
-const MODUL: Record<string, { nama: string; stage: number; ket: string }> = {
+const MODUL: Record<string, { nama: string; stage: number; ket: string; /** Pengganti kalimat "belum dibuat" bila modul sudah sebagian dibuat. */ status?: string }> = {
   inbox: { nama: "Inbox", stage: 3, ket: "Percakapan multi-channel, routing, pengambilalihan dari AI." },
   "ai-agent": { nama: "AI Agent", stage: 4, ket: "Balasan AI berbasis Kartu Program, eskalasi, simulator." },
   "kartu-program": { nama: "Kartu Program & Knowledge", stage: 4, ket: "Sumber tunggal harga, jadwal, dan tautan program." },
   knowledge: { nama: "Knowledge", stage: 4, ket: "Basis pengetahuan (teks, TXT, PDF teks, DOCX) yang diizinkan per agent." },
   "label-pipeline": { nama: "Label & Pipeline", stage: 5, ket: "Label kata kunci dan pipeline Admisi/Kemitraan/Komplain." },
-  "template-followup": { nama: "Template & Follow-up", stage: 6, ket: "Template WhatsApp dan follow-up FU-1/FU-2." },
+  "template-followup": { nama: "Template & Follow-up", stage: 6, ket: "Template WhatsApp dan follow-up FU-1/FU-2.", status: "Sebagian modul ini sudah dibuat dan masih berada di balik feature flag follow_up yang mati: sinkron daftar template per channel dan kirim template manual dari inbox (belum terbukti nyata). Follow-up FU-1/FU-2 belum dibuat. Tidak ada yang tampil sebelum flag dinyalakan dengan keputusan pemilik." },
   laporan: { nama: "Laporan", stage: 5, ket: "Laporan dasar mengikuti izin channel." },
 };
 
@@ -24,7 +24,7 @@ export default async function Page({ params }: { params: Promise<{ modul: string
   return (
     <>
       <PageHeader icon="clock" title={m.nama} sub={<NotAvailable stage={m.stage} />} />
-      <div className="card"><p>{m.ket}</p><p className="muted">Modul ini <strong>belum dibuat</strong>. Fitur tahap berikutnya sengaja tidak dibangun sebelum tahap sebelumnya diterima.</p></div>
+      <div className="card"><p>{m.ket}</p><p className="muted">{m.status ?? <>Modul ini <strong>belum dibuat</strong>. Fitur tahap berikutnya sengaja tidak dibangun sebelum tahap sebelumnya diterima.</>}</p></div>
     </>
   );
 }

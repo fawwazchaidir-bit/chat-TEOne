@@ -26,6 +26,8 @@ const schema = z.object({
   META_GRAPH_BASE_URL: z.string().url().default("https://graph.facebook.com"),
   META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v23.0"),
   META_HTTP_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+  /** ASUMSI (ADR-0044): umur maksimum salinan template (jam sejak sinkron lengkap terakhir) agar boleh dikirim; lebih tua ⇒ ditolak, minta sinkron ulang. Diubah tanpa kode. */
+  TEMPLATE_MAX_SYNC_AGE_HOURS: z.coerce.number().int().min(1).max(720).default(24),
   /** Direktori media privat (di luar webroot). */
   MEDIA_DIR: z.string().min(1).default(".data/media"),
   /** true = webhook memicu pemrosesan segera di proses yang sama; worker terpisah tetap aman (SKIP LOCKED). */

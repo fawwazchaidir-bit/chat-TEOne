@@ -15,7 +15,7 @@ import { requireFeature } from "@/modules/feature-flags";
 import { getChannel } from "@/modules/channels/service";
 import { upsertContact } from "@/modules/contacts/service";
 import {
-  acquireSendSlot, buildDocument, buildImage, buildStaffTemplate, buildText, CATEGORY_LABEL, categorizeMetaError, getConnectionRow, getMetaConfig,
+  acquireSendSlot, buildDocument, buildImage, buildStaffTemplate, buildTemplate, buildText, CATEGORY_LABEL, categorizeMetaError, getConnectionRow, getMetaConfig,
   postMessage, uploadMedia, type CallResult,
 } from "@/modules/whatsapp-adapter";
 import type { Ctx } from "@/modules/shared/context";
@@ -31,7 +31,7 @@ export type SendInput = {
 };
 export type SendResult = { messageId: string; status: string; duplicate: boolean; errorCategory: string | null; detail: string | null };
 
-const KEY_RE = /^[A-Za-z0-9_-]{8,100}$/;
+export const KEY_RE = /^[A-Za-z0-9_-]{8,100}$/;
 export const safeName = (n: string) => n.replace(/[^\w.\- ]/g, "_").replace(/^\.+/, "").slice(0, 100) || "berkas";
 
 export function validateSendInput(input: SendInput) {
@@ -118,7 +118,12 @@ export type SendActor = Pick<AuditEntry, "actor" | "actorLabel" | "correlationId
 export type ExecuteSendInput = {
   messageId: string; channelId: string; conversationId: string;
   conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>;
-  to: string; kind: "text" | "image" | "document"; text?: string; caption?: string; file?: { bytes: Uint8Array; mime: string; filename: string };
+  to: string; kind: "text" | "image" | "document" | "template"; text?: string; caption?: string; file?: { bytes: Uint8Array; mime: string; filename: string };
+  /**
+   * Hanya untuk `kind: "template"` (Tahap 6, ADR-0044). Pengiriman template manual dari inbox: pemanggil (inbox/actions.ts) sudah memvalidasi template/WABA/parameter di titik komit;
+   * di sini payload dibangun lewat pembangun adapter yang SAMA dengan notifikasi staf (D-42). Template TIDAK membuka/memperpanjang jendela layanan dan boleh dikirim di luar jendela.
+   */
+  template?: { name: string; language: string; components: unknown[] };
   idempotencyKey: string; actor: SendActor; auditObject: "integration" | "inbox" | "automation";
   /**
    * Pemeriksaan TERAKHIR tepat sebelum panggilan Meta (kontrak inti #6): mis. kill switch untuk otomatisasi. Mengembalikan kategori
@@ -144,7 +149,7 @@ export async function executeSend(i: ExecuteSendInput): Promise<SendResult> {
         .where(and(eq(messages.id, messageId), inArray(messages.status, ["diproses", "belum_pasti"]), isNull(messages.providerMessageId)));
       if (o.wamid) await applyStatusesToMessage(tx, channelId, o.wamid);
       [row] = await tx.select().from(messages).where(eq(messages.id, messageId));
-      await writeAudit(tx, { ...i.actor, action: `${act}message_sent`, result: status === "diterima_api" ? "success" : "failure", objectType: "message", objectId: messageId, metadata: { channelId, type: i.kind, status, category: o.category ?? null, to: maskIdentity(to) } });
+      await writeAudit(tx, { ...i.actor, action: `${act}message_sent`, result: status === "diterima_api" ? "success" : "failure", objectType: "message", objectId: messageId, metadata: { channelId, type: i.kind, ...(i.template ? { templateName: i.template.name, templateLanguage: i.template.language } : {}), status, category: o.category ?? null, to: maskIdentity(to) } });
     });
     return asResult(row as typeof messages.$inferSelect, false);
   };
@@ -154,7 +159,10 @@ export async function executeSend(i: ExecuteSendInput): Promise<SendResult> {
 
   // 6) Media: unggah dulu. Unggah gagal/timeout ⇒ belum ada pesan terkirim ⇒ gagal PASTI.
   let payload;
-  if (i.kind === "text") payload = buildText(to, i.text as string, i.idempotencyKey);
+  if (i.kind === "template") {
+    if (!i.template) return settle("gagal", { category: "parameter" }); // salah pakai (tidak terjadi dari jalur sah); belum ada panggilan ke Meta ⇒ gagal PASTI
+    payload = buildTemplate(to, i.template.name, i.template.language, i.template.components, i.idempotencyKey);
+  } else if (i.kind === "text") payload = buildText(to, i.text as string, i.idempotencyKey);
   else {
     const f = i.file as NonNullable<ExecuteSendInput["file"]>;
     const up = await uploadMedia(conn.phoneNumberId, f.bytes, f.mime.toLowerCase(), safeName(f.filename));
@@ -166,8 +174,9 @@ export async function executeSend(i: ExecuteSendInput): Promise<SendResult> {
 
   // 6b) Periksa ulang jendela layanan TEPAT sebelum kirim (kontrak inti #6; G2-A02): unggah media/antrean/limiter memakan waktu,
   //     jendela bisa tertutup sejak pemeriksaan awal. Belum ada panggilan pengiriman ⇒ gagal PASTI.
-  const [fresh] = await db.select({ t: conversations.lastCustomerMessageAt }).from(conversations).where(eq(conversations.id, conversationId));
-  const win2 = evaluateWindow(fresh?.t ?? null);
+  // Template (Tahap 6): boleh di luar jendela layanan (aturan Meta + AGENTS §7); pemeriksaan jendela TIDAK berlaku dan template tidak mengubah jendela.
+  const [fresh] = i.kind === "template" ? [undefined] : await db.select({ t: conversations.lastCustomerMessageAt }).from(conversations).where(eq(conversations.id, conversationId));
+  const win2 = i.kind === "template" ? { open: true as const } : evaluateWindow(fresh?.t ?? null);
   if (!win2.open) {
     await writeAudit(db, { ...i.actor, action: `${act}send_blocked`, result: "denied", objectType: "message", objectId: messageId, metadata: { reason: win2.reason, stage: "sebelum_kirim", to: maskIdentity(to) } });
     return settle("gagal", { category: "jendela_layanan" });

@@ -3,16 +3,18 @@
  * Semua memeriksa akses PERCAKAPAN di server (kanal atau tim tujuan), idempoten/optimistis terhadap benturan, dan teraudit.
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { channels, contactIdentities, conversationNotes, conversationTeamAccess, conversations, messages, teamChannels, teamMembers, teams, users } from "@/db/schema";
+import { channelConnections, channels, contactIdentities, conversationNotes, conversationTeamAccess, conversations, messages, teamChannels, teamMembers, teams, users, whatsappTemplates } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { badRequest, conflict, forbidden } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
 import { requireFeature } from "@/modules/feature-flags";
 import {
-  asResult, byKey, evaluateWindow, executeSend, getConversationForAction, maskIdentity, recipientAllowed, setAiState, validateSendInput,
+  asResult, byKey, evaluateWindow, executeSend, getConversationForAction, KEY_RE, maskIdentity, recipientAllowed, setAiState, validateSendInput,
   type AiActor, type AiChange, type SendInput, type SendResult,
 } from "@/modules/conversations-messages";
-import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
+import { BLOCK_MESSAGE, connectionVerified, needFollowUp, sendBlockReason } from "@/modules/templates";
+import { analyzeTemplate, buildSendComponents, getConnectionRow, getMetaConfig, renderTemplatePreview, TEMPLATE_BLOCK_LABEL, validateParamValues } from "@/modules/whatsapp-adapter";
+import { pgErrorCode } from "@/db/client";
 import { loadPermissionSet } from "@/modules/roles-permissions/loader";
 import type { Ctx } from "@/modules/shared/context";
 
@@ -81,6 +83,123 @@ export async function replyToConversation(ctx: Ctx, conversationId: string, inpu
     idempotencyKey: key, actor: auditFor(ctx), auditObject: "inbox",
   });
   return { ...res, aiStatus: commit.ai.status, aiVersion: commit.ai.version };
+}
+
+// ───────────── Template manual (Tahap 6 PR A; ADR-0044) ─────────────
+export type SendTemplateInput = { templateId: string; params: { header?: unknown; body?: unknown }; idempotencyKey: string };
+export type SendTemplateResult = SendResult & { aiStatus: string; aiVersion: number; templateName: string; preview: string };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Kirim TEMPLATE WhatsApp manual dari inbox (admin berizin `template.send`; percakapan dialihkan mengikuti aturan akses kontrak #1). Pola = `replyToConversation`:
+ *  1. akses `template` + kebijakan penerima (daftar uji di non-production) + channel bukan arsip/operasional;
+ *  2. TITIK KOMIT (satu transaksi, percakapan dikunci): idempotensi → template DIBACA ULANG dari DB (APPROVED, didukung, tidak hilang, milik WABA koneksi SAAT INI, sinkron belum
+ *     kedaluwarsa) → parameter divalidasi (jumlah tepat, tanpa kosong; TIDAK diisi/dipotong) → catat pesan `diproses` (body = teks hasil render) → AI Off ("admin membalas");
+ *  3. `executeSend(kind: template)`: batas kecepatan → pemeriksaan template sekali lagi TEPAT sebelum panggilan → Meta TEPAT SATU kali. Tanpa retry buta; hasil tidak pasti ⇒ `belum_pasti`.
+ * Kill switch TIDAK berlaku untuk pengiriman manual (sama dengan balasan manual). Jendela layanan TIDAK disyaratkan dan template TIDAK mengubahnya.
+ * Audit: nama template, bahasa, status, kategori, `to` tersamarkan — TANPA nilai parameter/teks.
+ */
+export async function sendTemplateToConversation(ctx: Ctx, conversationId: string, input: SendTemplateInput): Promise<SendTemplateResult> {
+  await needFollowUp(); // flag mati ⇒ 404 FEATURE_DISABLED sebelum apa pun
+  await requireFeature("inbox");
+  await requireFeature("whatsapp_connector");
+  const conv = await getConversationForAction(ctx, conversationId, "template");
+  if (!KEY_RE.test(input.idempotencyKey)) throw badRequest("Kunci idempotensi tidak valid (8–100 karakter alfanumerik).", undefined, "VALIDATION_ERROR");
+  if (!UUID_RE.test(input.templateId)) throw badRequest("Template tidak valid.", undefined, "VALIDATION_ERROR");
+  const db = getDb();
+  const [ch] = await db.select().from(channels).where(eq(channels.id, conv.channelId));
+  if (ch?.archivedAt) throw badRequest("Channel diarsipkan.", undefined, "CHANNEL_ARCHIVED");
+  if (ch?.isOperational) throw forbidden("Channel operasional tidak boleh disentuh sebelum Tahap 9 (AGENTS.md §3.1).", "CHANNEL_OPERASIONAL");
+  const conn = await getConnectionRow(conv.channelId);
+  if (!conn) throw conflict("KONEKSI_BELUM_DIKONFIGURASI", "Koneksi Meta untuk channel ini belum dikonfigurasi.");
+  if (!getMetaConfig().accessToken) throw conflict("META_BELUM_DIKONFIGURASI", "Token akses Meta belum diisi di environment (META_ACCESS_TOKEN).");
+  // "WABA cocok" (CCP 6.5) hanya bermakna bila pemetaan channel↔WABA↔nomor terbukti ke Graph API (verifikasi koneksi). Pemetaan yang berubah mereset status ini (saveConnection).
+  if (!connectionVerified(conn)) {
+    await writeAudit(db, { ...auditFor(ctx), action: "template.send_blocked", result: "denied", objectType: "conversation", objectId: conversationId, metadata: { reason: "koneksi_belum_terverifikasi", type: "template" } });
+    throw conflict("KONEKSI_BELUM_TERVERIFIKASI", TEMPLATE_BLOCK_LABEL.koneksi_belum_terverifikasi);
+  }
+  const [idn] = await db.select({ v: contactIdentities.identityValue }).from(contactIdentities).where(and(eq(contactIdentities.contactId, conv.contactId), eq(contactIdentities.identityType, "wa_id")));
+  if (!idn) throw conflict("KONTAK_TANPA_NOMOR_WA", "Kontak ini tidak memiliki identitas WhatsApp yang dapat dibalas.");
+  const to = idn.v;
+  if (!(await recipientAllowed(db, conn, to))) {
+    await writeAudit(db, { ...auditFor(ctx), action: "inbox.send_blocked", result: "denied", objectType: "conversation", objectId: conversationId, metadata: { reason: "penerima_di_luar_daftar_uji", type: "template", to: maskIdentity(to) } });
+    throw forbidden("Penerima tidak ada di daftar penerima uji (lingkungan non-production / mode uji).", "RECIPIENT_NOT_ALLOWED");
+  }
+
+  const key = input.idempotencyKey;
+  type Out = SendTemplateResult;
+  const dupOf = async (): Promise<Out | null> => {
+    const ex = await byKey(key);
+    if (!ex) return null;
+    if (ex.conversationId !== conversationId) throw conflict("IDEMPOTENCY_KEY_REUSED", "Kunci idempotensi sudah dipakai untuk percakapan lain.");
+    const [c] = await db.select({ s: conversations.aiStatus, v: conversations.aiVersion }).from(conversations).where(eq(conversations.id, conversationId));
+    return { ...asResult(ex, true), aiStatus: c?.s ?? "off", aiVersion: c?.v ?? 0, templateName: ex.templateName ?? "", preview: ex.body ?? "" };
+  };
+  const early = await dupOf();
+  if (early) return early;
+
+  /** Template dibaca ULANG dari DB + validasi parameter. Penolakan diaudit (alasan saja) dan dilempar sebagai 409/422. */
+  const loadValid = async (ex: typeof db, wabaId: string) => {
+    const [t] = await ex.select().from(whatsappTemplates).where(eq(whatsappTemplates.id, input.templateId));
+    const why = sendBlockReason(t, wabaId, new Date());
+    if (why || !t) {
+      await writeAudit(getDb(), { ...auditFor(ctx), action: "template.send_blocked", result: "denied", objectType: "conversation", objectId: conversationId, metadata: { reason: why ?? "template_tidak_ditemukan", templateId: input.templateId, ...(t ? { templateName: t.name, templateLanguage: t.language } : {}), to: maskIdentity(to) } });
+      throw conflict((why ?? "template_tidak_ditemukan").toUpperCase(), BLOCK_MESSAGE[why ?? "template_tidak_ditemukan"] ?? "Template tidak dapat dikirim.", { reason: why });
+    }
+    // Spesifikasi dihitung ULANG dari komponen tersimpan (bukan memercayai `param_spec`/`supported` tersimpan): jumlah parameter dan dukungan komponen diturunkan kode saat kirim.
+    const a = analyzeTemplate({ category: t.category, parameterFormat: t.parameterFormat as "POSITIONAL" | "NAMED", components: t.components as Record<string, unknown>[] });
+    if (!a.supported) {
+      await writeAudit(getDb(), { ...auditFor(ctx), action: "template.send_blocked", result: "denied", objectType: "conversation", objectId: conversationId, metadata: { reason: "template_tidak_didukung", templateName: t.name, templateLanguage: t.language, to: maskIdentity(to) } });
+      throw conflict("TEMPLATE_TIDAK_DIDUKUNG", BLOCK_MESSAGE.template_tidak_didukung ?? "Template tidak didukung.", { reason: "template_tidak_didukung" });
+    }
+    const v = validateParamValues(a.spec, input.params);
+    if (!v.ok) {
+      await writeAudit(getDb(), { ...auditFor(ctx), action: "template.send_blocked", result: "denied", objectType: "conversation", objectId: conversationId, metadata: { reason: "parameter_tidak_valid", templateName: t.name, templateLanguage: t.language, to: maskIdentity(to) } });
+      throw badRequest(v.error, undefined, "TEMPLATE_PARAMETER_TIDAK_VALID");
+    }
+    return { t, values: v.values, spec: a.spec };
+  };
+  await loadValid(db, conn.wabaId); // gagal cepat sebelum mengunci percakapan
+
+  const runCommit = async () => db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(conversations).where(eq(conversations.id, conversationId)).for("update");
+    if (!locked) throw forbidden();
+    const [exists] = await tx.select().from(messages).where(eq(messages.idempotencyKey, key));
+    if (exists) return { duplicate: true as const };
+    // Pemetaan WABA channel dibaca ulang DI DALAM transaksi: saveConnection dapat mengubahnya sejak pemeriksaan awal.
+    const [c2] = await tx.select({ waba: channelConnections.wabaId, ver: channelConnections.verificationStatus, mode: channelConnections.verificationMode }).from(channelConnections).where(eq(channelConnections.channelId, conv.channelId));
+    if (!c2 || c2.waba !== conn.wabaId || !connectionVerified({ verificationStatus: c2.ver, verificationMode: c2.mode })) throw conflict("KONEKSI_BERUBAH", "Pemetaan atau verifikasi koneksi channel berubah. Muat ulang percakapan dan coba lagi.");
+    const { t, values, spec } = await loadValid(tx as unknown as typeof db, c2.waba);
+    const preview = renderTemplatePreview(t.components as unknown[], values).text;
+    const components = buildSendComponents(spec, values);
+    const [ins] = await tx.insert(messages).values({
+      conversationId, channelId: conv.channelId, direction: "keluar", source: "te_one", type: "text", body: preview, templateName: t.name, templateLanguage: t.language,
+      status: "diproses", idempotencyKey: key, createdBy: ctx.user.id,
+    }).returning({ id: messages.id });
+    const ai = await setAiState(tx, conversationId, { to: "off", reason: "admin_membalas" }, aiActor(ctx), { locked });
+    return { duplicate: false as const, messageId: (ins as { id: string }).id, ai: ai.state, name: t.name, language: t.language, templateId: t.id, components, preview };
+  });
+  let commit: Awaited<ReturnType<typeof runCommit>>;
+  try { commit = await runCommit(); } catch (e) {
+    // Kunci yang sama dipakai bersamaan untuk percakapan LAIN: indeks unik menolak ⇒ 409 IDEMPOTENCY_KEY_REUSED (dupOf), bukan 500.
+    if (pgErrorCode(e) === "23505") { const again = await dupOf(); if (again) return again; }
+    throw e;
+  }
+  if (commit.duplicate) return (await dupOf()) as Out;
+
+  const res = await executeSend({
+    messageId: commit.messageId, channelId: conv.channelId, conversationId, conn, to, kind: "template", template: { name: commit.name, language: commit.language, components: commit.components },
+    idempotencyKey: key, actor: auditFor(ctx), auditObject: "inbox",
+    // Pemeriksaan TERAKHIR tepat sebelum panggilan Meta (kontrak #6; CCP 6.5): template masih APPROVED/didukung/tidak hilang dan WABA koneksi masih sama. Belum ada panggilan ⇒ gagal PASTI.
+    preSend: async () => {
+      const [t] = await db.select().from(whatsappTemplates).where(eq(whatsappTemplates.id, commit.templateId));
+      const [c3] = await db.select({ waba: channelConnections.wabaId, ver: channelConnections.verificationStatus, mode: channelConnections.verificationMode }).from(channelConnections).where(eq(channelConnections.channelId, conv.channelId));
+      if (!c3 || !connectionVerified({ verificationStatus: c3.ver, verificationMode: c3.mode })) return "koneksi_belum_terverifikasi"; // pemetaan/verifikasi berubah sejak komit ⇒ jangan kirim
+      return sendBlockReason(t, c3.waba, new Date());
+    },
+  });
+  const detail = res.errorCategory && BLOCK_MESSAGE[res.errorCategory] ? BLOCK_MESSAGE[res.errorCategory]! : res.detail;
+  return { ...res, detail: detail ?? null, aiStatus: commit.ai.status, aiVersion: commit.ai.version, templateName: commit.name, preview: commit.preview };
 }
 
 // ───────────── Catatan internal ─────────────

@@ -6,6 +6,7 @@ import { getDb } from "@/db/client";
 import { channels as channelsTable } from "@/db/schema";
 import { ChannelConnectionPanel, type ConnView } from "@/components/channel-connection";
 import { HistorySyncPanel, type HistorySyncView } from "@/components/history-sync-panel";
+import { TemplateSyncPanel, type TemplatePanelView } from "@/components/template-sync-panel";
 import { requireFull } from "@/lib/page-auth";
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { getConnectionView, getHistorySyncView } from "@/modules/whatsapp-adapter";
@@ -28,6 +29,11 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
   // S-12: sinkronisasi kontak & riwayat hanya untuk channel coexistence; flag `history_sync` mati → panel menampilkan "Belum tersedia".
   const syncViews = new Map<string, HistorySyncView>();
   if (connectorOn) for (const c of items.filter((x) => !x.archivedAt && x.integrationKind === "cloud_api_coexistence")) syncViews.set(c.id, JSON.parse(JSON.stringify(await getHistorySyncView(ctx, c.id))) as HistorySyncView);
+  // Tahap 6 (ADR-0044): sinkron daftar template per channel. Flag `follow_up` mati (bawaan) ⇒ panel hanya menampilkan "Belum tersedia" tanpa tombol; izin dihitung di server, dan server tetap menjadi penjaga.
+  const templatesOn = connectorOn && (await isFeatureEnabled("follow_up"));
+  const templateView = (c: (typeof items)[number]): TemplatePanelView => !templatesOn
+    ? { available: false }
+    : { available: true, canView: ctx.perms.can("template.view", c.id), canSync: ctx.perms.can("template.sync", c.id), operational: c.isOperational, connected: conns.get(c.id)?.configured === true };
   return (
     <>
       <PageHeader icon="channel" title="Channel" sub={<>Slot aktif organisasi: <strong>{active} / {org.maxChannels}</strong>. Semua channel berstatus <em>Belum dikonfigurasi</em> — Tahap 1 tidak membuat koneksi WhatsApp.</>}
@@ -59,7 +65,8 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
       {connectorOn ? items.filter((c) => !c.archivedAt).map((c) => (
         <details key={c.id} className="card"><summary style={{ cursor: "pointer", fontWeight: 700 }}>Koneksi WhatsApp — {c.name}</summary>
           <ChannelConnectionPanel channelId={c.id} view={conns.get(c.id) ?? { configured: false }} canManage={ctx.perms.can("channel.manage", c.id)} />
-          {syncViews.has(c.id) && <HistorySyncPanel channelId={c.id} channelName={c.name} view={syncViews.get(c.id) as HistorySyncView} />}</details>
+          {syncViews.has(c.id) && <HistorySyncPanel channelId={c.id} channelName={c.name} view={syncViews.get(c.id) as HistorySyncView} />}
+          <TemplateSyncPanel channelId={c.id} view={templateView(c)} /></details>
       )) : <div className="card small muted">Koneksi WhatsApp (Meta Cloud API): <span className="badge na">Belum tersedia · Tahap 2</span> — feature flag <code className="mono">whatsapp_connector</code> masih mati.</div>}
       <p className="small muted">Aturan slot: mengarsipkan membebaskan slot segera; memulihkan memerlukan slot kosong dan nama aktif yang belum dipakai. Jejak audit tetap ada.</p>
     </>

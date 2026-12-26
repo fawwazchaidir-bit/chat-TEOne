@@ -490,6 +490,9 @@ export const messages = pgTable(
     createdBy: uuid("created_by"),
     /** Menambah jumlah belum dibaca (D-16): HANYA pesan pelanggan langsung yang baru — bukan history, duplikat, echo, atau pesan yang digolongkan ulang. */
     unreadEligible: boolean("unread_eligible").notNull().default(false),
+    /** Tahap 6 (ADR-0044; migrasi 0023, expand-only): pesan keluar TEMPLATE WhatsApp. NULL untuk semua pesan lain. `type` tetap `text` dan `body` = teks hasil render LOKAL dari salinan sinkron + nilai parameter (bukan jaminan teks akhir yang Meta kirim). Berpasangan dengan `template_language` (CHECK `messages_template_shape`). */
+    templateName: text("template_name"),
+    templateLanguage: text("template_language"),
   },
   (t) => [
     // NULL dianggap berbeda oleh PostgreSQL → indeks biasa sudah benar dan kompatibel dengan ON CONFLICT.
@@ -502,6 +505,8 @@ export const messages = pgTable(
     check("messages_status", sql`${t.status} IS NULL OR ${t.status} IN ('diproses','diterima_api','terkirim','diterima','dibaca','gagal','belum_pasti')`),
     // History tidak pernah berasal dari sumber lain, dan sebaliknya.
     check("messages_history_consistent", sql`(${t.source} = 'history') = ${t.isHistory}`),
+    // Tahap 6: penanda template berpasangan (nama + bahasa) dan hanya untuk pesan keluar TE One bertipe text (ADR-0044).
+    check("messages_template_shape", sql`(${t.templateName} IS NULL) = (${t.templateLanguage} IS NULL) AND (${t.templateName} IS NULL OR (${t.direction} = 'keluar' AND ${t.source} = 'te_one' AND ${t.type} = 'text'))`),
     // Pesan masuk hanya dari pelanggan atau history; pesan keluar dari TE One / WhatsApp Business App / history.
     check("messages_direction_source", sql`(${t.direction} = 'masuk' AND ${t.source} IN ('pelanggan','history')) OR (${t.direction} = 'keluar' AND ${t.source} IN ('te_one','whatsapp_business_app','history','ai'))`),
   ],
@@ -1543,4 +1548,47 @@ export const pipelineItemEvents = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("pipeline_item_events_item_idx").on(t.itemId, t.id), check("pipeline_item_events_action", sql`${t.action} IN ('dibuat','diubah','arsip','buka_arsip','relasi_chat')`)],
+);
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+// TAHAP 6 — Template WhatsApp (ADR-0044; migrasi 0023, expand-only). Kunci = (waba_id, name, language): template milik WABA, bukan channel
+// (dua channel dapat berbagi satu WABA). Data = salinan hasil sinkron manual dari Meta lewat `whatsapp-adapter`; status disimpan sebagai teks mentah
+// (himpunan nilai Meta terbuka) — hanya 'APPROVED' yang boleh dipilih/dikirim. Baris tidak dihapus: yang hilang dari Meta ditandai `removed_at` ("tidak dihapus" = konvensi
+// kode, bukan penjaga DB). Sinkron dan kirim mensyaratkan koneksi channel TERVERIFIKASI (`channel_connections.verification_status`); `param_spec` dan `supported` dihitung
+// ulang dari `components` saat kirim (nilai tersimpan hanya untuk pemilih/daftar).
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+export const whatsappTemplates = pgTable(
+  "whatsapp_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    wabaId: text("waba_id").notNull(),
+    name: text("name").notNull(),
+    language: text("language").notNull(),
+    metaTemplateId: text("meta_template_id"),
+    category: text("category").notNull(),
+    status: text("status").notNull(),
+    /** 'POSITIONAL' ({{1}}) atau 'NAMED' ({{nama}}); NAMED belum didukung kirim dari TE One (ditandai `supported = false`). */
+    parameterFormat: text("parameter_format").notNull().default("POSITIONAL"),
+    /** Komponen apa adanya dari Meta (BODY/HEADER/FOOTER/BUTTONS). Tidak memuat data pelanggan. */
+    components: jsonb("components").notNull().default(sql`'[]'::jsonb`),
+    /** Turunan kode: {header: n, body: n} jumlah parameter per komponen. Dihitung saat sinkron DAN dihitung ulang dari `components` saat kirim; nilai tersimpan hanya dipakai pemilih/daftar (validasi dan payload kirim memakai hasil hitung ulang; ketidakcocokan = tolak sebelum Meta). */
+    paramSpec: jsonb("param_spec").notNull().default(sql`'{}'::jsonb`),
+    /** Dapat dikirim dari TE One? false = komponen yang belum didukung (header media, tombol URL dinamis, OTP, flow, parameter bernama, dst.). Dihitung saat sinkron; saat kirim ditolak bila nilai ini false ATAU hitung ulang dari `components` menyatakan tidak didukung. */
+    supported: boolean("supported").notNull().default(false),
+    unsupportedReason: text("unsupported_reason"),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    /** Terakhir terlihat pada sinkron LENGKAP yang berhasil. Dipakai sebagai batas umur data saat kirim (ASUMSI; env TEMPLATE_MAX_SYNC_AGE_HOURS). */
+    lastSyncedAt: ts("last_synced_at").notNull().defaultNow(),
+    /** Terisi bila template tidak lagi muncul pada sinkron lengkap berikutnya (dihapus di Meta). Tidak dapat dipilih/dikirim. */
+    removedAt: ts("removed_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_templates_unique").on(t.wabaId, t.name, t.language),
+    index("whatsapp_templates_waba_idx").on(t.wabaId, t.status),
+    // Meta: huruf kecil, angka, garis bawah, maks. 512. (Regex PostgreSQL membatasi pengulang {n,m} sampai 255 ⇒ panjang diperiksa terpisah.)
+    check("whatsapp_templates_name", sql`length(${t.name}) BETWEEN 1 AND 512 AND ${t.name} ~ '^[a-z0-9_]+$'`),
+    check("whatsapp_templates_language", sql`length(${t.language}) BETWEEN 2 AND 16`),
+    check("whatsapp_templates_format", sql`${t.parameterFormat} IN ('POSITIONAL','NAMED')`),
+  ],
 );
