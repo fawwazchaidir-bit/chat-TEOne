@@ -5,8 +5,8 @@ import { createOpenRouterProvider } from "./openrouter";
 import type { AiProvider } from "./types";
 
 export { createMockProvider } from "./mock";
-export { categorizeHttp, createOpenRouterProvider, getProviderInfo, assertSafeBaseUrl } from "./openrouter";
-export type { ProviderInfo } from "./openrouter";
+export { categorizeHttp, createOpenRouterProvider, describeServingProvider, getProviderInfo, assertSafeBaseUrl } from "./openrouter";
+export type { ProviderInfo, ServingProvider } from "./openrouter";
 export { runCompletion, summarizeRuns } from "./runner";
 export type { RunInput, RunOutcome, RunSummary, SourceVersionRef } from "./runner";
 export { ERROR_LABEL, PROVIDER_ERRORS } from "./types";

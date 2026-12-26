@@ -2,6 +2,7 @@ import { InboxApp } from "@/components/inbox-app";
 import { Badge, Denied, NotAvailable, PageHeader } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
 import { isFeatureEnabled } from "@/modules/feature-flags";
+import { describeAiHeader, getAiHeaderStatus } from "@/modules/inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +18,14 @@ export default async function InboxPage() {
   }
   if (!ctx.perms.canAny("chat.view")) return <Denied what="inbox" />;
   const sim = await isFeatureEnabled("ai_simulation");
+  const aiBanner = describeAiHeader(await getAiHeaderStatus()); // ADR-0043: spanduk mengikuti bukti server (flag jawaban AI, agent siap di channel, provider), bukan teks tetap
   return (
     <>
       <PageHeader
         icon="inbox"
         title="Inbox"
-        sub={<>Percakapan lintas channel sesuai izin Anda. {sim ? <Badge kind="sample">AI SIMULASI menyala — bukan AI sungguhan</Badge> : <Badge kind="na">AI belum terhubung (Tahap 4)</Badge>}</>}
+        sub={<>Percakapan lintas channel sesuai izin Anda. {sim && <Badge kind="sample">AI SIMULASI menyala — bukan AI sungguhan</Badge>}{" "}
+          {aiBanner ? <Badge kind={aiBanner.tone}>{aiBanner.text}</Badge> : !sim && <Badge kind="na">AI belum terhubung (Tahap 4)</Badge>}</>}
       />
       <InboxApp />
     </>

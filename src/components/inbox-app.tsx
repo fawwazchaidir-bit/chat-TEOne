@@ -3,13 +3,14 @@
  * Inbox tim (Tahap 3). Semua keputusan izin ada di SERVER; tombol di sini hanya mencerminkan `can` dari server (bukan penjaga).
  * Pembaruan tampilan = polling (ADR-0009): setiap putaran memanggil /inbox/changes (izin diperiksa server tiap panggilan), jeda otomatis
  * saat tab tersembunyi, backoff bila galat, pulih penuh (resync) setelah koneksi kembali. Isi pesan/nama berkas dirender sebagai TEKS
- * (React meng-escape) — tidak ada innerHTML. Penanda jujur: AI belum terhubung (Tahap 4); hasil kirim "belum pasti" tidak disembunyikan.
+ * (React meng-escape) — tidak ada innerHTML. Penanda jujur: status AI dan asal pesan AI mengikuti BUKTI dari server (ADR-0043), bukan teks tetap; hasil kirim "belum pasti" tidak disembunyikan.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Badge } from "./ui";
 import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
 import { ChatLabelsPanel, ChatPipelinePanel, LabelChips, type LabelChipData } from "./chat-label-pipeline";
+import { aiOriginBadge, type AiOrigin } from "@/modules/inbox/ai-status"; // modul MURNI (tanpa kode server): teks lencana dihitung dari BUKTI yang dikirim server (ADR-0043)
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
 export type Item = {
@@ -28,7 +29,7 @@ type Nav = {
   teams: { id: string; name: string; count: number }[];
   killSwitches: { scopeType: string; scopeRef: string; reason: string | null; engagedAt: string | null }[];
 };
-type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null };
+type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null; /** Asal pesan AI dari bukti server (job/eskalasi/run); null untuk sumber lain. */ aiOrigin?: AiOrigin | null };
 type Note = { id: string; body: string; authorId: string; at: string };
 type Thread = { messages: Msg[]; notes: Note[]; hasMore: boolean; hasNewer?: boolean; around?: string | null; before: string | null };
 type Match = { id: string; at: string; direction: string; snippet: string };
@@ -38,7 +39,7 @@ type Detail = {
   contact: { id: string; publicRef: string; displayName: string | null; identities: { type: string; value: string }[] };
   leadSources: { sourceType: string | null; sourceId: string | null; sourceUrl: string | null; headline: string | null; at: string | null }[];
   otherChannels: Item[];
-  ai: { status: "aktif" | "off"; reason: string | null; version: number; boundaryAt: string | null; label: string; connected: boolean };
+  ai: { status: "aktif" | "off"; reason: string | null; version: number; boundaryAt: string | null; label: string; connected: boolean; realConfigured: boolean; state: string; note: string | null; tone: Badged };
   window: { open: boolean; reason: string; closesAt: string | null; message: string };
   escalations: { id: string; kind: string; reason: string; routed: boolean; failure: string | null; team: string | null; summary: { fields: Record<string, string>; pemicu: string; status: string; tag: string; prioritas: string; catatan: string }; intro: { status: string; skipReason: string | null }; notify: { status: string; skipReason: string | null; n: number }[]; at: string | null }[];
   jobs: { id: string; kind: string; status: string; reason: string | null; aiVersion: number; at: string | null }[];
@@ -52,7 +53,7 @@ type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
 type Filters = { scope: Scope; unread: boolean; ai: "" | "aktif" | "off"; escalated: boolean; stray: boolean; review: boolean; q: string };
 
-const SOURCE: Record<string, [string, Badged]> = { pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"], ai: ["AI (simulasi)", "sample"] };
+const SOURCE: Record<string, [string, Badged]> = { pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"] }; // sumber `ai` TIDAK dipetakan di sini: lencananya dari bukti asal pesan (`aiOriginBadge`), bukan label tetap "simulasi"
 const STATUS: Record<string, [string, Badged]> = {
   diproses: ["Sedang dikirim / belum pasti", "warn"], diterima_api: ["Diterima Meta", undefined], terkirim: ["Terkirim", undefined], diterima: ["Diterima", "ok"], dibaca: ["Dibaca", "ok"], gagal: ["Gagal", "bad"], belum_pasti: ["BELUM PASTI", "warn"],
 };
@@ -330,7 +331,7 @@ function Hl({ text, term }: { text: string; term: string }) {
 }
 
 function MessageBubble({ m, term, focus }: { m: Msg; term?: string; focus?: boolean }) {
-  const [src, srcKind] = SOURCE[m.isHistory ? "history" : m.source] ?? [m.source, undefined];
+  const [src, srcKind] = m.source === "ai" && !m.isHistory ? aiOriginBadge(m.aiOrigin) : (SOURCE[m.isHistory ? "history" : m.source] ?? [m.source, undefined]);
   const [st, stKind] = m.status ? (STATUS[m.status] ?? [m.status, undefined]) : [null, undefined];
   const out = m.direction === "keluar";
   const mediaOk = m.mediaId && m.mediaStatus === "tersimpan";
@@ -568,9 +569,9 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
       <div className="info-head"><strong><Icon name="log" />Detail</strong></div>
       <section className="info-sec">
       <h3>Status AI</h3>
-      <p style={{ margin: ".2rem 0" }}><Badge kind={detail.ai.status === "aktif" ? "ok" : "na"}>{detail.ai.label}</Badge> <span className="small muted">v{detail.ai.version}</span></p>
+      <p style={{ margin: ".2rem 0" }}><Badge kind={detail.ai.status === "aktif" ? detail.ai.tone : "na"}>{detail.ai.label}</Badge> <span className="small muted">v{detail.ai.version}</span></p>
       <div className="kv"><div><div className="k">Channel</div><div className="small">{c.channelName}</div></div><div><div className="k">Jendela layanan</div><div className="small">{detail.window.open ? "Terbuka" : "Tertutup"}</div></div></div>
-      {detail.ai.status === "aktif" && !detail.ai.connected && <p className="small muted" style={{ margin: ".2rem 0" }}>AI sungguhan belum tersedia (Tahap 4). Pada tahap ini hanya <strong>simulasi</strong> untuk menguji pengambilalihan dan kill switch.</p>}
+      {detail.ai.status === "aktif" && detail.ai.note && <p className="small muted" style={{ margin: ".2rem 0" }}>{detail.ai.note}</p>}
       {detail.ai.boundaryAt && <p className="small muted" style={{ margin: ".2rem 0" }}>Batas aktivasi ulang: {timeLabel(detail.ai.boundaryAt)} — hanya pesan pelanggan SETELAH batas yang layak diproses.</p>}
       {detail.can.ai ? (
         <div className="row" style={{ marginTop: ".4rem" }}>
