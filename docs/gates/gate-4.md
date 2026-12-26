@@ -1,6 +1,7 @@
 # Audit independen Gate 4 — AI agent, Kartu Program, knowledge, simulator, eskalasi
 
 > **Audit terbaru:** `main` `31667d3`, 24 Des 2026, sesi terpisah, rekomendasi **TAHAN**: [`audit-gate-4-sesi-terpisah-2026-12-24.md`](audit-gate-4-sesi-terpisah-2026-12-24.md) (temuan G4I-01…G4I-22 dan formulir keputusan). **Keputusan pemilik 24 Des 2026: LANJUT TERBATAS** (bagian akhir berkas ini). Isi audit 27 Nov 2026 di bawah tidak diubah.
+> **Audit ulang:** `main` `3cad8cc`, 26 Des 2026, sesi terpisah: [`audit-gate-4-ulang-2026-12-26.md`](audit-gate-4-ulang-2026-12-26.md) (status G4I-01…G4I-22, temuan G4R, formulir keputusan belum diisi).
 
 **Tanggal:** 27 November 2026 (WIB). **Commit diaudit:** `main` `82ac197`. **Auditor:** sesi AI terpisah (independen: ya).
 
