@@ -199,6 +199,22 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
     expect(senders).toEqual(["src/modules/conversations-messages/send.ts"]);
     expect(src.filter((f) => /graph\.facebook\.com/.test(read(f))).map(rel).sort()).toEqual(["src/lib/env.ts", "src/modules/whatsapp-adapter/client.ts", "src/modules/whatsapp-adapter/config.ts"]); // env.ts: hanya nilai bawaan basis URL
   });
+  it("@tahap-6 Tahap 6 (ADR-0044): daftar template Meta (`listMessageTemplates`, GET /{WABA}/message_templates) hanya didefinisikan di whatsapp-adapter/client.ts dan hanya DIPANGGIL dari modul templates; tidak ada jalur lain ke Meta untuk daftar template", () => {
+    const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+    const callers = src.filter((f) => /\blistMessageTemplates\(/.test(strip(read(f))) && !f.endsWith("whatsapp-adapter/client.ts")).map(rel);
+    expect(callers).toEqual(["src/modules/templates/service.ts"]);
+    expect(src.filter((f) => /\bexport const listMessageTemplates\b/.test(strip(read(f)))).map(rel)).toEqual(["src/modules/whatsapp-adapter/client.ts"]);
+    expect(src.filter((f) => /message_templates/.test(strip(read(f)))).map(rel)).toEqual(["src/modules/whatsapp-adapter/client.ts"]);
+    // satu-satunya pemanggil berada di dalam fungsi sinkron MANUAL `syncTemplates` (bukan worker/penjadwal/rute)
+    const svc = strip(read(path.join(root, "src/modules/templates/service.ts")));
+    expect(svc.match(/\blistMessageTemplates\(/g)).toHaveLength(1);
+    const fnStart = svc.indexOf("export async function syncTemplates(");
+    const fnEnd = svc.indexOf("\nexport ", fnStart + 1);
+    const call = svc.indexOf("listMessageTemplates(");
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(call).toBeGreaterThan(fnStart);
+    expect(call).toBeLessThan(fnEnd);
+  });
   it("whatsapp-adapter tidak bergantung pada modul domain/UI (Meta terisolasi; inbox/AI tidak boleh bocor ke adapter)", () => {
     for (const f of src.filter((x) => x.includes("modules/whatsapp-adapter/"))) {
       const imports = [...read(f).matchAll(/from\s+"(@\/[^"]+)"/g)].map((m) => m[1] as string);
@@ -232,10 +248,11 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
       expect(t, rel(f)).not.toMatch(/console\.error\([^;]*\.message\b/);
     }
   });
-  it("tidak membawa konektor tidak resmi, dan belum membangun follow-up/template (inbox sah sejak Tahap 3 — ADR-0007)", () => {
+  it("tidak membawa konektor tidak resmi, dan belum membangun follow-up (template sah sejak Tahap 6 PR A — ADR-0044; inbox sah sejak Tahap 3 — ADR-0007)", () => {
     const pkg = JSON.parse(read(path.join(root, "package.json")));
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
-    // ADR-0014: `program-cards` kini sah (Tahap 4); ADR-0016: `knowledge`; ADR-0017: `ai-agents`. ADR-0012: label dan pipeline (Tahap 5). Larangan follow-up/templates TETAP penuh.
-    expect(src.some((f) => /follow-up|\/templates\//.test(rel(f)))).toBe(false);
+    // ADR-0014: `program-cards` kini sah (Tahap 4); ADR-0016: `knowledge`; ADR-0017: `ai-agents`. ADR-0012: label dan pipeline (Tahap 5).
+    // ADR-0044 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); hanya `follow-up` yang tetap dilarang sampai PR B Tahap 6 (penjadwal).
+    expect(src.some((f) => /follow-up/.test(rel(f)))).toBe(false);
   });
 });

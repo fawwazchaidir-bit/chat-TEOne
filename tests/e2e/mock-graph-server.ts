@@ -20,7 +20,12 @@ mock.token = E2E_ENV.META_ACCESS_TOKEN;
  * sejak reset menerima ID `wamid.mock.<sendBase + i + 1>`, yaitu ID yang SAMA dengan yang dikembalikan mock kepada aplikasi (spec g3 memakai ID dari daftar ini untuk webhook status).
  */
 let sendBase = 0;
-const sends = () => mock.sends().map((c, i) => ({ wamid: `wamid.mock.${sendBase + i + 1}`, to: (c.json as { to?: string } | undefined)?.to ?? null, type: (c.json as { type?: string } | undefined)?.type ?? null, text: (c.json as { text?: { body?: string } } | undefined)?.text?.body ?? null }));
+/** Tahap 6 PR A: `template` = objek template APA ADANYA dari badan POST /messages bertipe template ({ name, language: { code }, components }); null untuk pesan bukan-template. Nilai parameter hanya data sintetis spec. */
+type SendBody = { to?: string; type?: string; text?: { body?: string }; template?: unknown };
+const sends = () => mock.sends().map((c, i) => {
+  const j = c.json as SendBody | undefined;
+  return { wamid: `wamid.mock.${sendBase + i + 1}`, to: j?.to ?? null, type: j?.type ?? null, text: j?.text?.body ?? null, template: j?.type === "template" ? (j.template ?? null) : null };
+});
 
 /** Mock penyedia AI: antrean jawaban terprogram + catatan panggilan (tanpa isi lengkap prompt). */
 const aiQueue: string[] = [];
@@ -77,6 +82,17 @@ const ctl = http.createServer((req, res) => {
     // S-12: bukti jumlah panggilan SMB App Data API (SIMULASI) + pemrograman perilakunya + pendaftaran nomor di mock agar pemetaan dapat "terverifikasi" (mode simulasi).
     if (url.pathname === "/smb-calls") return out(200, mock.smbCalls().map((c) => ({ path: c.path.replace(/\/\d+\//, "/<id>/"), syncType: (c.json as { sync_type?: string } | undefined)?.sync_type ?? null })));
     if (url.pathname === "/smb-mode" && req.method === "POST") { mock.smbMode = (JSON.parse(Buffer.concat(chunks).toString() || "{}").smbMode ?? "ok") as SmbMode; return out(200, { ok: true }); }
+    // Tahap 6 PR A (SIMULASI; ADR-0044): daftar template per WABA (bentuk Meta apa adanya), ukuran halaman mock (untuk uji paging `after`; bawaan 100), dan bukti jumlah GET message_templates.
+    if (url.pathname === "/templates-set" && req.method === "POST") {
+      let b: { waba?: string; templates?: Record<string, unknown>[]; pageSize?: number } = {};
+      try { b = JSON.parse(Buffer.concat(chunks).toString() || "{}"); } catch { return out(400, { error: "bukan JSON" }); }
+      if (typeof b.waba !== "string" || !Array.isArray(b.templates)) return out(400, { error: "waba dan templates wajib" });
+      mock.templates.set(b.waba, b.templates);
+      mock.templatesPageSize = Number.isInteger(b.pageSize) && (b.pageSize as number) >= 1 ? (b.pageSize as number) : 100;
+      return out(200, { ok: true, count: b.templates.length, pageSize: mock.templatesPageSize });
+    }
+    if (url.pathname === "/templates-clear" && req.method === "POST") { mock.templates.clear(); mock.templatesPageSize = 100; return out(200, { ok: true }); }
+    if (url.pathname === "/template-calls") return out(200, mock.templateListCalls().map((c) => ({ path: c.path.replace(/\/\d+\//, "/<id>/") })));
     if (url.pathname === "/register" && req.method === "POST") {
       const b = JSON.parse(Buffer.concat(chunks).toString() || "{}") as { phoneId: string; wabaId: string; display: string };
       mock.phones.set(b.phoneId, { display: b.display, name: "Nomor Uji (mock)" }); mock.wabas.set(b.wabaId, [b.phoneId]); mock.subscribed.add(b.wabaId);

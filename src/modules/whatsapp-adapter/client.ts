@@ -57,6 +57,19 @@ export const listWabaPhoneNumbers = (wabaId: string) =>
 export const listSubscribedApps = (wabaId: string) => call<{ data?: unknown[] }>("GET", `${encodeURIComponent(wabaId)}/subscribed_apps`);
 export const subscribeApp = (wabaId: string) => call<{ success?: boolean }>("POST", `${encodeURIComponent(wabaId)}/subscribed_apps`);
 
+// ───────────── Daftar template (Tahap 6; ADR-0044) ─────────────
+const WABA_ID_RE = /^\d{5,30}$/;
+/**
+ * `GET /{WABA-ID}/message_templates` (dokumentasi resmi Meta, dibaca 26 Des 2026: query `fields`, `limit`, `after`/`before`; tidak ada filter name/status → disaring di sisi kita).
+ * Hanya kursor `after` yang diteruskan (URL `paging.next` TIDAK diikuti: token tidak boleh dikirim ke URL sembarang). Tanpa percobaan ulang. Bentuk respons dinormalisasi di `template-spec.ts`.
+ */
+export const listMessageTemplates = (wabaId: string, o: { after?: string; limit?: number } = {}): Promise<CallResult<unknown>> => {
+  if (!WABA_ID_RE.test(wabaId)) return Promise.resolve({ ok: false, kind: "konfigurasi", detail: "WABA ID tidak valid" });
+  const query: Record<string, string> = { fields: "id,name,language,status,category,parameter_format,components", limit: String(Math.min(Math.max(o.limit ?? 100, 1), 100)) };
+  if (o.after) query.after = o.after;
+  return call<unknown>("GET", `${wabaId}/message_templates`, { query });
+};
+
 // ───────────── Sinkronisasi kontak & riwayat (SMB App Data API; S-12) ─────────────
 /**
  * `POST /<API_VERSION>/<BUSINESS_PHONE_NUMBER_ID>/smb_app_data`, body `{"messaging_product":"whatsapp","sync_type":"smb_app_state_sync"|"history"}`,

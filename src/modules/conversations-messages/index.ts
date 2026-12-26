@@ -15,6 +15,6 @@ export { evaluateEligibility, type EligibilityResult } from "./eligibility";
 export { markMessageTooOldForReview, markConversationForReview } from "./review";
 export { setAiState, AI_OFF_REASONS, AI_OFF_LABEL, type AiChange, type AiState, type AiOffReason, type AiActor } from "./ai-state";
 export { dispatchOutbox, enqueueCustomerMessage } from "./outbox";
-export { executeSend, validateSendInput, byKey, asResult, safeName, type ExecuteSendInput, type SendActor } from "./send";
+export { executeSend, validateSendInput, byKey, asResult, safeName, KEY_RE, type ExecuteSendInput, type SendActor } from "./send";
 export { recipientAllowed } from "./recipients";
 export { runWorkerLoop, MAINTENANCE_INTERVAL_MS, IDLE_SLEEP_MS, type WorkerLoopOptions, type WorkerLoopResult } from "./worker-loop";

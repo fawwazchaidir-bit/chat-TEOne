@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
-import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_G4_CUSTOMER, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_WABA, FIXTURE_FILE } from "./env";
+import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_G4_CUSTOMER, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_T6_CUSTOMER_A, E2E_T6_CUSTOMER_B, E2E_WABA, FIXTURE_FILE } from "./env";
 
 export const E2E_SA = { email: "superadmin@e2e.contoh.test", name: "Super Admin E2E", password: "Sandi-E2E-Super-Admin-1" };
 export const E2E_KEMITRAAN = { email: "kemitraan@e2e.contoh.test", name: "Penguji Kemitraan E2E", password: "Sandi-E2E-Kemitraan-Uji-1" };
@@ -18,6 +18,8 @@ export const E2E_PENGELOLA = { email: "pengelola@e2e.contoh.test", name: "Pengel
 // G5-06: pengguna dengan izin kelola peran (GLOBAL) untuk membuka /peran dan memeriksa penanda "Fitur belum menyala" (bukan Super Admin: tanpa 2FA).
 export const E2E_PERAN = { email: "peran@e2e.contoh.test", name: "Pengelola Peran E2E", password: "Sandi-E2E-Pengelola-Peran-1" };
 export const E2E_KILLER = { email: "killswitch@e2e.contoh.test", name: "Pengendali Kill Switch E2E", password: "Sandi-E2E-Kill-Switch-1" };
+// Tahap 6 PR A (ADR-0044): pengirim template (bukan Super Admin: tanpa 2FA) dengan izin template.view/sync/send HANYA pada channel Kemitraan, dipakai spec tahap6-template.spec.ts.
+export const E2E_TEMPLATE = { email: "template@e2e.contoh.test", name: "Pengirim Template E2E", password: "Sandi-E2E-Template-T6-1" };
 
 /** Membuat database E2E dari nol, migrasi, seed contoh, Super Admin (lewat jalur bootstrap CLI), dan satu Admin Hotline. */
 export async function prepareE2eDatabase() {
@@ -106,10 +108,17 @@ export async function prepareE2eDatabase() {
   await d.insert(roleGrants).values([{ roleId: prr!.id, permission: "role.manage", scopeAll: true, channelIds: [] }, { roleId: prr!.id, permission: "channel.view", scopeAll: true, channelIds: [] }]);
   const [pru] = await d.insert(users).values({ email: E2E_PERAN.email, name: E2E_PERAN.name, passwordHash: await hashPassword(E2E_PERAN.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: pru!.id, roleId: prr!.id });
+  // ── Tahap 6 PR A (ADR-0044): dua peserta uji khusus spec template + pengirim template dengan izin template.* pada channel Kemitraan saja. Flag `follow_up` SENGAJA tidak dinyalakan di sini
+  //    (default MATI; G1–G6 memeriksa "fitur mati"); spec tahap6-template menyalakannya sementara lalu mematikannya lagi (juga bila gagal). Peran bawaan TIDAK diberi izin template (default menolak). ──
+  await d.insert(testRecipients).values([{ label: "Peserta uji template A E2E", identityValue: E2E_T6_CUSTOMER_A }, { label: "Peserta uji template B E2E", identityValue: E2E_T6_CUSTOMER_B }]);
+  const [t6r] = await d.insert(roles).values({ name: "Pengirim Template E2E" }).returning({ id: roles.id });
+  await d.insert(roleGrants).values(["channel.view", "chat.view", "chat.reply", "template.view", "template.sync", "template.send"].map((permission) => ({ roleId: t6r!.id, permission, scopeAll: false, channelIds: [kem.id] })));
+  const [t6u] = await d.insert(users).values({ email: E2E_TEMPLATE.email, name: E2E_TEMPLATE.name, passwordHash: await hashPassword(E2E_TEMPLATE.password), mustChangePassword: false }).returning({ id: users.id });
+  await d.insert(userRoles).values({ userId: t6u!.id, roleId: t6r!.id });
   await closeDb();
 
   mkdirSync(path.dirname(FIXTURE_FILE), { recursive: true });
-  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, kartu: E2E_KARTU, pengelola: E2E_PENGELOLA, peran: E2E_PERAN, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
+  writeFileSync(FIXTURE_FILE, JSON.stringify({ sa: E2E_SA, syncSa: E2E_SYNC_SA, hotline: E2E_HOTLINE, kemitraan: E2E_KEMITRAAN, inbox1: E2E_INBOX1, inbox2: E2E_INBOX2, killer: E2E_KILLER, kartu: E2E_KARTU, pengelola: E2E_PENGELOLA, peran: E2E_PERAN, template: E2E_TEMPLATE, channels: Object.fromEntries(chs.map((c) => [c.name, c.id])) }));
 }
 
 if (process.argv[1]?.endsWith("prepare-db.ts")) {

@@ -57,9 +57,10 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
     expect(f).toMatchObject({ key: "ai_agents", stage: 4 });
     expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents", "ai_answers"]); // `ai_agents` = simulator/knowledge/kartu (ADR-0010); `ai_answers` = pipeline jawaban AI yang mengirim ke pelanggan (butir 10, ADR-0022); keduanya mati bawaan
   });
-  it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); ADR-0012: labels/pipelines (Tahap 5) kini sah; modul Tahap 6 (follow-up, templates) belum ada di src", () => {
+  it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); ADR-0012: labels/pipelines (Tahap 5) kini sah; ADR-0044: templates (Tahap 6 PR A) kini sah; modul follow-up (Tahap 6 PR B) belum ada di src", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };
-    const hit = walk(path.join(root, "src")).filter((f) => /\/(follow-up|templates)\//.test(f));
+    // ADR-0044 (Tahap 6, PR A): direktori `templates` kini sah; `follow-up` tetap dilarang sampai PR B.
+    const hit = walk(path.join(root, "src")).filter((f) => /\/follow-up\//.test(f));
     expect(hit).toEqual([]);
   });
 });

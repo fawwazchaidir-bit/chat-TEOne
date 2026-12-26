@@ -26,6 +26,8 @@ const FORBIDDEN_IDENTIFIERS = [
   "executeSend", "sendOutbound", "sendTemplateToStaff", "postMessage", "setAiState", "escalateFromJob", "sendIntro", "notifyTeamOfEscalation", "sweepSilentConversations",
   "createAiReplyJob", "createSimJob", "runAutomationJob", "runDueAutomationJobs", "handleCustomerMessage", "holdForAdmin", "cancelJob",
   "applyLabel", "moveItem", "createFollowUp", "writeOutbox", "enqueueOutbox",
+  // Tahap 6 (ADR-0044): kirim template manual dan sinkron/daftar template Meta — simulator dan mesin keputusan tidak boleh menyentuhnya (hanya DITAMBAH; daftar lama utuh).
+  "sendTemplateToConversation", "syncTemplates", "listMessageTemplates",
 ];
 const FORBIDDEN_TABLES = ["messages", "conversations", "automationJobs", "aiEscalations", "aiEscalationNotifications", "conversationTeamAccess", "killSwitches", "outbox", "conversationLabels", "pipelineItems", "labelRules"];
 

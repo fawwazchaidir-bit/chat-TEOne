@@ -43,6 +43,10 @@ export const E2E_PHONE_ID = "200000000000009";
 export const E2E_CUSTOMER = "15550007001"; // peserta uji sintetis
 export const E2E_G4_CUSTOMER = "15550007004"; // peserta uji sintetis khusus spec golden-g4-ai.spec.ts (percakapan terpisah agar status AI-nya tidak memengaruhi spec lain)
 export const E2E_STRANGER = "15550007999"; // di luar daftar uji
+// Tahap 6 PR A (ADR-0044): dua peserta uji sintetis khusus spec tahap6-template.spec.ts, masing-masing dengan percakapan sendiri (A: pesan terakhir pelanggan di LUAR jendela 24 jam; B: di dalam jendela)
+// agar status AI/jendelanya tidak memengaruhi spec lain. Keduanya terdaftar di daftar penerima uji (prepare-db.ts).
+export const E2E_T6_CUSTOMER_A = "15550007006";
+export const E2E_T6_CUSTOMER_B = "15550007007";
 
 // S-12: channel khusus uji sinkronisasi (coexistence, mode uji) — terpisah dari channel G1/G2/G3 agar tidak saling memengaruhi.
 export const E2E_SYNC_CHANNEL = "Kemitraan Sinkron — contoh";

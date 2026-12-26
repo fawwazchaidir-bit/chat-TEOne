@@ -162,6 +162,13 @@
       "when": 1798127892950,
       "tag": "0022_tahap4_alasan_lampiran",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798276058920,
+      "tag": "0023_tahap6_template_whatsapp",
+      "breakpoints": true
     }
   ]
 }
