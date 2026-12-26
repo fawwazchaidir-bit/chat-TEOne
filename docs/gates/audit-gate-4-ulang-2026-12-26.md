@@ -50,6 +50,8 @@ Backup titik-kembali:
 Diputuskan oleh   :                     Tanggal:
 ```
 
+> **Keputusan pemilik (26 Des 2026): LANJUT TERBATAS**, dicatat di [`gate-4.md`](gate-4.md). Formulir di atas dibiarkan seperti saat audit diserahkan.
+
 **Rekomendasi auditor: LANJUT TERBATAS**, dengan syarat di bagian 8. Ini berbeda dari rekomendasi TAHAN pada 24 Des; alasannya di bagian 8.
 
 ---

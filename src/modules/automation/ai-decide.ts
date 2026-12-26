@@ -231,7 +231,8 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
   if (decision.kirimBrief) {
     if (!card) return hold("brief:program_tidak_diizinkan");
     if (!noPrice && !pick) return hold(scope.ambiguous ? "brief:batch_ambigu" : "brief:jadwal_tidak_layak", { program: decision.program });
-    const r = renderBrief(card.brief, noPrice ? null : pick);
+    // D-54/G4I-20: penanda `{… dari bagian N}` (kartu TOT) diisi dari teks Kartu Program aktif yang sama (versi terbit); data tidak ada ⇒ gagal ⇒ eskalasi.
+    const r = renderBrief(card.brief, noPrice ? null : pick, { sourceText: card.sourceText });
     if (!r.ok) return hold(`brief:${r.reason}`, { program: decision.program });
     const bv = guardComposed(r.text, scope);
     if (!bv.ok) return hold(`brief_validasi:${bv.rule}`, { program: decision.program });

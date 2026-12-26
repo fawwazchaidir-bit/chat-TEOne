@@ -6,6 +6,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { messageStatusEvents, messages } from "@/db/schema";
 import type { Executor } from "@/db/client";
+import { flagFailedAfterAccept } from "./review";
 
 export type MessageStatus = "diproses" | "diterima_api" | "terkirim" | "diterima" | "dibaca" | "gagal" | "belum_pasti";
 export const PROVIDER_STATUS: Record<string, "terkirim" | "diterima" | "dibaca" | "gagal"> = { sent: "terkirim", delivered: "diterima", read: "dibaca", failed: "gagal" };
@@ -37,6 +38,9 @@ export async function applyStatusesToMessage(tx: Executor, channelId: string, pr
     status: derived, statusRank: statusRank(derived), statusUpdatedAt: new Date(),
     ...(derived === "gagal" ? { errorCode: failed?.errorCode ?? null, errorCategory: "ditolak_penyedia" } : {}),
   }).where(eq(messages.id, m.id));
+  // D-56 (G4R-03 a): perpindahan ke `gagal` karena bukti penyedia (Meta sudah menerima, lalu `failed`) ⇒ tanda "perlu ditinjau" untuk jawaban AI / pengantar eskalasi. Tanpa kirim ulang.
+  // Hanya pada perpindahan (status lama ≠ gagal): webhook duplikat atau status yang datang lagi tidak menandai ulang (idempoten; tanda yang sudah dihapus admin tidak muncul lagi).
+  if (derived === "gagal") await flagFailedAfterAccept(tx, { id: m.id, conversationId: m.conversationId, direction: m.direction, source: m.source });
   return true;
 }
 
