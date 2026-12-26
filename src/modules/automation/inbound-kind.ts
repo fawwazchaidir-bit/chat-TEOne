@@ -7,14 +7,23 @@
  */
 import { sql } from "drizzle-orm";
 import { messages } from "@/db/schema";
+import { PLATFORM_NOTICE_RAW_TYPES } from "@/modules/whatsapp-adapter";
 
-/** `raw_type` WhatsApp yang tidak pernah dijawab dan tidak pernah membuat job (D-51 butir 1). */
-export const IGNORED_RAW_TYPES = ["reaction", "sticker"] as const;
+/**
+ * `raw_type` WhatsApp yang tidak pernah dijawab dan tidak pernah membuat job: reaksi/stiker (D-51 butir 1) dan pemberitahuan platform `system`/`request_welcome`
+ * (D-57, revisi D-51: diabaikan AI — tanpa job, tanpa balasan, status AI tetap; BUKAN lampiran). Daftar pemberitahuan platform berasal dari `whatsapp-adapter`.
+ */
+export const IGNORED_RAW_TYPES = ["reaction", "sticker", ...PLATFORM_NOTICE_RAW_TYPES] as const;
+
+/** D-57: pemberitahuan platform (bukan reaksi/stiker) — dipakai untuk alasan yang jelas di `createAiReplyJob`. */
+export function isPlatformNoticeShape(m: Pick<InboundShape, "rawType">): boolean {
+  return (PLATFORM_NOTICE_RAW_TYPES as readonly string[]).includes((m.rawType ?? "").toLowerCase());
+}
 
 export type InboundKind =
   /** teks berisi: model boleh menjawab */
   | "teks"
-  /** reaksi, stiker, atau teks kosong: tidak membuat job, tidak menggantikan job, tidak dijawab */
+  /** reaksi, stiker, pemberitahuan platform (`system`, `request_welcome`; D-57), atau teks kosong: tidak membuat job, tidak menggantikan job, tidak dijawab */
   | "abaikan"
   /** gambar, dokumen, video, suara, lokasi, kontak, atau jenis yang belum didukung: diteruskan ke tim oleh kode (D-51 butir 2) */
   | "lampiran";
@@ -41,10 +50,10 @@ export function lampiranLabel(m: Pick<InboundShape, "type" | "rawType">): string
 }
 
 /**
- * PRASARING SQL untuk pesan PELANGGAN yang mungkin bisa dijawab (bukan history; bukan reaksi/stiker; bukan teks kosong-murni). Sengaja SUPERSET dari `classifyInbound(...) !== "abaikan"`:
+ * PRASARING SQL untuk pesan PELANGGAN yang mungkin bisa dijawab (bukan history; bukan reaksi/stiker/pemberitahuan platform — daftar = `IGNORED_RAW_TYPES`; bukan teks kosong-murni). Sengaja SUPERSET dari `classifyInbound(...) !== "abaikan"`:
  * `btrim` PostgreSQL hanya memangkas spasi U+0020 sedangkan `String.trim()` JS juga memangkas \n, \t, NBSP, dst., sehingga penentu AKHIR selalu `classifyInbound` di TS (pemanggil menyaring
  * barisnya). Predikat ini tidak pernah membuang baris yang sah, hanya mempersempit kandidat. Memakai tabel `messages` apa adanya (tanpa alias).
  */
 export const answerableCustomerMessage = sql`(${messages.direction} = 'masuk' AND ${messages.source} = 'pelanggan' AND ${messages.isHistory} = false
-  AND COALESCE(lower(${messages.rawType}), '') NOT IN ('reaction', 'sticker')
+  AND COALESCE(lower(${messages.rawType}), '') NOT IN ('reaction', 'sticker', 'system', 'request_welcome')
   AND (${messages.type} <> 'text' OR COALESCE(${messages.body}, '') <> ''))`;
