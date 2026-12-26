@@ -33,7 +33,7 @@ import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 import { loadPendingBurst } from "./conversation-window";
-import { answerableCustomerMessage, classifyInbound, lampiranLabel } from "./inbound-kind";
+import { answerableCustomerMessage, classifyInbound, isPlatformNoticeShape, lampiranLabel } from "./inbound-kind";
 import { cardUnavailableReason } from "./card-commit-check";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
@@ -321,8 +321,8 @@ export async function createAiReplyJob(conversationId: string, messageId: string
   const [c] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
   const [m] = await db.select().from(messages).where(eq(messages.id, messageId));
   if (!c || !m) return { jobId: null, reason: "tidak_ada" };
-  // D-51 butir 1 (G4I-02): reaksi dan stiker pelanggan TIDAK membuat job dan tidak pernah dijawab (juga tidak ditandai tinjau karena umur: bukan pesan yang menunggu jawaban). Teks kosong sama.
-  if (m.direction === "masuk" && m.source === "pelanggan" && !m.isHistory && classifyInbound(m) === "abaikan") return { jobId: null, reason: m.type === "text" ? "teks_kosong" : "reaksi_atau_stiker" };
+  // D-51 butir 1 (G4I-02) + D-57: reaksi, stiker, dan pemberitahuan platform (`system`, `request_welcome`) TIDAK membuat job dan tidak pernah dijawab (juga tidak ditandai tinjau karena umur: bukan pesan yang menunggu jawaban). Teks kosong sama.
+  if (m.direction === "masuk" && m.source === "pelanggan" && !m.isHistory && classifyInbound(m) === "abaikan") return { jobId: null, reason: m.type === "text" ? "teks_kosong" : isPlatformNoticeShape(m) ? "pemberitahuan_platform" : "reaksi_atau_stiker" };
   const el = evaluateEligibility({ aiStatus: c.aiStatus, aiBoundaryAt: c.aiBoundaryAt, message: { source: m.source, direction: m.direction, isHistory: m.isHistory, providerTs: m.providerTs }, now: new Date() });
   if (!el.eligible) {
     if (el.reason === "terlalu_lama") await markMessageTooOldForReview(db, c.id); // ADR-0029: outbox tertunda → job tidak dibuat, ditandai tinjau

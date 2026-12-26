@@ -68,6 +68,18 @@ export function parseTs(v: unknown): string | null {
   return Number.isNaN(d.getTime()) || d.getFullYear() < 2015 || d.getFullYear() > 2100 ? null : d.toISOString();
 }
 
+/**
+ * D-57 (Diputuskan 26 Des 2026; revisi D-51; ADR-0038 "Tambahan 26 Desember 2026"): `type` pesan Meta yang BUKAN kiriman pelanggan, melainkan pemberitahuan
+ * platform — `system` (mis. pelanggan mengganti nomor) dan `request_welcome`. Pesan tetap disimpan apa adanya (`type` = `unsupported`, `raw_type` = nilai ini),
+ * tetapi TIDAK membuka/memperpanjang jendela layanan, TIDAK menambah unread, dan TIDAK memancarkan event otomatisasi (AI, label, follow-up).
+ * ASUMSI (dicatat di ADR-0038): dikenali dari `type` SAJA. Field lain (mis. objek `system`, nomor baru) tidak dibaca karena bentuknya belum terdokumentasi
+ * di repo dan belum teramati pada akun nyata; pengenal pengirim tetap dari `from`/`user_id` seperti pesan lain.
+ */
+export const PLATFORM_NOTICE_RAW_TYPES = ["system", "request_welcome"] as const;
+export function isPlatformNotice(rawType: string | null | undefined): boolean {
+  return (PLATFORM_NOTICE_RAW_TYPES as readonly string[]).includes((rawType ?? "").toLowerCase());
+}
+
 function parseMessage(m: Obj): MessageFragment | null {
   const id = str(m.id);
   if (!id) return null;

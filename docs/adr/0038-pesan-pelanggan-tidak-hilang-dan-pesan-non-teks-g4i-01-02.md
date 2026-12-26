@@ -85,3 +85,34 @@ Tidak ada tes dihapus, di-skip, atau dilemahkan. Perubahan asersi:
 
 ## 7. Perlu uji ulang nyata di staging (bukan oleh developer)
 U27 dan U28 (Kelompok K pada rencana uji, revisi 7), dijalankan bersama U11, U12, U12c, U13, U18 sebelum follow-up Tahap 6 dinyalakan di staging (D-50 butir 2). Prasyarat **P20**: image staging memuat migrasi 0022.
+
+## Tambahan 26 Desember 2026 (D-57, revisi D-51)
+**Keputusan pemilik D-57 (26 Des 2026):** pesan WhatsApp bertipe `system` (mis. pelanggan mengganti nomor) dan `request_welcome` **diabaikan AI**: tanpa job, tanpa balasan, status AI tetap aktif, **tidak** dieskalasi sebagai `lampiran`. Pesan tetap tercatat apa adanya. Butir lain D-51 tidak berubah (reaksi/stiker diabaikan; foto/dokumen/video/suara/lokasi/kontak/`unsupported` ⇒ eskalasi `lampiran` oleh kode tanpa panggilan model). Ini menjawab "Pertanyaan untuk pemilik" di §6 dan audit ulang Gate 4 (26 Des 2026) §8 butir 4. Rujukan baris D-57 di `docs/decisions.md` dicatat lewat PR tersendiri.
+
+### Perilaku sebelum
+`system`/`request_welcome` tiba lewat jalur webhook yang **sama** dengan pesan biasa (`field = messages`, `messages[]`), dinormalisasi menjadi event `message` dengan `type = unsupported` dan `raw_type` = nilai `type` Meta, lalu diperlakukan sebagai pesan pelanggan biasa: `unread_eligible = true`, `last_customer_message_at` diperbarui (jendela layanan dibuka/diperpanjang), event outbox dipancarkan (job AI, label otomatis), dan `classifyInbound` menggolongkannya `lampiran` ⇒ AI Off, routing ke tim, pengantar "Kiriman Bapak/Ibu kami teruskan…" terkirim.
+
+### Perilaku sesudah
+1. **Satu sumber daftar:** `PLATFORM_NOTICE_RAW_TYPES = ["system", "request_welcome"]` dan `isPlatformNotice()` di `whatsapp-adapter/normalize.ts` (logika bentuk Meta tetap di adapter). Normalizer **tidak berubah** perilakunya: pesan tetap event `message` (tidak dikarantina).
+2. **Ingest (`conversations-messages/ingest.ts`):** pesan disimpan apa adanya (`type = unsupported`, `raw_type` asli, `source = pelanggan`, isi null) dengan `unread_eligible = false`; hanya `last_message_at` (urutan tampilan) yang digeser; **`last_customer_message_at` tidak diubah**; **tidak ada** event outbox (sehingga tidak ada job AI, label otomatis, atau pemicu follow-up), tidak ada penanda tinjau (`urutan_tidak_pasti`/`pesan_terlambat`), status AI tidak disentuh. Duplikat tetap tanpa efek (UNIQUE `provider_message_id`, sama seperti pesan lain).
+3. **Penggolongan AI (`automation/inbound-kind.ts`):** `IGNORED_RAW_TYPES` = reaksi, stiker, **dan** `PLATFORM_NOTICE_RAW_TYPES` ⇒ `classifyInbound` = `abaikan`. Akibatnya juga pada data lama/event outbox lama: `createAiReplyJob` tidak membuat job (alasan baru yang jelas: `pemberitahuan_platform`), pesan ini tidak menggantikan job lain, tidak dihitung dalam rentetan (`loadPendingBurst`), dan tidak pernah masuk konteks model (konteks hanya teks berisi). Prasaring SQL `answerableCustomerMessage` ikut diperbarui (paritas TS↔SQL).
+4. **Ringkasan eskalasi (`automation/escalation.ts`):** "Pertanyaan terakhir" melewati pemberitahuan platform, agar teks pelanggan yang sebenarnya tidak tergeser oleh baris berisi null.
+
+### Keputusan unread dan jendela layanan (keputusan teknis developer, konservatif)
+- **Jendela layanan 24 jam: TIDAK dibuka dan TIDAK diperpanjang.** Dokumentasi/fixture Meta di repo tidak menyatakan bahwa `system` atau `request_welcome` membuka customer service window; AGENTS §7 menuntut jendela yang dapat dibuktikan. **ASUMSI (D-57/ADR-0038):** bila dokumentasi Meta terbaru menyatakan `request_welcome` membuka jendela, perubahan itu perlu keputusan dan PR tersendiri. Dampak asumsi ini: tidak ada (AI tidak membalas pesan ini; admin tetap dapat memakai template di luar jendela).
+- **Unread: TIDAK bertambah** (`unread_eligible = false`), karena bukan pesan dari pelanggan (D-16 menghitung pesan pelanggan langsung). Pesan tetap terlihat di riwayat percakapan. Baris lama yang sudah tersimpan sebelum perubahan ini tidak diubah (tanpa migrasi data; hanya lingkungan non-production).
+- **Label/follow-up: tidak dipicu** (tanpa event outbox; kontrak inti #3 tidak berubah, hanya sumber event yang dipersempit).
+- **Atribusi iklan (`referral`):** pemberitahuan platform tidak menulis `lead_sources`. Bentuk `referral` pada `request_welcome` tidak terdokumentasi di repo; tidak ditebak.
+
+### Asumsi bentuk payload
+- Dikenali dari **`type` saja** (tidak peka huruf besar/kecil). Field lain (objek `system`, `new_wa_id`, dsb.) **tidak dibaca**: bentuknya tidak terdokumentasi di repo dan belum teramati pada akun nyata. Pengenal pengirim tetap dari `from`/`user_id` seperti pesan lain; **identitas kontak tidak diubah/digabung** berdasarkan pemberitahuan ganti nomor (kontrak inti #2 tidak berubah; tindak lanjut ganti nomor, bila diperlukan, butuh keputusan tersendiri).
+- Fixture tes memakai payload sintetis bertanda CONTOH.
+
+### Asersi/tes lama yang berubah
+Tidak ada asersi lama yang mengunci "`system` = lampiran" (sebelumnya tidak ada tes untuk `system`/`request_welcome`), sehingga **tidak ada asersi yang dibalik**. Tidak ada tes dihapus, di-skip, atau dilemahkan. Tes ditambah (`@tahap-4`):
+- `tests/unit/tahap4-g4i-02-units.test.ts`: 3 kasus `classifyInbound` (`system`, `request_welcome`, `SYSTEM`) ⇒ `abaikan`.
+- `tests/integration/tahap4-d57-pemberitahuan-platform.test.ts` (12 tes; pipeline webhook/DB/outbox/runner asli, Meta mock lokal, model tiruan): normalizer; `system` dan `request_welcome` ⇒ 0 job, 0 kiriman, model 0 kali, AI aktif, 0 eskalasi, pesan tercatat, unread tidak bertambah, jendela tidak dibuka, 0 event outbox; tidak memperpanjang jendela sesudah teks; rentetan teks lalu `system` ⇒ satu jawaban; masuk selama model berjalan ⇒ tidak menggantikan; webhook duplikat; "Pertanyaan terakhir" eskalasi; regresi D-51 (stiker/reaksi diabaikan; foto/suara/`unsupported` tetap `lampiran`, model 0 kali, juga bila didahului `system`).
+- Tanpa perubahan kode tes-tes ini gagal 9 dari 12 (diverifikasi lokal), jadi tes benar-benar mengunci perubahan.
+
+### Status
+**Terbukti simulasi** (lokal/CI). Belum teramati pada payload `system`/`request_welcome` nyata dari Meta; perlu dicek pada nomor uji bila muncul. Tanpa migrasi; kontrak inti §6 tidak berubah.
