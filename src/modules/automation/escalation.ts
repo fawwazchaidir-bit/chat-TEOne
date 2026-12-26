@@ -44,7 +44,8 @@ export async function escalateFromJob(input: EscalateInput, deps: { now?: () => 
   const db = getDb();
   const { teamId, custom } = targetTeamId(input.config, reason);
   const [last] = await db.select({ body: messages.body }).from(messages)
-    .where(and(eq(messages.conversationId, job.conversationId), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false))).orderBy(sql`${messages.receivedAt} DESC`, sql`${messages.id} DESC`).limit(1);
+    .where(and(eq(messages.conversationId, job.conversationId), eq(messages.direction, "masuk"), eq(messages.source, "pelanggan"), eq(messages.isHistory, false),
+      sql`COALESCE(lower(${messages.rawType}), '') NOT IN ('system', 'request_welcome')`)).orderBy(sql`${messages.receivedAt} DESC`, sql`${messages.id} DESC`).limit(1); // D-57: pemberitahuan platform bukan "pertanyaan terakhir"
   const summary = buildSummary({ reason, data: input.data, ringkasan: input.ringkasan, lastQuestion: last?.body ?? null });
 
   const tx = await db.transaction(async (tx) => {

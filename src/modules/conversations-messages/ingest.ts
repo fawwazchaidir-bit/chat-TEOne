@@ -11,7 +11,7 @@ import { channelConnections, contacts, conversations, leadSources, media, messag
 import type { Executor } from "@/db/client";
 import { writeAudit } from "@/modules/audit";
 import { IdentityConflictError, upsertContact, type IdentityInput } from "@/modules/contacts/service";
-import { contactMatchesMessage, mergeHistoryProgress, type ClaimedEvent, type MessageFragment, type NormalizedEvent } from "@/modules/whatsapp-adapter";
+import { contactMatchesMessage, isPlatformNotice, mergeHistoryProgress, type ClaimedEvent, type MessageFragment, type NormalizedEvent } from "@/modules/whatsapp-adapter";
 import { upsertConversation } from "./conversations";
 import { automationEligible } from "./events";
 import { REVIEW_REASON } from "./review-reasons";
@@ -44,7 +44,8 @@ async function insertMessage(tx: Executor, a: InsertArgs): Promise<InsertResult>
     conversationId: a.conversationId, channelId: a.channelId, direction: a.direction, source: a.source, type: cls.type, rawType: a.msg.rawType,
     body: a.msg.text ?? a.msg.media?.caption ?? null, providerMessageId: a.msg.id, providerTs, status: a.status, isHistory: a.source === "history",
     // D-16: hanya pesan pelanggan LANGSUNG yang baru menambah jumlah belum dibaca (bukan history/echo/duplikat/penggolongan ulang).
-    unreadEligible: a.source === "pelanggan" && a.direction === "masuk",
+    // D-57: pemberitahuan platform (`system`, `request_welcome`) bukan pesan pelanggan → tidak menambah unread.
+    unreadEligible: a.source === "pelanggan" && a.direction === "masuk" && !isPlatformNotice(a.msg.rawType),
   };
   const ins = await tx.insert(messages).values(values).onConflictDoNothing({ target: [messages.channelId, messages.providerMessageId] }).returning({ id: messages.id });
   if (ins.length) return { id: (ins[0] as { id: string }).id, inserted: true, reclassified: false, ...cls };
@@ -139,6 +140,13 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
       if (!r.inserted && !r.reclassified) return noop; // event ganda: tidak ada efek samping
       const now = new Date();
       const proven = provenCustomerTime(m.ts, now); // bukti waktu: cap provider yang sah, bukan waktu kedatangan
+      if (isPlatformNotice(m.rawType)) {
+        // D-57 (Diputuskan 26 Des 2026; revisi D-51; ADR-0038 Tambahan 26 Des): pemberitahuan platform Meta (`system`, `request_welcome`) BUKAN kiriman pelanggan.
+        // Pesan tercatat apa adanya dan hanya menggeser urutan tampilan; jendela layanan TIDAK dibuka/diperpanjang (konservatif: dokumentasi Meta di repo tidak
+        // menyatakan sebaliknya), tidak ada event outbox (tanpa job AI, label, follow-up), tidak ada penanda tinjau, status AI tidak disentuh.
+        await touchConversation(tx, conversationId, proven ?? now, null);
+        return { kind: "processed", after: [] };
+      }
       await touchConversation(tx, conversationId, proven ?? now, proven);
       const after: (() => Promise<void>)[] = [];
       if (r.inserted && m.referral) {
