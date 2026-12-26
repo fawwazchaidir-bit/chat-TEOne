@@ -34,7 +34,7 @@ import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 import { loadPendingBurst } from "./conversation-window";
 import { answerableCustomerMessage, classifyInbound, isPlatformNoticeShape, lampiranLabel } from "./inbound-kind";
-import { cardUnavailableReason } from "./card-commit-check";
+import { cardUnavailableReason, registrationClosedReason } from "./card-commit-check";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -253,6 +253,11 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
         const why = await cardUnavailableReason(tx, rt.agentId, d.card);
         if (why) return { stop: { reason: `kartu_tidak_aktif:${why}`, action: "tahan", extra: { cardId: d.card.cardId, kartuVersi: d.card.versionNo } } };
       }
+      // G4R-02 (D-55; ADR-0044 §4.3): jawaban yang menyatakan pendaftaran masih dibuka ⇒ status buka dihitung ULANG oleh kode pada keadaan terbaru (jadwal ditutup / cut-off lewat sesudah keputusan) ⇒ tahan.
+      if (d.statusBuka) {
+        const closed = await registrationClosedReason(tx, d.statusBuka, now(), { allowSample: getEnv().APP_ENV !== "production" });
+        if (closed) return { stop: { reason: `status_pendaftaran_berubah:${closed}`, action: "tahan", extra: { program: d.statusBuka.kode } } };
+      }
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
         .onConflictDoNothing({ target: messages.idempotencyKey }).returning({ id: messages.id });
@@ -274,7 +279,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
       // G4I-06 B1: data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan karena kartu tidak sah, sejajar dengan jalur `d.kind === "tahan"` di atas (ADR-0036);
       // kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
-      if (st.reason.startsWith("kartu_tidak_aktif:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
+      if (st.reason.startsWith("kartu_tidak_aktif:") || st.reason.startsWith("status_pendaftaran_berubah:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
       return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelUnanswered(job, st.reason); // G4I-06 (kartu_tidak_aktif: extra) + G4I-07 (kill switch di titik komit ditandai)
     }
 

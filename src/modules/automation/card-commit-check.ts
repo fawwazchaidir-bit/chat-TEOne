@@ -5,9 +5,10 @@
  * transaksi komit selesai, jadi urutannya tegas: arsip sebelum komit ⇒ jawaban ditahan; arsip sesudah komit ⇒ pesan sudah tercatat (celah yang sama dengan pemeriksaan lain; kill switch
  * diperiksa lagi tepat sebelum panggilan Meta).
  */
-import { and, eq } from "drizzle-orm";
-import { programCardAgents, programCards, programCardVersions } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { programBatches, programCardAgents, programCards, programCardVersions } from "@/db/schema";
 import type { Executor } from "@/db/client";
+import { bolehDitawarkan, kodeSama } from "@/modules/program-cards";
 
 /** Kartu yang dipakai sebuah jawaban: id + nomor versi terbit yang dilihat model. */
 export type CardRef = { cardId: string; versionNo: number };
@@ -24,4 +25,23 @@ export async function cardUnavailableReason(ex: Executor, agentId: string, ref: 
   const [opt] = await ex.select({ a: programCardAgents.agentId }).from(programCardAgents).where(and(eq(programCardAgents.programCardId, ref.cardId), eq(programCardAgents.agentId, agentId)));
   if (!opt) return "dicabut_dari_agent";
   return null;
+}
+
+/** Program/kode_batch/skema yang dinyatakan model pada jawaban yang menyatakan pendaftaran masih dibuka (G4R-02; D-55; ADR-0044 §4). */
+export type OpenClaimRef = { kode: string; kodeBatch: string | null; skema: string | null };
+
+/**
+ * Status buka DIHITUNG ULANG di titik komit (G4R-02; D-55; ADR-0044 §4.3) untuk jawaban yang menyatakan pendaftaran masih dibuka: harus masih ada baris yang boleh ditawarkan (terbit, Buka, cut-off > `now`,
+ * waktu server; `bolehDitawarkan` = satu definisi dengan jalur keputusan) untuk KODE + kode_batch + skema yang dinyatakan model. Dibaca di dalam transaksi komit dengan `FOR SHARE` (pola sama dengan kartu):
+ * penutupan baris yang terjadi sebelum komit ⇒ jawaban ditahan. Null = masih terbuka; selain itu alasan singkat (tanpa isi chat).
+ */
+export async function registrationClosedReason(ex: Executor, ref: OpenClaimRef, now: Date, opts: { allowSample: boolean }): Promise<string | null> {
+  const rows = await ex.select().from(programBatches)
+    .where(sql`lower(${programBatches.kode}) = lower(${ref.kode.trim()})`)
+    .for("share");
+  const open = rows
+    .filter((b) => kodeSama(b.kode, ref.kode) && bolehDitawarkan(b, now, opts))
+    .filter((b) => !ref.kodeBatch || kodeSama(b.batchCode, ref.kodeBatch))
+    .filter((b) => !ref.skema || (b.skema ?? "").trim().toLowerCase() === ref.skema.trim().toLowerCase());
+  return open.length > 0 ? null : "tidak_ada_jadwal_terbuka";
 }
