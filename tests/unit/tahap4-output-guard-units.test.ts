@@ -172,10 +172,61 @@ describe("@tahap-4 extractBriefTemplate + renderBrief + penjaga terhadap TEMPLAT
     expect(rendered).toContain("kartu-HR.md");
     expect(rendered.length).toBeGreaterThanOrEqual(withBrief.length - 2);
   });
-  it("BATAS YANG DIKETAHUI (dicatat di ADR-0023): template yang memakai {jumlah unit dari bagian 2} (kartu TOT) tidak dapat dirender kode ⇒ gagal ⇒ eskalasi, bukan menebak", () => {
+  // D-54 (26 Des 2026, G4I-20; ADR-0023 tambahan): perilaku DIBALIK dari "BATAS YANG DIKETAHUI" (selalu gagal) menjadi: dirender kode dari bagian 2 Kartu Program aktif.
+  // Asersi lama `kolom_tidak_dikenal:jumlah unit` hanya benar bila teks kartu TIDAK diberikan ke perender; kini alasan itu `data_kartu_tidak_ditemukan:…` (tetap gagal ⇒ eskalasi, bukan menebak).
+  it("D-54/G4I-20: tanpa teks kartu, template TOT tetap GAGAL ⇒ eskalasi (kode tidak menebak jumlah unit)", () => {
     const tot = withBrief.find((c) => c.f === "kartu-TOT.md");
     expect(tot).toBeTruthy();
-    expect(renderBrief(tot!.tpl, fullRow)).toMatchObject({ ok: false, reason: expect.stringMatching(/^kolom_tidak_dikenal:jumlah unit/) });
+    expect(renderBrief(tot!.tpl, fullRow)).toEqual({ ok: false, reason: "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2" });
+    expect(renderBrief(tot!.tpl, fullRow, { sourceText: null })).toEqual({ ok: false, reason: "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2" });
+  });
+  it("D-54/G4I-20: brief TOT dirender KODE per jenjang; jumlah unit = angka bagian 2 = banyaknya unit di daftar MATERI bagian 7; fasilitas hanya milik jenjang itu; lolos penjaga", () => {
+    const tot = withBrief.find((c) => c.f === "kartu-TOT.md")!;
+    const fasilitasOf = (kode: string) => tot.md.split("\n").find((l) => l.startsWith(`${kode} FASILITAS: `))!.slice(`${kode} FASILITAS: `.length).trim();
+    const materiCount = (kode: string) => tot.md.split("\n").find((l) => l.startsWith(`MATERI ${kode} (`))!.replace(/^[^:]*:/, "").split(";").filter((x) => x.trim()).length;
+    const expected = { TOTL3: 9, TOTL4: 14, TOTL5: 17, TOTL6: 14 } as const;
+    for (const [kode, n] of Object.entries(expected)) {
+      expect(materiCount(kode), kode).toBe(n); // kesesuaian data kartu sendiri (bagian 2 vs bagian 7)
+      const r = renderBrief(tot.tpl, batch({ kode }), { sourceText: tot.md });
+      expect(r.ok, kode).toBe(true);
+      const text = (r as { text: string }).text;
+      expect(text, kode).toContain(`📚 Materi: ${n} unit kompetensi (SKKNI 333/2020, KKNI No. 3/2021)`);
+      expect(text, kode).toContain(`✨ Fasilitas: ${fasilitasOf(kode)}`);
+      for (const other of Object.keys(expected).filter((k) => k !== kode && fasilitasOf(k) !== fasilitasOf(kode))) expect(text, `${kode} tidak memuat fasilitas ${other}`).not.toContain(fasilitasOf(other));
+      expect(text.includes("IHK Trier"), kode).toBe(kode === "TOTL6");
+      expect(text, kode).not.toMatch(/[{}]|\[ISI\]|dari bagian/i);
+      expect(text, kode).toContain("Investasi: Rp1.999.000, bisa DP Rp999.000"); // harga tetap dari baris jadwal
+      expect(guardComposed(text, scopeOf([row()])), kode).toEqual({ ok: true });
+    }
+  });
+  it("D-54/G4I-20: data bagian kartu tidak ada/ambigu ⇒ gagal ⇒ eskalasi; penanda tak dikenal lain tetap gagal walau teks kartu ada", () => {
+    const tot = withBrief.find((c) => c.f === "kartu-TOT.md")!;
+    const src = (bagian2: string[]) => ["# [KARTU PROGRAM] CONTOH", "", "========================================", "2. PROFIL", "========================================", ...bagian2, "", "========================================", "3. LAIN", "========================================", "Selesai."].join("\n");
+    const tpl = "Materi: {jumlah unit dari bagian 2} unit\nFasilitas: {Fasilitas jenjang dari bagian 2}";
+    const ok2 = ["TOTL4 LEVEL 4: 14 unit kompetensi.", "TOTL4 FASILITAS: Modul CONTOH."];
+    expect(renderBrief(tpl, batch({ kode: "TOTL4" }), { sourceText: src(ok2) })).toEqual({ ok: true, text: "Materi: 14 unit\nFasilitas: Modul CONTOH." });
+    const cases: Array<[string, string, string]> = [
+      ["KODE tidak ada di bagian 2 (TOTL7, kartu asli)", tot.md, "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2"],
+      ["bagian 2 tidak ada", "teks tanpa bagian bernomor", "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2"],
+      ["baris tanpa angka", src(["TOTL7 LEVEL 7: beberapa unit kompetensi.", "TOTL7 FASILITAS: Modul."]), "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2"],
+      ["dua angka berbeda", src(["TOTL7 LEVEL 7: 9 unit kompetensi.", "TOTL7 LEVEL 7 versi lain: 12 unit kompetensi.", "TOTL7 FASILITAS: Modul."]), "data_kartu_ambigu:jumlah unit dari bagian 2"],
+      ["fasilitas tidak ada", src(["TOTL7 LEVEL 7: 9 unit kompetensi."]), "data_kartu_tidak_ditemukan:Fasilitas jenjang dari bagian 2"],
+      ["fasilitas '-'", src(["TOTL7 LEVEL 7: 9 unit kompetensi.", "TOTL7 FASILITAS: -"]), "data_kartu_tidak_ditemukan:Fasilitas jenjang dari bagian 2"],
+      ["fasilitas ganda", src(["TOTL7 LEVEL 7: 9 unit kompetensi.", "TOTL7 FASILITAS: A", "TOTL7 FASILITAS: B"]), "data_kartu_ambigu:Fasilitas jenjang dari bagian 2"],
+      ["angka di bagian lain (bukan bagian 2)", src(["TOTL7 LEVEL 7: lihat bagian 3.", "TOTL7 FASILITAS: Modul."]).replace("Selesai.", "TOTL7 LEVEL 7: 9 unit kompetensi."), "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2"],
+      ["KODE berawalan sama (TOTL70) tidak dipakai untuk TOTL7", src(["TOTL70 LEVEL 70: 9 unit kompetensi.", "TOTL70 FASILITAS: Modul."]), "data_kartu_tidak_ditemukan:jumlah unit dari bagian 2"],
+    ];
+    for (const [label, sourceText, reason] of cases) expect(renderBrief(tpl, batch({ kode: "TOTL7" }), { sourceText }), label).toEqual({ ok: false, reason });
+    for (const [t, reason] of [["{jumlah sesi dari bagian 2}", "kolom_tidak_dikenal:jumlah sesi dari bagian 2"], ["{Warna}", "kolom_tidak_dikenal:Warna"], ["{Kuota}", "kolom_tidak_dikenal:Kuota"], ["{Fasilitas jenjang}", "kolom_tidak_dikenal:Fasilitas jenjang"]] as const) {
+      expect(renderBrief(`X ${t}`, batch({ kode: "TOTL4" }), { sourceText: tot.md }), t).toEqual({ ok: false, reason });
+    }
+    // tanpa baris jadwal (program tanpa harga): baris berpenanda bagian kartu dibuang seperti kolom jadwal
+    expect(renderBrief("Pendampingan.\nMateri: {jumlah unit dari bagian 2} unit", null, { sourceText: tot.md })).toEqual({ ok: true, text: "Pendampingan." });
+  });
+  it("D-54/G4I-20: brief kartu LAIN tidak berubah dengan/tanpa teks kartu (hasil identik)", () => {
+    const others = withBrief.filter((c) => c.f !== "kartu-TOT.md");
+    expect(others.length).toBeGreaterThan(3);
+    for (const { f, tpl, md } of others) expect(renderBrief(tpl, fullRow, { sourceText: md }), f).toEqual(renderBrief(tpl, fullRow));
   });
   it("kondisi menurut KODE: {TOTL6: \"…\"} hanya untuk baris ber-KODE itu", () => {
     expect(renderBrief('Materi {TOTL6: "plus bonus"} selesai', batch({ kode: "TOTL6" }))).toEqual({ ok: true, text: "Materi plus bonus selesai" });

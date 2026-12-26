@@ -32,13 +32,35 @@ export async function flagUnanswered(job: JobRef, reason: ReviewReason, detail: 
 }
 
 /**
+ * D-56 (26 Des 2026; G4R-03 butir b; ADR-0041 Tambahan): alasan pembatalan job `ai_reply` karena KONFIGURASI AI berubah saat pesan pelanggan menunggu. Pelanggan belum dijawab, AI tetap
+ * Aktif, dan tidak ada job baru untuk pesan itu ⇒ ditandai `tidak_terjawab_konfigurasi_berubah` (tanpa balasan, tanpa kirim ulang). Daftar EKSPLISIT; alasan lain tidak ditandai lewat jalur ini.
+ */
+export const CONFIG_CHANGE_CANCEL_REASONS = [
+  "fitur_mati", // flag `ai_answers` dimatikan
+  "versi_agent_berubah", // versi agent terbit berganti (diterbitkan ulang)
+  "agent_nonaktif", // agent dinonaktifkan / tanpa versi terbit
+  "agent_diganti", // penempatan agent pada channel berakhir atau diganti
+] as const;
+
+/**
+ * Pembatalan yang SENGAJA tidak ditandai (pelanggan sudah ditangani manusia/jawaban lain, bukan pesan yang layak diproses, atau sudah punya tanda/eskalasi sendiri). Dicatat untuk uji dan ADR;
+ * tidak dipakai sebagai logika (logika = daftar positif di atas + kill switch).
+ */
+export const INTENTIONAL_UNFLAGGED_CANCEL_REASONS = [
+  "ai_off", "versi_berubah", "admin_sudah_membalas", "sudah_dijawab", "digantikan_pesan_baru",
+  "tidak_layak:history", "tidak_layak:bukan_pesan_pelanggan", "tidak_layak:sebelum_batas", "tidak_layak:terlalu_lama", "tidak_layak:waktu_tidak_terbukti",
+] as const;
+
+/**
  * Alasan tinjau untuk akhir job `ai_reply` (status job + kategori galat/alasan), atau null bila akhir itu bukan "pelanggan belum dijawab" yang ditandai:
- * `belum_pasti` → kirim_belum_pasti · `gagal` kategori kill_switch → tidak_terjawab_kill_switch · `gagal` lain → kirim_gagal · `dibatalkan` `kill_switch*` → tidak_terjawab_kill_switch.
+ * `belum_pasti` → kirim_belum_pasti · `gagal` kategori kill_switch → tidak_terjawab_kill_switch · `gagal` lain → kirim_gagal · `dibatalkan` `kill_switch*` → tidak_terjawab_kill_switch ·
+ * `dibatalkan` alasan di `CONFIG_CHANGE_CANCEL_REASONS` → tidak_terjawab_konfigurasi_berubah (D-56).
  */
 export function reviewReasonForOutcome(status: string, category: string | null): ReviewReason | null {
   if (status === "belum_pasti") return REVIEW_REASON.kirimBelumPasti;
   if (status === "gagal") return category === "kill_switch" ? REVIEW_REASON.tidakTerjawabKillSwitch : REVIEW_REASON.kirimGagal;
   if (status === "dibatalkan" && category?.startsWith("kill_switch")) return REVIEW_REASON.tidakTerjawabKillSwitch;
+  if (status === "dibatalkan" && category && (CONFIG_CHANGE_CANCEL_REASONS as readonly string[]).includes(category)) return REVIEW_REASON.tidakTerjawabKonfigurasiBerubah;
   return null;
 }
 

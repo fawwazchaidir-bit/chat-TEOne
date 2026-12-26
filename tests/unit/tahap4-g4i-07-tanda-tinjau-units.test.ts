@@ -131,6 +131,7 @@ describe("@tahap-4 G4I-07 R05/R08: ADR-0041 memuat daftar alasan batal/tahan tan
   const reasons = new Set<string>();
   for (const m of pipeline.matchAll(/reason: "([a-z_]+)"/g)) reasons.add(m[1]!);
   for (const m of pipeline.matchAll(/cancelJob\(job, "([a-z_]+)"\)/g)) reasons.add(m[1]!);
+  for (const m of pipeline.matchAll(/cancelUnanswered\(job, "([a-z_]+)"\)/g)) reasons.add(m[1]!); // D-56: pembatalan karena konfigurasi kini lewat cancelUnanswered (ditandai); tetap wajib tercantum di ADR
   it("setiap alasan literal pada pipeline (reason: \"…\", cancelJob(job, \"…\")) tercantum di ADR (diekstrak dari kode, bukan daftar tulisan tangan)", () => {
     expect(reasons.size).toBeGreaterThanOrEqual(20);
     for (const r of ["jendela_tertutup", "koneksi_belum_dikonfigurasi", "meta_belum_dikonfigurasi", "tanpa_identitas_wa", "penerima_di_luar_daftar_uji", "sudah_dikirim_sebelumnya", "pesan_pemicu_tidak_ada", "ai_off", "admin_sudah_membalas", "sudah_dijawab", "digantikan_pesan_baru"]) expect(reasons.has(r), `kode memuat ${r}`).toBe(true);

@@ -82,10 +82,13 @@ describe("@tahap-4 G4I-03 pipeline: tanggal, persyaratan, dan lokasi tulisan mod
     const t = await turn(x, "Jadwal?", () => jawab(`${DASAR} Ujiannya 25 Februari 2099.`, KPK));
     expect(t.r).toMatchObject({ status: "ditahan", reason: "validasi:tanggal_tidak_sesuai" });
   });
-  it("tanggal yang DIKETIK pelanggan sendiri boleh diulang model (bukan fabrikasi)", async () => {
+  it("tanggal yang DIKETIK pelanggan sendiri BUKAN sumber sah (D-55, ADR-0044): model yang mengulangnya ditahan, 0 terkirim", async () => {
+    // ASERSI LAMA DIBALIK (D-55; ADR-0044 §7 butir 1): dulu `status: "selesai"` (ADR-0039 §6 "mengulang bukan mengarang"). Pemilik memutuskan tanggal ketikan pelanggan bukan sumber jadwal;
+    // kode tidak dapat membedakan "rencana pelanggan" dari "membenarkan jadwal", jadwal hanya dari baris terpilih ⇒ tahan → eskalasi.
     const x = await world();
     const t = await turn(x, "Kami rencanakan pelatihan 5 Maret 2099 untuk tim kami", () => jawab("Baik, Bapak/Ibu. Rencana 5 Maret 2099 kami catat."));
-    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(t.r).toMatchObject({ status: "ditahan", reason: "validasi:tanggal_tidak_sesuai" });
+    expect(answers()).toHaveLength(0);
   });
 
   it("PERSYARATAN: `sertakan_persyaratan=true` → baris persyaratan resmi dari Kartu Program disisipkan KODE (sebelum tautan); teks model tidak memuat isinya", async () => {
@@ -134,14 +137,16 @@ describe("@tahap-4 G4I-03 pipeline: tanggal, persyaratan, dan lokasi tulisan mod
     expect(t.r).toMatchObject({ status: "ditahan", reason: "validasi:lokasi_tidak_sesuai" });
     expect(answers()).toHaveLength(0);
   });
-  it("lokasi sah: kota baris terpilih, platform (Zoom), dan kota yang diketik pelanggan sendiri", async () => {
+  it("lokasi sah: kota baris terpilih dan platform (Zoom); kota yang diketik pelanggan sebagai LOKASI PELAKSANAAN ditahan (D-55)", async () => {
     const x = await world();
     const a = await turn(x, "Di mana pelatihannya?", () => jawab("Pelatihan di Bandung, dan juga via Zoom.", KPK));
     expect(a.r).toMatchObject({ status: "selesai" });
     await resetDb(); mock.reset();
     const y = await world();
+    // ASERSI LAMA DIBALIK (D-55; ADR-0044 §7 butir 2): dulu `status: "selesai"` (kota ketikan pelanggan = sumber tempat). Kini "Pelatihan di Surabaya" adalah lokasi pelaksanaan yang tidak ada di jadwal ⇒ tahan.
     const b = await turn(y, "Saya mau ikut pelatihan di Surabaya", () => jawab("Baik, Bapak/Ibu. Pelatihan di Surabaya kami catat."));
-    expect(b.r).toMatchObject({ status: "selesai" });
+    expect(b.r).toMatchObject({ status: "ditahan", reason: "validasi:lokasi_tidak_sesuai" });
+    expect(answers()).toHaveLength(0);
   });
 });
 

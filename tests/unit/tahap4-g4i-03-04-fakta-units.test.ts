@@ -188,6 +188,7 @@ describe("@tahap-4 G4I-03/04 balasan AI NYATA 8 Des 2026 (fixture) — 0 penahan
    * memicu aturan itu. Mereka BUKAN ditahan penjaga baru G4I-03/04; himpunan ini dikunci persis agar perubahan tak terlihat tidak lolos.
    */
   const DITAHAN_ATURAN_LAMA = new Set(["U19PROD", "U1-PHACCP", "U6-b2b-2", "U6-b2b-3"]);
+  // D-55 (ADR-0044): ketikan pelanggan kini hanya sumber kota ASAL (`customerOriginTexts`), bukan sumber tanggal/tempat pelaksanaan; fixture tetap lolos penuh dengan aturan baru.
   const customerTexts = ["Halo, saya mau tanya jadwal dan harga pelatihan", "Pt contoh uji, perusahaan jasa", "Pelatihan pelayanan prima di Jakarta", "Januari 2027, Jakarta", "Saya Andi dari Bekasi"];
   it("PENJAGA BARU (tautan bentuk apa pun, nominal non-Rp, klaim harga, tanggal, persyaratan, lokasi) meloloskan SEMUA tulisan model nyata dengan baris jadwal yang sesuai", () => {
     expect(BALASAN_NYATA_8_DES.length).toBeGreaterThanOrEqual(13);
@@ -202,13 +203,13 @@ describe("@tahap-4 G4I-03/04 balasan AI NYATA 8 Des 2026 (fixture) — 0 penahan
       expect(moneyMentionsIn(m.text), `${id} nominal non-Rp`).toEqual([]);
       expect(FREE_CLAIM_RE.test(m.text), `${id} klaim harga`).toBe(false);
       expect(containsRequirementClaim(m.text), `${id} persyaratan`).toBe(false);
-      expect(checkFacts(m.text, scope, { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES }), `${id} tanggal/tempat`).toEqual(ok);
+      expect(checkFacts(m.text, scope, { customerOriginTexts: customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES }), `${id} tanggal/tempat`).toEqual(ok);
     }
   });
   it("dengan batas gaya 3/40/2 dan TANPA opsi nama/known/alamat (seluruh penjaga lengkap): 10 dari 14 lolos penuh; 4 sisanya ditahan HANYA oleh aturan lama `pertanyaan_bertumpuk`, bukan oleh penjaga baru", () => {
     for (const b of BALASAN_NYATA_8_DES) {
       const rows = b.baris ? [BARIS_8_DES[b.baris] as GuardRow] : [];
-      const r = guardAnswer(b.teks, CFG, scopeOf(rows, rows.length > 0), { fakta: { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
+      const r = guardAnswer(b.teks, CFG, scopeOf(rows, rows.length > 0), { fakta: { customerOriginTexts: customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
       if (DITAHAN_ATURAN_LAMA.has(b.id)) expect(r, `${b.id}`).toMatchObject({ ok: false, rule: "pertanyaan_bertumpuk" });
       else expect(r, `${b.id} (${b.sumber})`).toEqual(ok);
     }
@@ -219,7 +220,7 @@ describe("@tahap-4 G4I-03/04 balasan AI NYATA 8 Des 2026 (fixture) — 0 penahan
     for (const b of BALASAN_NYATA_8_DES) {
       const rows = b.baris ? [BARIS_8_DES[b.baris] as GuardRow] : [];
       for (const opts of [{ nama: "Andi" }, { sertakanAlamat: true }, {}]) {
-        const r = guardAnswer(b.teks, PROD, scopeOf(rows, rows.length > 0), { ...opts, fakta: { customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
+        const r = guardAnswer(b.teks, PROD, scopeOf(rows, rows.length > 0), { ...opts, fakta: { customerOriginTexts: customerTexts, alamatKantor: ALAMAT_KANTOR_8_DES } });
         if (!r.ok) expect(FAKTA_BARU.has(r.rule), `${b.id} ditahan oleh aturan fakta baru: ${r.rule}`).toBe(false);
       }
     }

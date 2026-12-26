@@ -15,5 +15,14 @@ export const REVIEW_REASON = {
   kirimGagal: "kirim_gagal",
   /** G4I-07: hasil pengiriman jawaban AI TIDAK PASTI (timeout/jaringan/5xx/respons tanpa ID): pesan mungkin sudah terkirim atau belum; rekonsiliasi memutuskan, bukan pengiriman ulang. */
   kirimBelumPasti: "kirim_belum_pasti",
+  /**
+   * D-56 (G4R-03 butir b; ADR-0041 Tambahan 26 Des 2026): job jawaban AI dibatalkan karena konfigurasi AI berubah saat pesan pelanggan menunggu (flag `ai_answers` dimatikan, versi agent
+   * terbit berganti, agent dinonaktifkan, atau penempatan agent diganti). Pelanggan belum dijawab; tidak ada balasan dan tidak ada pengiriman ulang.
+   */
+  tidakTerjawabKonfigurasiBerubah: "tidak_terjawab_konfigurasi_berubah",
+  /** D-56 (G4R-03 butir a): Meta sempat MENERIMA jawaban AI (ada ID pesan), lalu webhook status `failed` datang. Pelanggan belum (pasti) menerima jawaban; tidak ada pengiriman ulang. */
+  kirimGagalSesudahDiterima: "kirim_gagal_sesudah_diterima",
+  /** D-56 (G4R-03 butir a): pesan pengantar eskalasi otomatis diterima Meta, lalu webhook status `failed` datang. Percakapan sudah dieskalasi (AI Off); pelanggan belum menerima pengantar. */
+  pengantarGagalSesudahDiterima: "pengantar_gagal_sesudah_diterima",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];

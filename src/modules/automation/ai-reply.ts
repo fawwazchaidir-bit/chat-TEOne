@@ -27,14 +27,14 @@ import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildContext, loadAgentRuntime, type AgentRuntime } from "./ai-context";
 import { decideReply } from "./ai-decide";
 import { AI_ACTOR, cancelJob, setJob, type Job } from "./job-util";
-import { flagAiReplyOutcome, flagUnanswered } from "./job-review";
+import { flagAiReplyOutcome, flagUnanswered, reviewReasonForOutcome } from "./job-review";
 import { escalateFromJob } from "./escalation";
 import type { ModelSummaryData } from "./escalation-summary";
 import { evaluateReplyLimit } from "./reply-limit";
 import { bumpGateRequests, revertGateRequest, saveCustomerFacts } from "./customer-facts";
 import { loadPendingBurst } from "./conversation-window";
 import { answerableCustomerMessage, classifyInbound, isPlatformNoticeShape, lampiranLabel } from "./inbound-kind";
-import { cardUnavailableReason } from "./card-commit-check";
+import { cardUnavailableReason, registrationClosedReason } from "./card-commit-check";
 
 export type AiReplyDeps = { provider?: AiProvider; now?: () => Date };
 type JobPayload = { agentId: string; agentVersionId: string; placementId: string; runId?: string };
@@ -181,11 +181,13 @@ const holdLampiran = (job: Job, jenis: string[], extra: Record<string, unknown> 
  * G4I-07 (ADR-0041): job `ai_reply` yang berakhir TANPA jawaban terkirim karena kill switch, kegagalan kirim, atau hasil kirim tidak pasti meninggalkan tanda "perlu ditinjau" pada percakapan
  * (alasan jelas; terlihat di filter inbox). Status AI TIDAK berubah dan TIDAK ada pengiriman ulang. Tanda tidak menimpa tanda lain dan hanya ditulis bila AI masih Aktif. Kegagalan menulis tanda
  * tidak boleh mengubah status job (hanya pelengkap) dan dicatat di audit (`error: true`) tanpa isi chat. Penandaan ada di `job-review.ts` (dipakai juga oleh penyapu `jobs.ts`; G4I07-R01).
- * Membatalkan job; bila sebabnya kill switch, pelanggan yang belum dijawab ditandai "perlu ditinjau".
+ * Membatalkan job; bila sebabnya kill switch (G4I-07) atau perubahan konfigurasi AI saat pesan menunggu (D-56, `CONFIG_CHANGE_CANCEL_REASONS`), pelanggan yang belum dijawab ditandai "perlu ditinjau".
  */
 async function cancelUnanswered(job: Job, reason: string) {
   const res = await cancelJob(job, reason);
   if (reason.startsWith("kill_switch")) await flagUnanswered(job, REVIEW_REASON.tidakTerjawabKillSwitch, reason);
+  // D-56 (G4R-03 b): konfigurasi AI berubah saat pesan menunggu (flag `ai_answers` mati, versi agent berganti, agent nonaktif/diganti) ⇒ tanda tinjau; tanpa balasan, tanpa kirim ulang.
+  else if (reviewReasonForOutcome("dibatalkan", reason) === REVIEW_REASON.tidakTerjawabKonfigurasiBerubah) await flagUnanswered(job, REVIEW_REASON.tidakTerjawabKonfigurasiBerubah, reason);
   return res;
 }
 
@@ -196,7 +198,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
   const now = () => (deps.now ? deps.now() : new Date());
   const p = job.payload as JobPayload;
   try {
-    if (!(await isFeatureEnabled("ai_answers"))) return await cancelJob(job, "fitur_mati");
+    if (!(await isFeatureEnabled("ai_answers"))) return await cancelUnanswered(job, "fitur_mati"); // D-56: ditandai
     // ── Sebelum model: pemeriksaan #1–#8 + D-29 (hasil usang tidak dibuat) ──
     const pre = await checkPreconditions(getDb(), job, p, false, now);
     if (!pre.ok) return pre.action === "tahan" ? await holdForAdmin(job, pre.reason) : await cancelUnanswered(job, pre.reason);
@@ -214,8 +216,8 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     if (await getOpenTrip()) return await cancelJob(job, "batas_biaya");
 
     const rt = await loadAgentRuntime(p.agentId);
-    if (!rt) return await cancelJob(job, "agent_nonaktif");
-    if (rt.versionId !== p.agentVersionId) return await cancelJob(job, "versi_agent_berubah");
+    if (!rt) return await cancelUnanswered(job, "agent_nonaktif"); // D-56: ditandai
+    if (rt.versionId !== p.agentVersionId) return await cancelUnanswered(job, "versi_agent_berubah"); // D-56: ditandai
     if (rt.configKind !== "v1") return await holdForAdmin(job, `konfigurasi_agent_${rt.configKind}`);
     const ctx = await buildContext(rt, pre.conv.id, now());
 
@@ -251,6 +253,11 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
         const why = await cardUnavailableReason(tx, rt.agentId, d.card);
         if (why) return { stop: { reason: `kartu_tidak_aktif:${why}`, action: "tahan", extra: { cardId: d.card.cardId, kartuVersi: d.card.versionNo } } };
       }
+      // G4R-02 (D-55; ADR-0044 §4.3): jawaban yang menyatakan pendaftaran masih dibuka ⇒ status buka dihitung ULANG oleh kode pada keadaan terbaru (jadwal ditutup / cut-off lewat sesudah keputusan) ⇒ tahan.
+      if (d.statusBuka) {
+        const closed = await registrationClosedReason(tx, d.statusBuka, now(), { allowSample: getEnv().APP_ENV !== "production" });
+        if (closed) return { stop: { reason: `status_pendaftaran_berubah:${closed}`, action: "tahan", extra: { program: d.statusBuka.kode } } };
+      }
       const key = `job-${job.id}`;
       const ins = await tx.insert(messages).values({ conversationId: chk.conv.id, channelId: chk.conv.channelId, direction: "keluar", source: "ai", type: "text", body: finalText, status: "diproses", idempotencyKey: key })
         .onConflictDoNothing({ target: messages.idempotencyKey }).returning({ id: messages.id });
@@ -272,7 +279,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       if (st.reason === "lampiran") return await holdLampiran(job, st.lampiran ?? ["jenis lain"], { runId: out.runId, titik: "komit" });
       // G4I-06 B1: data pelanggan yang tervalidasi (diketik pelanggan) disimpan walau jawaban ditahan karena kartu tidak sah, sejajar dengan jalur `d.kind === "tahan"` di atas (ADR-0036);
       // kegagalan menyimpan TIDAK boleh menghalangi eskalasi.
-      if (st.reason.startsWith("kartu_tidak_aktif:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
+      if (st.reason.startsWith("kartu_tidak_aktif:") || st.reason.startsWith("status_pendaftaran_berubah:")) await saveCustomerFacts(job.conversationId, d.facts ?? {}).catch(() => false);
       return st.action === "tahan" ? await holdForAdmin(job, st.reason, { runId: out.runId, ...st.extra }) : await cancelUnanswered(job, st.reason); // G4I-06 (kartu_tidak_aktif: extra) + G4I-07 (kill switch di titik komit ditandai)
     }
 

@@ -41,3 +41,22 @@ export function withoutBriefTemplate(text: string): string {
   if (!sp) return text;
   return [...lines.slice(0, sp.start), "(template brief disusun oleh sistem: set kirim_brief=true)", "", ...lines.slice(sp.end)].join("\n");
 }
+
+/**
+ * Isi bagian bernomor `n` kartu (`====` · `n. JUDUL` · `====` · isi · sampai `====` · `n+1. …`), sebagai daftar baris; null bila bagian tidak ada.
+ * Dipakai perender brief untuk penanda yang merujuk bagian kartu, mis. `{jumlah unit dari bagian 2}` pada kartu TOT (D-54, G4I-20; ADR-0023 tambahan 26 Des 2026).
+ * Hanya bagian PERTAMA bernomor itu yang dipakai; fungsi murni, linear.
+ */
+export function extractSectionLines(text: string | null | undefined, n: number): string[] | null {
+  if (!text || !Number.isInteger(n) || n < 1) return null;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const head = new RegExp(`^${n}\\.\\s`);
+  for (let i = 1; i < lines.length - 1; i++) {
+    if (!head.test(lines[i]!) || !RULE.test(lines[i - 1]!) || !RULE.test(lines[i + 1]!)) continue;
+    const start = i + 2;
+    let end = lines.length;
+    for (let j = start; j < lines.length - 1; j++) if (RULE.test(lines[j]!) && NEXT.test(lines[j + 1]!)) { end = j; break; }
+    return lines.slice(start, end);
+  }
+  return null;
+}

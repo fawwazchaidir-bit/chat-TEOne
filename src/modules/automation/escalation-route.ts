@@ -19,7 +19,7 @@ export function escalationReasonFor(reason: string): EscalationReason {
   if (reason === "tautan:jadwal_tidak_layak" || reason === "brief:jadwal_tidak_layak") return "waitlist";
   // G4I-06 (ADR-0040): kartu yang berubah selama model berjalan, dan baris jadwal yang berubah selama panggilan perbaikan gaya, SENGAJA `default` (pengantar netral): perubahannya bisa berupa
   // penutupan, tetapi juga harga/tautan/cut-off yang diubah atau penerbitan ulang; pengantar `waitlist` ("jadwal berikutnya belum tersedia") akan salah untuk kasus yang bukan penutupan.
-  if (reason.startsWith("kartu_tidak_aktif:") || reason === "jadwal_berubah_saat_perbaikan") return "default";
+  if (reason.startsWith("kartu_tidak_aktif:") || reason === "jadwal_berubah_saat_perbaikan" || reason.startsWith("status_pendaftaran_berubah:") || reason === "validasi:status_pendaftaran_tidak_sesuai") return "default"; // G4R-02 (ADR-0044): status buka berubah/tidak sah juga pengantar netral
   return "default";
 }
 
