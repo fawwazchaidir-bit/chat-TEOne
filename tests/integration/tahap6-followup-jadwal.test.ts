@@ -505,9 +505,16 @@ describe("@tahap-6 follow-up jadwal: alasan TANPA jadwal (reason persis; 0 jadwa
     const s = await seedRepliedConversation(w, { text: "stop", triggerAt: T, schedule: false });
     expect(await scheduleSeeded(s)).toEqual({ scheduleId: null, reason: "opt_out" });
     await setFollowUpOptOut(w.controller.ctx, s.conversationId, false);
+    // P108-1 (audit PR #108): `setFollowUpOptOut(..., false)` mencatat `opt_out_revoked_at` dengan JAM NYATA, sedangkan pesan uji memakai waktu SIMULASI (T + 60 menit). Pemindaian historis hanya menghitung pesan
+    // yang diterima SESUDAH pencabutan, jadi tanpa penyamaan jam tes ini lulus hanya bila jam nyata < T + 60 menit (10.30 WIB lulus, 13.00 WIB gagal). Pencabutan dipasang EKSPLISIT di antara pesan
+    // lama (T) dan pesan baru (T + 60): urutannya tetap sama pada jam mesin mana pun. Perilaku aplikasi tidak berubah; yang diperbaiki hanya penyiapan tes.
+    const REVOKED_AT = addMin(T, 30);
+    await ownerQuery("update follow_up_chat_controls set opt_out_revoked_at = $2 where conversation_id = $1", [s.conversationId, REVOKED_AT]);
+    expect(((await controlsOf(s.conversationId))!.opt_out_revoked_at as Date).getTime(), "pencabutan terpasang eksplisit di antara pesan lama dan baru").toBe(REVOKED_AT.getTime());
     const again = await seedRepliedConversation(w, { conversationId: s.conversationId, triggerAt: addMin(T, 60), text: "Stop." });
     expect({ scheduleId: again.scheduleId, reason: again.scheduleReason }).toEqual({ scheduleId: null, reason: "opt_out" });
     expect(await controlsOf(s.conversationId)).toMatchObject({ opt_out_source: "pelanggan", opt_out_message_id: again.triggerMessageId, opt_out_phrase: "stop" });
+    expect(((await controlsOf(s.conversationId))!.opt_out_revoked_at as Date).getTime(), "pencatatan ulang tidak menyentuh batas pencabutan").toBe(REVOKED_AT.getTime());
     expect(await scheduleOf(s.conversationId)).toEqual([]);
   });
 

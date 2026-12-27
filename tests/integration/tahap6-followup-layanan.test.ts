@@ -21,6 +21,7 @@
  * Pembatalan oleh peristiwa percakapan, kill switch, dan runner diuji di berkas lain (tahap6-followup-batal-*.test.ts, tahap6-followup-runner.test.ts); di sini hanya yang menjadi efek langsung fungsi admin.
  */
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/db/client";
 import { AppError } from "@/lib/errors";
@@ -36,7 +37,7 @@ import { addUserGrant, makeRole, makeUser } from "../helpers/fixtures";
 import { makeTeam } from "../helpers/inbox";
 import { enableFollowUp, q } from "../helpers/tahap6";
 import {
-  FU_TEXT_1, FU_TEXT_2, addFuText, addMin, auditHasNoChatText, convOf, ctxOf, dueOf, fuMessages, fuWorld, makeSuperCtx, makeTeamReady, recentLocalInstant, runAt, scheduleOf, scheduleRow,
+  FU_TEXT_1, FU_TEXT_2, addFuText, addMin, auditHasNoChatText, convOf, ctxOf, customerWebhook, dueOf, fuMessages, fuWorld, makeSuperCtx, makeTeamReady, recentLocalInstant, runAt, scheduleOf, scheduleRow,
   scheduleSeeded, seedRepliedConversation, setOrgTimezone, stepsOf, useFuHarness, type FuWorld, type SeedOpts,
 } from "../helpers/tahap6-followup";
 
@@ -1013,18 +1014,45 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
       expect(await controlsInconsistent()).toBe(0);
     });
 
-    it("opt-out admin serentak dengan pernyataan pelanggan (4 putaran): tepat satu pemenang, satu audit opt_out_set, sumber baris = pemenang, tanpa deadlock", async () => {
+    /**
+     * P108-2 (audit PR #108): `recordCustomerOptOut` dirancang dipanggil DENGAN baris percakapan sudah terkunci (`FOR UPDATE`) — kontrak `follow-up/hooks.ts`; jalur asli (ingest pesan pelanggan) mengunci percakapan lebih
+     * dulu. `setFollowUpOptOut` (admin) juga mengunci percakapan lebih dulu. Tes lama memanggil fungsi ini langsung TANPA kunci itu, sehingga urutan kunci tes terbalik terhadap admin dan memicu deadlock acak
+     * (diukur auditor: 6 dari 60 putaran; 0 dari 60 lewat jalur asli). Penjaga ini meniru hook: kunci percakapan, baru panggil fungsi. Yang diperbaiki hanya tes; kode produksi tidak berubah.
+     */
+    const customerOptOutAsHook = (conversationId: string, messageId: string) => getDb().transaction(async (tx) => {
+      await tx.execute(sql`select id from conversations where id = ${conversationId} for update`);
+      return recordCustomerOptOut(tx, { conversationId, messageId, phrase: "stop" });
+    });
+
+    it("opt-out admin serentak dengan pernyataan pelanggan (8 putaran; percakapan dikunci seperti hook ingest): tepat satu pemenang, satu audit opt_out_set, sumber baris = pemenang, tanpa deadlock", async () => {
       const w = await world();
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 8; round++) {
         const s = await seed(w, { schedule: false });
         const mark = await auditMark();
         const [adm, cus] = await Promise.all([
           setFollowUpOptOut(w.controller.ctx, s.conversationId, true),
-          getDb().transaction((tx) => recordCustomerOptOut(tx, { conversationId: s.conversationId, messageId: s.triggerMessageId, phrase: "stop" })),
+          customerOptOutAsHook(s.conversationId, s.triggerMessageId),
         ]);
         expect((adm.changed ? 1 : 0) + (cus.recorded ? 1 : 0), `putaran ${round}: tepat satu pemenang`).toBe(1);
         expect((await controlsRow(s.conversationId))?.opt_out_source, `putaran ${round}: sumber = pemenang`).toBe(adm.changed ? "admin" : "pelanggan");
         expect(await auditSince(mark, "follow_up.opt_out_set", s.conversationId), `putaran ${round}: satu audit`).toHaveLength(1);
+      }
+      expect(await controlsInconsistent()).toBe(0);
+    });
+
+    it("opt-out admin serentak dengan pesan \"stop\" pelanggan lewat WEBHOOK ASLI (6 putaran; jalur yang dipakai produksi): tepat satu pemenang, satu audit opt_out_set, sumber baris = pemenang, tanpa deadlock atau galat", async () => {
+      const w = await world();
+      for (let round = 0; round < 6; round++) {
+        const s = await seed(w, { schedule: false });
+        const mark = await auditMark();
+        const [adm] = await Promise.all([
+          setFollowUpOptOut(w.controller.ctx, s.conversationId, true),
+          customerWebhook(w, { from: s.customerId, text: "stop" }),
+        ]);
+        const row = await controlsRow(s.conversationId);
+        expect(row?.opt_out_source, `putaran ${round}: sumber = pemenang`).toBe(adm.changed ? "admin" : "pelanggan");
+        expect(await auditSince(mark, "follow_up.opt_out_set", s.conversationId), `putaran ${round}: satu audit`).toHaveLength(1);
+        expect(row?.opted_out_at, `putaran ${round}: opt-out tercatat`).toBeInstanceOf(Date);
       }
       expect(await controlsInconsistent()).toBe(0);
     });
