@@ -259,7 +259,7 @@ Untuk **sinkron** (GET), kegagalan tidak membuat pesan; kategori dipakai pada te
 | Izin sementara PR A | `template.view`, `template.sync`, `template.send` | PR C dapat menyusun ulang (ADR izin) |
 | Daftar komponen didukung | BODY posisional, HEADER TEXT ≤ 1 parameter, FOOTER statis, tombol QUICK_REPLY/PHONE_NUMBER/URL statis | kode (`analyzeTemplate`); fail-closed |
 | Pembuatan/pengajuan template dilakukan pemilik di Meta Business Manager | prompt §3 | — |
-| **Pemisahan flag** (revisi cakupan flag pada prompt Tahap 6 §1; D-31 sendiri tidak menyebut flag): template manual di balik `template_whatsapp`, follow-up otomatis di balik `follow_up`; keduanya default MATI | seperti §9 | **Menunggu pengesahan pemilik** di `docs/decisions.md` (§9.5); sampai itu, **ASUMSI** usulan pembangun atas masukan peninjauan PR #105, bukan keputusan final |
+| **Pemisahan flag** (revisi cakupan flag pada prompt Tahap 6 §1; D-31 sendiri tidak menyebut flag): template manual di balik `template_whatsapp`, follow-up otomatis di balik `follow_up`; keduanya default MATI | seperti §9 | **Diputuskan: D-62** (pemilik, 27 Des 2026; §9.5). Sebelumnya ASUMSI usulan pembangun atas masukan peninjauan PR #105 |
 
 ## 9. Pemisahan flag: `template_whatsapp` dan `follow_up` (revisi cakupan flag atas masukan peninjauan PR #105)
 
@@ -296,7 +296,8 @@ Kedua flag **independen**: menyalakan satu tidak menyalakan yang lain (masing-ma
 | mati | **menyala** | **Template tetap 404 `FEATURE_DISABLED`** (flag `follow_up` tidak membuka template). **Tidak ada efek:** kode follow-up belum ada di PR A, sehingga menyalakannya hanya mengubah nilai flag. Di staging tetap terikat D-50 butir (2) |
 | menyala | menyala | Template terbuka seperti baris kedua; `follow_up` belum berefek di PR A. Mulai PR B1, menyalakan `follow_up` akan mengaktifkan follow-up otomatis — di staging hanya setelah D-50 butir (2) terpenuhi, di production hanya dengan keputusan pemilik tertulis |
 
-### 9.5 Hubungan dengan D-31 dan prompt Tahap 6 §1: ini REVISI, belum disahkan
+### 9.5 Hubungan dengan D-31 dan prompt Tahap 6 §1: ini REVISI, disahkan D-62
+- **Pembaruan 27 Des 2026:** pemilik **mengesahkan** pemisahan ini sebagai **D-62** (`docs/decisions.md`), termasuk bahwa D-50 butir (2) berlaku untuk `follow_up`. Kalimat lain di ADR ini yang menyebutnya "ASUMSI" atau "menunggu pengesahan" menggambarkan keadaan sebelum D-62.
 - Prompt Tahap 6 §1 menulis: "D-31: go-live tanpa follow-up. **Seluruh fitur Tahap 6** berada di balik flag **`follow_up`**". Pemisahan di §9.2 **menyimpang dari kalimat itu** (cakupan flag), atas masukan peninjauan. Ini **revisi cakupan, bukan kepatuhan literal**; dokumen ini tidak menyebutnya "sesuai prompt".
 - **Maksud D-31 tetap terpenuhi:** go-live **tanpa follow-up** berarti flag `follow_up` tidak menyala. PR A tidak punya kode follow-up, dan `follow_up` tidak dipakai/tidak menyala.
 - **Menyalakan `template_whatsapp` di production tetap membutuhkan keputusan pemilik tertulis** — kalimat terakhir prompt §1 ("menyalakannya di production butuh keputusan pemilik tertulis") diterapkan juga pada flag baru ini.
