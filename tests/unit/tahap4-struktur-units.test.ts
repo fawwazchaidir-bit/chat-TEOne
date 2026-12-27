@@ -60,7 +60,8 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
   it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); ADR-0012: labels/pipelines (Tahap 5) kini sah; ADR-0045: templates (Tahap 6 PR A) kini sah; modul follow-up (Tahap 6 PR B) belum ada di src", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };
     // ADR-0045 (Tahap 6, PR A): direktori `templates` kini sah; `follow-up` tetap dilarang sampai PR B.
-    const hit = walk(path.join(root, "src")).filter((f) => /\/follow-up\//.test(f));
+    // Dipersempit di PR B1 (ADR-0046 §10): direktori `src/modules/follow-up/` kini sah (penjadwal); direktori `follow-up` di tempat lain (route, komponen, halaman: PR B2) tetap dilarang.
+    const hit = walk(path.join(root, "src")).filter((f) => /\/follow-up\//.test(f) && !/\/src\/modules\/follow-up\//.test(f));
     expect(hit).toEqual([]);
   });
 });

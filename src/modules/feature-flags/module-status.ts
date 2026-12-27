@@ -152,9 +152,9 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     module: "Follow-up otomatis (FU-1/FU-2)",
     stage: 6,
     flag: "follow_up",
-    status: "belum",
-    evidence: [],
-    note: "Penjadwal, pembatalan, dan opt-out follow-up belum dibuat (Tahap 6 PR B). Menyalakan flag follow_up di staging menunggu uji keselamatan nyata (D-50 butir 2); di production butuh keputusan pemilik tertulis (D-31).",
+    status: "dibuat",
+    evidence: ["src/modules/follow-up/schedule.ts", "src/modules/follow-up/runner.ts", "src/modules/follow-up/timing.ts", "drizzle/0024_tahap6_followup_penjadwal.sql"],
+    note: "Penjadwal FU-1/FU-2, aturan waktu, pembatalan, opt-out, jeda per chat, dan pemeriksaan ulang tepat sebelum kirim sudah dibuat (Tahap 6 PR B1) di balik flag follow_up yang mati. Tampilan (panel percakapan, halaman pengaturan, filter inbox) belum dibuat (PR B2); izin bertanda fitur belum menyala dan laporan Tahap 6 belum ada (PR C). Tes simulasi ditulis tetapi hasilnya belum dilaporkan, dan belum ada uji dengan Meta sungguhan. Menyalakan flag follow_up di staging menunggu uji keselamatan nyata (D-50 butir 2); di production butuh keputusan pemilik tertulis (D-31).",
   },
 ];
 

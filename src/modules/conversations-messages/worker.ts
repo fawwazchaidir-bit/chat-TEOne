@@ -126,7 +126,7 @@ export const kickProcessing = (): void => inlineKicker.kick();
 export const waitForKickIdle = (): Promise<void> => inlineKicker.idle();
 
 /** Pemeliharaan berkala: retensi payload (D-18 Diputuskan), rekonsiliasi hasil belum pasti, ulangi unduhan media tertunda. Hanya dipanggil oleh worker-loop (scripts/worker.ts). */
-export async function runMaintenance(): Promise<{ purged: number; reconciled: number; expired: number; mediaRetried: number; outbox: number; jobs: number; labelRuns: number }> {
+export async function runMaintenance(): Promise<{ purged: number; reconciled: number; expired: number; mediaRetried: number; outbox: number; jobs: number; labelRuns: number; followUps: number }> {
   const purged = await purgeRawPayloads();
   const rec = await reconcileUncertain(); // juga menandai `diproses` yang tertahan sebagai `belum_pasti` (G2-A06)
   const mediaRetried = await retryPendingMedia();
@@ -134,7 +134,13 @@ export async function runMaintenance(): Promise<{ purged: number; reconciled: nu
   const outbox = (await dispatchOutbox()).delivered;
   const { runDueAutomationJobs } = await import("@/modules/automation");
   const jobs = (await runDueAutomationJobs()).ran;
+  // Tahap 6 B1 (ADR-0046 §6): penjadwal follow-up (FU-1/FU-2) di siklus yang sama dengan job otomatisasi. Impor dinamis (tanpa siklus modul); tabel `follow_up_*` TIDAK memakai `automation_jobs`.
+  // Galat di sini tidak boleh menghentikan sisa pemeliharaan (label, dst.): ditelan dan dicatat tanpa isi chat. Flag `follow_up` mati ⇒ runner hanya membatalkan jadwal aktif (tidak ada pengiriman).
+  const followUps = await import("@/modules/follow-up/runner")
+    .then((m) => m.runDueFollowUps())
+    .then((s) => s.claimed)
+    .catch((e) => { console.error(`[worker] pemeliharaan follow-up gagal: ${safeErrorLabel(e)}`); return 0; });
   const { runPendingLabelRuns } = await import("@/modules/labels"); // Tahap 5: hasil label yang tertahan `menunggu` (proses mati setelah dicatat) diproses ulang; fitur mati ⇒ tidak melakukan apa pun
   const labelRuns = (await runPendingLabelRuns()).ran;
-  return { purged, reconciled: rec.resolved, expired: rec.expired, mediaRetried, outbox, jobs, labelRuns };
+  return { purged, reconciled: rec.resolved, expired: rec.expired, mediaRetried, outbox, jobs, labelRuns, followUps };
 }

@@ -58,10 +58,12 @@ describe("@tahap-1 arsitektur & kontrol statis", () => {
   });
 
   it("modul tahap berikutnya belum ada (jangan membangun fitur sebelum waktunya) — ADR-0004: whatsapp-adapter, contacts, conversations-messages kini sah (Tahap 2); ADR-0007/0008: inbox dan automation kini sah (Tahap 3); ADR-0045: `templates` kini sah (Tahap 6 PR A); yang masih dilarang: `follow-up` (Tahap 6 PR B)", () => {
-    // Larangan modul tahap yang belum dibangun TETAP; asersi di bawah memeriksa satu hal: tidak ada berkas dengan `follow-up` pada jalurnya di src (penjadwal follow-up = PR B Tahap 6, belum dibuat).
+    // Larangan modul tahap yang belum dibangun TETAP; asersi di bawah memeriksa satu hal: berkas dengan `follow-up` pada jalurnya di src HANYA boleh berada di `src/modules/follow-up/` (ADR-0046, Tahap 6 PR B1: penjadwal). Route API dan komponen UI follow-up (PR B2) belum dibuat dan TETAP dilarang di sini.
     // Sah sejak: `inbox`/`automation` (Tahap 3); ADR-0014 `program-cards`, ADR-0016 `knowledge`, ADR-0017 `ai-agents` (Tahap 4); ADR-0012 `labels`, `pipelines`, `reports` (Tahap 5).
     // ADR-0045 (Tahap 6, PR A): modul `templates` (AGENTS §5) dan route `.../templates/...` kini sah — `templates` TIDAK lagi dilarang. `follow-up` TETAP dilarang sampai PR B Tahap 6 (penjadwal); tes ini tidak dihapus, hanya dipersempit.
-    expect(srcFiles.some((f) => /follow-up/.test(rel(f)))).toBe(false);
+    // Dipersempit di PR B1 (ADR-0046 §10): sebelumnya SEMUA jalur `follow-up` dilarang; kini hanya modul `src/modules/follow-up/` yang sah. Jalur lain (route, komponen, halaman) tetap dilarang sampai PR B2.
+    expect(srcFiles.map(rel).filter((f) => /follow-up/.test(f) && !f.startsWith("src/modules/follow-up/"))).toEqual([]);
+    expect(srcFiles.some((f) => rel(f).startsWith("src/modules/follow-up/"))).toBe(true); // modul penjadwal memang ada (bukan asersi hampa)
   });
 
   it("semua route /api/v1 memakai pembungkus apiFull/apiSession/apiPublic (tidak ada handler tanpa pemeriksaan sesi)", () => {

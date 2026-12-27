@@ -15,13 +15,15 @@ import { getDb, type Executor } from "@/db/client";
 import { forbidden, notFound } from "@/lib/errors";
 import type { Ctx } from "@/modules/shared/context";
 
-export type ConvAction = "view" | "reply" | "note" | "ai" | "assign" | "transfer" | "label" | "label_view" | "pipeline" | "template";
+export type ConvAction = "view" | "reply" | "note" | "ai" | "assign" | "transfer" | "label" | "label_view" | "pipeline" | "template" | "followup";
 export const ACTION_PERMISSION: Record<ConvAction, string> = {
   view: "chat.view", reply: "chat.reply", note: "chat.note", ai: "ai.toggle", assign: "chat.assign", transfer: "chat.transfer",
   // Tahap 5 (ADR-0012): aksi TAMBAHAN (registri hanya bertambah) — label pada chat dan pembuatan data pipeline dari chat. Aturan akses pengalihan tim (kontrak inti #1) berlaku sama.
   label: "label.apply", label_view: "label.view", pipeline: "pipeline.create",
   // Tahap 6 (ADR-0045): kirim template manual dari percakapan. Aturan akses pengalihan tim (kontrak inti #1) berlaku sama.
   template: "template.send",
+  // Tahap 6 PR B1 (ADR-0047): jeda dan opt-out follow-up per chat. Aturan akses pengalihan tim (kontrak inti #1) berlaku sama.
+  followup: "followup.control",
 };
 
 let channelIdCache: { at: number; ids: string[] } | null = null;

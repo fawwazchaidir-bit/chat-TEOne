@@ -169,6 +169,13 @@
       "when": 1798276058920,
       "tag": "0023_tahap6_template_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798338617407,
+      "tag": "0024_tahap6_followup_penjadwal",
+      "breakpoints": true
     }
   ]
 }

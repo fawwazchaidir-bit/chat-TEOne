@@ -291,13 +291,13 @@ describe("@tahap-6 flag terpisah (v): bukti statis pada kode — follow_up tidak
     expect(calls.filter((f) => !f.startsWith("src/modules/follow-up/")), "pemanggil follow_up (keadaan PR A: tidak ada)").toEqual([]);
   });
 
-  it("literal \"follow_up\" di src/ hanya pada registri/ringkasan status flag dan registri kill switch (otomatisasi, mekanisme lain), atau di modul follow-up kelak — tidak di kode fitur template", () => {
-    const withLiteral = srcFiles.filter((f) => LIT.test(code(f))).filter((f) => !f.startsWith("src/modules/follow-up/")).sort();
-    expect(withLiteral).toEqual(["src/modules/feature-flags/index.ts", "src/modules/feature-flags/module-status.ts", "src/modules/kill-switch/index.ts"]);
-    // registri flag memuat kedua kunci terpisah; registri kill switch tetap memuat fitur otomatisasi `follow_up` dan `template_send` (tidak diubah)
+  it("registri: flag `follow_up` dan `template_whatsapp` terdaftar sebagai dua kunci; kill switch fitur otomatisasi `follow_up`/`template_send` tetap ada; berkas khusus template tidak memuat literal follow_up (sudah dijaga tes di atas)", () => {
+    // DIUBAH di PR B1 (ADR-0046 §10): sebelumnya tes ini mengunci DAFTAR TEPAT tiga berkas ber-literal "follow_up" (keadaan PR A, ketika follow_up belum dipakai kode apa pun). Sejak PR B1 literal itu sah muncul di
+    // skema/migrasi (nilai sumber pesan `follow_up`), modul follow-up, hook, alasan tinjau, dan pipeline AI; larangan yang TETAP berlaku (dan lebih tepat) adalah: tidak ada di berkas KHUSUS template (TEMPLATE_FILES).
     expect(code("src/modules/feature-flags/index.ts")).toMatch(/key: "template_whatsapp"/);
     expect(code("src/modules/feature-flags/index.ts")).toMatch(/key: "follow_up"/);
     expect(code("src/modules/kill-switch/index.ts")).toMatch(/key: "follow_up"/);
     expect(code("src/modules/kill-switch/index.ts")).toMatch(/key: "template_send"/);
+    for (const f of TEMPLATE_FILES) expect(code(f), f).not.toMatch(LIT);
   });
 });

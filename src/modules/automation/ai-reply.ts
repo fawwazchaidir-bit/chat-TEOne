@@ -87,9 +87,10 @@ async function checkPreconditions(ex: Executor, job: Job, p: JobPayload, lock: b
   }
   // 6 (sebelum "sudah dijawab" agar admin yang membalas dilaporkan sebagai ambil alih). G4I-01: balasan AI baru dihitung "menjawab" pesan ini bila KONTEKSNYA memuat pesan ini
   // (`coverageMessageId` ≥ pesan pemicu). Balasan tanpa catatan cakupan (data lama, pengantar eskalasi) dianggap menjawab, seperti sebelumnya. Kolom `covers` dihitung di SQL (presisi µs).
+  // Tahap 6 B1 (ADR-0046): follow-up otomatis (`follow_up`) BUKAN jawaban atas pesan pelanggan ⇒ tidak pernah `covers` (pembatalan follow-up lebih dulu terjadi bila pelanggan menulis, jadi ini penjaga berlapis).
   const later = (await ex.execute(sql`
     SELECT l.id, l.source,
-      (l.source <> 'ai' OR cov.id IS NULL OR (cov.received_at, cov.id) >= (SELECT t.received_at, t.id FROM messages t WHERE t.id = ${m.id})) AS covers
+      (l.source <> 'follow_up' AND (l.source <> 'ai' OR cov.id IS NULL OR (cov.received_at, cov.id) >= (SELECT t.received_at, t.id FROM messages t WHERE t.id = ${m.id}))) AS covers
     FROM messages l
     LEFT JOIN automation_jobs j ON j.outbound_message_id = l.id AND l.source = 'ai'
     LEFT JOIN messages cov ON cov.id = (CASE WHEN j.payload ->> 'coverageMessageId' ~ ${UUID_RE} THEN (j.payload ->> 'coverageMessageId')::uuid END)
@@ -231,7 +232,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
 
     // ── TITIK KOMIT: seluruh pemeriksaan diulang pada kondisi terbaru, percakapan dikunci, pesan dicatat dalam transaksi yang sama ──
     type Stop = { reason: string; action: "batal" | "tahan"; lampiran?: string[]; extra?: Record<string, unknown> };
-    type SendInfo = { messageId: string; to: string; conversationId: string; conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>; key: string };
+    type SendInfo = { messageId: string; to: string; conversationId: string; conn: NonNullable<Awaited<ReturnType<typeof getConnectionRow>>>; key: string; coverage: string };
     const decisionTx = await getDb().transaction(async (tx): Promise<{ stop: Stop; send?: undefined } | { send: SendInfo; stop?: undefined }> => {
       const chk = await checkPreconditions(tx, job, p, true, now);
       if (!chk.ok) return { stop: { reason: chk.reason, action: chk.action } };
@@ -271,7 +272,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
       await writeAudit(tx, { ...AI_ACTOR, action: "ai_reply.committed", objectType: "automation_job", objectId: job.id, metadata: {
         conversationId: chk.conv.id, runId: out.runId, coverageMessageId: coverage, agentId: rt.agentId, agentVersionId: rt.versionId, agentVersionNo: rt.versionNo, sources: ctx.sourceVersions, link: linkInfo, brief: briefInfo, repairRunId, ...(d.gate ? { gerbang: d.gate } : {}), checks: chk.passed, validasi: "lolos",
       } });
-      return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key } };
+      return { send: { messageId, to: chk.to, conversationId: chk.conv.id, conn: chk.conn, key, coverage } };
     });
     if (decisionTx.stop) {
       const st = decisionTx.stop;
@@ -284,7 +285,7 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     }
 
     // ── Panggilan Meta: tepat satu kali; kill switch diperiksa LAGI tepat sebelum kirim ──
-    const { messageId, to, conversationId, key, conn } = decisionTx.send!;
+    const { messageId, to, conversationId, key, conn, coverage: coverageMessageId } = decisionTx.send!;
     const res = await executeSend({
       messageId, channelId: job.channelId, conversationId, conn, to, kind: "text", text: finalText, idempotencyKey: key, actor: AI_ACTOR, auditObject: "automation",
       preSend: async () => ((await checkAutomation({ channelId: job.channelId, feature: job.feature, chatId: conversationId })).blocked ? "kill_switch" : null),
@@ -295,6 +296,13 @@ export async function runAiReplyJob(job: Job, deps: AiReplyDeps = {}): Promise<{
     await setJob(job.id, { status, statusReason: res.errorCategory ?? null });
     // G4I-07: kill switch tepat sebelum kirim, kirim ditolak/gagal, atau hasil tidak pasti ⇒ pelanggan belum (pasti) dijawab: tandai "perlu ditinjau" (tanpa retry, tanpa ubah status AI).
     await flagAiReplyOutcome(job, status, res.errorCategory ?? null, "pekerja");
+    // Tahap 6 B1 (ADR-0046 §5): HANYA sesudah jawaban AI benar-benar diterima penyedia (job `selesai`) jadwal follow-up (FU-1/FU-2) dibuat, event-driven tanpa backfill. Impor dinamis agar tidak ada siklus
+    // modul; flag `follow_up` mati ⇒ fungsi langsung keluar. Kegagalan membuat jadwal TIDAK boleh mengubah hasil job AI (status job sudah ditulis di atas): galat ditelan dan hanya dicatat tanpa isi chat.
+    if (status === "selesai") {
+      await import("@/modules/follow-up/schedule")
+        .then((m) => m.scheduleFollowUpAfterAiReply({ conversationId, coverageMessageId, replyMessageId: messageId }))
+        .catch((err) => console.error(`[ai-reply] jadwal follow-up gagal dibuat untuk job ${job.id}: ${safeErrorLabel(err)}`));
+    }
     return { status, reason: res.errorCategory ?? undefined };
   } catch (e) {
     // Tidak ada percobaan ulang buta. G4I07-R03: galat tak terduga dapat datang SESUDAH pesan jawaban dicatat (mis. galat DB pada `settle` setelah Meta menerima pesan, atau pada `setJob` pasca-kirim),

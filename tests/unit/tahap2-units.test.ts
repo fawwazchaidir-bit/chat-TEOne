@@ -253,6 +253,7 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
     // ADR-0014: `program-cards` kini sah (Tahap 4); ADR-0016: `knowledge`; ADR-0017: `ai-agents`. ADR-0012: label dan pipeline (Tahap 5).
     // ADR-0045 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); hanya `follow-up` yang tetap dilarang sampai PR B Tahap 6 (penjadwal).
-    expect(src.some((f) => /follow-up/.test(rel(f)))).toBe(false);
+    // Dipersempit di PR B1 (ADR-0046 §10): `follow-up` kini sah HANYA di `src/modules/follow-up/` (penjadwal); route/komponen/halaman follow-up (PR B2) tetap dilarang.
+    expect(src.map(rel).filter((f) => /follow-up/.test(f) && !f.startsWith("src/modules/follow-up/"))).toEqual([]);
   });
 });
