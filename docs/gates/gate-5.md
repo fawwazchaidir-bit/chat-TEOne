@@ -47,7 +47,7 @@ Jika LANJUT TERBATAS — bagian yang belum terbukti, PIC, tenggat:
 Jika TAHAN — syarat untuk gate ulang:
   -
 
-Tag yang dibuat    : belum (dibuat sesudah PR #79 di-merge: tahap-5-diterima-terbatas)
+Tag yang dibuat    : tahap-5-diterima-terbatas → e8bf5b1 (memuat #79, G5-06 #93, G5-07 #94), dibuat pemilik lewat GitHub Release (pre-release) 27 Des 2026; dicocokkan auditor dengan git ls-remote
 Backup titik-kembali: belum
 ```
 
