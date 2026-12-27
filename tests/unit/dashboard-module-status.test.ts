@@ -80,3 +80,117 @@ describe("@tahap-4 Beranda — status modul berbukti, tidak basi", () => {
     expect(s).not.toMatch(/Belum ada koneksi WhatsApp/);
   });
 });
+
+/**
+ * Flag Tahap 6 dipisah (masukan peninjauan PR #105): `template_whatsapp` (sinkron daftar + kirim template MANUAL) dan `follow_up` (follow-up OTOMATIS FU-1/FU-2) = DUA baris di Beranda.
+ * Asersi lama pada baris "Template & follow-up" (`row()` mencari flag `follow_up`) kini diterapkan pada baris template (flag `template_whatsapp`) atau pada kedua baris;
+ * perubahan tiap asersi dijelaskan di komentar masing-masing. Tidak ada asersi lama yang dihapus.
+ */
+describe("@tahap-6 Beranda — baris Template WhatsApp dan baris Follow-up otomatis jujur, terpisah (ADR-0045)", () => {
+  /** Baris template (dulu `row()` mencari flag `follow_up`; sejak flag dipisah = `template_whatsapp`). */
+  const row = () => MODULE_STATUS.find((m) => m.flag === "template_whatsapp");
+  /** Baris follow-up otomatis (flag `follow_up`): belum dibuat pada PR A. */
+  const fuRow = () => MODULE_STATUS.find((m) => m.flag === "follow_up");
+  const REPORT = "docs/reports/tahap-6.md";
+  const hasFollowUpModule = () => existsSync(path.join(root, "src/modules/follow-up"));
+  it("baris ada pada tahap 6 dan tahap 6 sudah menjadi tahap berjalan (kode template ada); gate 6 belum diputuskan ⇒ tidak ada klaim 'Terbukti nyata' (pada KEDUA baris)", () => {
+    expect(row()).toBeDefined();
+    expect(row()!.stage).toBe(6);
+    expect(fuRow()).toBeDefined(); // ditambah: baris follow-up otomatis terpisah
+    expect(fuRow()!.stage).toBe(6);
+    expect(CURRENT_STAGE).toBeGreaterThanOrEqual(6);
+    expect(GATE_DECISIONS.some((g) => g.gate === 6)).toBe(false);
+    expect(["nyata", "nyata_sebagian"]).not.toContain(row()!.status);
+    expect(["nyata", "nyata_sebagian"]).not.toContain(fuRow()!.status); // ditambah: baris follow-up pun tidak boleh mengklaim nyata
+  });
+  it("'Terbukti simulasi' menuntut laporan tertulis (docs/reports/tahap-6.md), bukan sekadar berkas tes: tanpa laporan statusnya hanya 'dibuat'/'belum'; dengan laporan baris boleh 'simulasi' hanya bila bukti baris MENUNJUK laporan itu (kedua baris)", () => {
+    const reportExists = existsSync(path.join(root, REPORT));
+    // Asersi lama untuk satu baris; kini dijalankan untuk baris template DAN baris follow-up otomatis.
+    for (const r of [row()!, fuRow()!]) {
+      if (r.status === "simulasi") {
+        expect(reportExists, `${r.module}: status 'simulasi' tanpa laporan Tahap 6`).toBe(true);
+        expect(r.evidence, `${r.module}: bukti baris 'simulasi' harus mencantumkan laporan`).toContain(REPORT);
+      } else {
+        expect(["dibuat", "belum"], `${r.module}: status ${r.status}`).toContain(r.status);
+      }
+      if (!reportExists) expect(["dibuat", "belum"], r.module).toContain(r.status); // kontras eksplisit: tanpa laporan tidak pernah naik
+    }
+  });
+  it("keterangan baris tidak basi terhadap modul follow-up: selama src/modules/follow-up belum ada, keterangan baris FOLLOW-UP menyatakan follow-up belum dibuat; begitu modulnya ada, bukti baris follow-up wajib menunjuk berkas di dalamnya dan keterangan tidak lagi menyatakan modulnya belum ada", () => {
+    // Asersi lama dipindah dari baris template ke baris follow-up otomatis: keterangan baris template kini tidak lagi membahas penjadwal (hanya menyebut pemisahan flag).
+    if (!hasFollowUpModule()) {
+      expect(fuRow()!.note).toMatch(/follow-up[^.]*belum dibuat/i);
+    } else {
+      expect(fuRow()!.evidence.some((e) => e.startsWith("src/modules/follow-up/")), "modul follow-up ada tetapi bukti baris follow-up belum menunjuknya").toBe(true);
+      expect(fuRow()!.note).not.toMatch(/(?:modul|kode) follow-up[^.]*belum (?:dibuat|ada)/i);
+    }
+  });
+  it("bukti baris menunjuk kode template yang benar-benar ada (bukan dokumen rencana)", () => {
+    expect(row()!.evidence.length).toBeGreaterThan(0);
+    for (const e of row()!.evidence) expect(existsSync(path.join(root, e)), e).toBe(true);
+    expect(row()!.evidence).toContain("src/modules/templates/service.ts");
+  });
+  it("(baru) dua baris terpisah dengan flag berbeda: template_whatsapp ≠ follow_up; baris template 'dibuat' (belum ada laporan Tahap 6), baris follow-up BUKAN dibuat/simulasi/nyata dan buktinya kosong selama modul follow-up belum ada", () => {
+    expect(row()).not.toBe(fuRow());
+    expect(row()!.flag).toBe("template_whatsapp");
+    expect(fuRow()!.flag).toBe("follow_up");
+    expect(MODULE_STATUS.filter((m) => m.flag === "template_whatsapp")).toHaveLength(1);
+    expect(MODULE_STATUS.filter((m) => m.flag === "follow_up")).toHaveLength(1);
+    expect(row()!.module).not.toBe(fuRow()!.module);
+    if (!existsSync(path.join(root, REPORT))) expect(row()!.status).toBe("dibuat"); // kode ada, laporan belum ada ⇒ tidak naik
+    expect(row()!.status).not.toBe("belum"); // kodenya ada
+    if (!hasFollowUpModule()) {
+      expect(fuRow()!.status).toBe("belum");
+      expect(fuRow()!.evidence).toEqual([]);
+      expect(["dibuat", "simulasi", "nyata", "nyata_sebagian"]).not.toContain(fuRow()!.status);
+    }
+  });
+  it("(baru) keterangan baris template menyebut pemisahannya dari follow_up (template diuji tanpa menyalakan follow-up otomatis); keterangan baris follow-up menyebut flag follow_up dan penguncian D-50", () => {
+    expect(row()!.note).toMatch(/template_whatsapp/);
+    expect(row()!.note).toMatch(/terpisah dari follow_up/);
+    expect(row()!.note).toMatch(/tanpa menyalakan follow-up otomatis/);
+    expect(fuRow()!.note).toMatch(/follow_up/);
+    expect(fuRow()!.note).toMatch(/D-50/);
+    expect(fuRow()!.note).toMatch(/belum dibuat/i);
+  });
+  it("kedua flag bawaan MATI: tidak ada migrasi, seed, skrip, atau konfigurasi deploy yang menyalakan `follow_up` maupun `template_whatsapp` (menyalakan = keputusan operator per lingkungan, D-31/D-50)", () => {
+    // Asersi lama hanya memeriksa `follow_up`; diperluas ke `template_whatsapp` (flag baru hasil pemisahan). Pemeriksaan per flag agar pesan galat menyebut flag yang bocor.
+    const dirs = ["drizzle", "db", "scripts", "deploy"];
+    const files: string[] = [];
+    const walkDir = (d: string) => { for (const e of readdirSync(path.join(root, d), { withFileTypes: true })) { const rel = `${d}/${e.name}`; if (e.isDirectory()) { if (e.name !== "node_modules" && e.name !== "meta") walkDir(rel); } else if (/\.(sql|ts|mjs|sh|yml|yaml|json|conf|env)$/.test(e.name) || !e.name.includes(".")) files.push(rel); } };
+    for (const d of dirs) if (existsSync(path.join(root, d))) walkDir(d);
+    files.push("docker-compose.yml", "Dockerfile");
+    expect(files.length, "pemindaian harus mencakup berkas nyata").toBeGreaterThan(2);
+    for (const flag of ["follow_up", "template_whatsapp"]) {
+      const hits = files.filter((f) => existsSync(path.join(root, f)) && read(f).includes(flag));
+      expect(hits, `flag ${flag} disebut/dinyalakan di berkas migrasi/seed/skrip/deploy`).toEqual([]);
+    }
+  });
+});
+
+describe("@tahap-6 Beranda — baris Tahap 5 tidak naik ke 'nyata' tanpa bukti nyata G5-02", () => {
+  const T5 = "Label, pipeline & laporan";
+  const row = () => MODULE_STATUS.find((m) => m.module === T5);
+  /** Berkas bukti uji NYATA Golden G6 / CCP 5.x (G5-02) yang di-commit pemilik/operator di docs/reports/bukti. Belum ada saat uji ini ditulis. */
+  const proof = () => readdirSync(path.join(root, "docs/reports/bukti")).filter((f) => /g5-02|gate-5-uji-nyata|golden-g6-nyata/i.test(f)).map((f) => `docs/reports/bukti/${f}`);
+  it("baris ada (Tahap 5, flag labels_pipelines) dan Gate 5 sudah diputuskan LANJUT TERBATAS — keputusan gate saja BUKAN bukti nyata (pemeriksaan umum 'tahap yang gatenya diputuskan' meloloskan 'nyata' tanpa bukti)", () => {
+    expect(row()).toBeDefined();
+    expect(row()).toMatchObject({ stage: 5, flag: "labels_pipelines" });
+    expect(GATE_DECISIONS.find((g) => g.gate === 5)?.decision).toBe("LANJUT TERBATAS");
+  });
+  it("selama berkas bukti nyata G5-02 belum ada, baris BUKAN 'nyata'/'nyata_sebagian' (dan tidak lebih tinggi dari 'simulasi'); bila bukti ada, status nyata wajib mencantumkan berkas itu di evidence", () => {
+    const p = proof();
+    if (p.length === 0) {
+      expect(["nyata", "nyata_sebagian"], `status ${row()!.status}`).not.toContain(row()!.status);
+      expect(["simulasi", "dibuat", "belum"]).toContain(row()!.status);
+    } else if (row()!.status === "nyata" || row()!.status === "nyata_sebagian") {
+      expect(p.some((f) => row()!.evidence.includes(f)), "status nyata tanpa merujuk berkas bukti G5-02").toBe(true);
+    } else {
+      expect(["simulasi", "dibuat", "belum"]).toContain(row()!.status);
+    }
+  });
+  it("keterangan baris Tahap 5 mengakui uji nyata belum dilakukan (G5-02) selama bukti nyata belum ada", () => {
+    if (proof().length === 0) expect(row()!.note).toMatch(/G5-02/);
+    else expect(row()!.note.length).toBeGreaterThan(0);
+  });
+});
