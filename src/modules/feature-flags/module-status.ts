@@ -34,8 +34,12 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
   { gate: 5, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
 ];
 
-/** Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4). */
-export const CURRENT_STAGE = 5;
+/**
+ * Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4).
+ * Dinaikkan ke 6 pada Tahap 6 PR A (ADR-0045): baris "Template WhatsApp (kirim manual)" kini "dibuat" (flag template_whatsapp) dan "Follow-up otomatis (FU-1/FU-2)" tetap "belum" (flag follow_up, terpisah), dan test Beranda mewajibkan
+ * tahap di atas CURRENT_STAGE berstatus "belum". Gate 6 belum diputuskan; kenaikan ini TIDAK menyatakan Tahap 5 atau Tahap 6 diterima.
+ */
+export const CURRENT_STAGE = 6;
 
 export type ModuleStatusRow = {
   module: string;
@@ -138,12 +142,20 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     note: "Terbukti simulasi: database nyata, browser, dan mock Meta (laporan Tahap 5; lembar pencocokan metrik). Uji nyata dengan nomor uji belum dilakukan (G5-02). Gate 5 LANJUT TERBATAS (24 Des 2026); flag tetap mati sampai G6 nyata.",
   },
   {
-    module: "Template & follow-up",
+    module: "Template WhatsApp (kirim manual)",
+    stage: 6,
+    flag: "template_whatsapp",
+    status: "dibuat",
+    evidence: ["src/modules/templates/service.ts", "src/modules/whatsapp-adapter/template-spec.ts", "drizzle/0023_tahap6_template_whatsapp.sql"],
+    note: "Sinkron daftar template per WABA dan kirim template manual dari inbox sudah ada kodenya (Tahap 6 PR A), di balik flag template_whatsapp yang mati; flag ini terpisah dari follow_up, sehingga template dapat diuji di staging tanpa menyalakan follow-up otomatis. Belum ada laporan Tahap 6 sebagai bukti: tes simulasi ditulis tetapi hasilnya belum dilaporkan, dan belum ada uji dengan Meta sungguhan. Gate 6 belum diputuskan.",
+  },
+  {
+    module: "Follow-up otomatis (FU-1/FU-2)",
     stage: 6,
     flag: "follow_up",
     status: "belum",
     evidence: [],
-    note: "Belum ada kode. Dikerjakan setelah Gate 5.",
+    note: "Penjadwal, pembatalan, dan opt-out follow-up belum dibuat (Tahap 6 PR B). Menyalakan flag follow_up di staging menunggu uji keselamatan nyata (D-50 butir 2); di production butuh keputusan pemilik tertulis (D-31).",
   },
 ];
 
