@@ -13,7 +13,7 @@ export async function resetDb() {
       ai_agents, ai_agent_versions, ai_agent_version_sources, ai_channel_agents, program_cards, program_card_versions, program_card_agents,
       knowledge_sources, knowledge_source_versions, knowledge_source_agents, program_batches, ai_budget_trips,
       labels, conversation_labels, conversation_label_events, label_rules, label_rule_versions, label_auto_runs,
-      pipelines, pipeline_statuses, pipeline_options, pipeline_items, pipeline_item_events RESTART IDENTITY CASCADE`);
+      pipelines, pipeline_statuses, pipeline_options, pipeline_items, pipeline_item_events, whatsapp_templates RESTART IDENTITY CASCADE`);
     // `org_settings` punya FK ke `channels` (notifikasi eskalasi, D-42): TRUNCATE ... CASCADE ikut mengosongkannya → semai ulang baris tunggal lalu kembalikan nilai bawaan.
     await c.query("INSERT INTO org_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING");
     await c.query(`UPDATE org_settings SET max_channels = 5, timezone = 'Asia/Jakarta', ai_reply_limit_per_hour = 20, escalation_notify_channel_id = NULL, escalation_notify_template = NULL,

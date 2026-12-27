@@ -18,7 +18,10 @@ export const FEATURE_FLAGS = [
   { key: "ai_answers", label: "Jawaban AI (pipeline jawab Tahap 4; mengirim ke pelanggan di channel yang ditempati agent)", stage: 4 },
   { key: "ai_simulation", label: "Simulasi AI (khusus uji; tidak pernah di production)", stage: 3 },
   { key: "labels_pipelines", label: "Label, pipeline & laporan", stage: 5 },
-  { key: "follow_up", label: "Template & follow-up", stage: 6 },
+  // Tahap 6 dipisah menjadi DUA flag (ADR-0045 §9, masukan peninjauan PR #105): template WhatsApp (sinkron daftar + kirim MANUAL oleh admin) boleh diuji di staging tanpa
+  // menyalakan follow-up OTOMATIS, yang tetap terkunci oleh D-50 butir (2) (uji keselamatan nyata dahulu). Keduanya default MATI.
+  { key: "template_whatsapp", label: "Template WhatsApp (sinkron daftar dari Meta dan kirim manual oleh admin; bukan otomatisasi)", stage: 6 },
+  { key: "follow_up", label: "Follow-up otomatis (FU-1/FU-2)", stage: 6 },
   { key: "sample_feature", label: "Contoh fitur (khusus uji mekanisme flag)", stage: 1 },
 ] as const;
 export type FeatureKey = (typeof FEATURE_FLAGS)[number]["key"];

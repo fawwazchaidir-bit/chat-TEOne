@@ -10,3 +10,4 @@ export * from "./connection";
 export * from "./history-sync";
 export * from "./webhook-log";
 export * from "./notify";
+export * from "./template-spec";
