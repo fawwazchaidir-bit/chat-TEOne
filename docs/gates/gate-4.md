@@ -81,7 +81,7 @@ Rekomendasi auditor: TAHAN (tidak berubah)
 
 KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
 Diputuskan oleh   : pemilik proyek          Tanggal: 24 Desember 2026
-Tag yang dibuat   : belum
+Tag yang dibuat   : belum pada 24 Des (dibuat 27 Des 2026, lihat keputusan audit ulang di bawah)
 Backup titik-kembali: belum
 ```
 
@@ -119,7 +119,7 @@ Rekomendasi auditor: LANJUT TERBATAS
 
 KEPUTUSAN: [ ] LANJUT   [x] LANJUT TERBATAS   [ ] TAHAN
 Diputuskan oleh   : pemilik proyek          Tanggal: 26 Desember 2026
-Tag yang dibuat   : belum
+Tag yang dibuat   : tahap-4-diterima-terbatas → e8bf5b1, dibuat pemilik lewat GitHub Release (pre-release) 27 Des 2026; dicocokkan auditor dengan git ls-remote
 Backup titik-kembali: belum
 ```
 

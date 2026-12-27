@@ -28,10 +28,9 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
   { gate: 1, decision: "LANJUT", date: "26 Nov 2026", tag: "tahap-1-diterima" },
   { gate: 2, decision: "LANJUT TERBATAS", date: "26 Nov 2026", tag: "tahap-2-diterima-terbatas" },
   { gate: 3, decision: "LANJUT TERBATAS", date: "3 Des 2026", tag: "tahap-3-diterima-terbatas" },
-  // Tag & backup titik-kembali Gate 4 belum dibuat (gate-4.md, 24 Des 2026).
-  { gate: 4, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
-  // Gate 5: keputusan pemilik 24 Des 2026 (gate-5.md); kode Tahap 5 menunggu merge PR #79, tag & backup belum dibuat.
-  { gate: 5, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: null },
+  // Tag Gate 4 dan 5 terbit 27 Des 2026 pada commit e8bf5b1 (GitHub Release, pre-release). Backup titik-kembali staging belum dibuat.
+  { gate: 4, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: "tahap-4-diterima-terbatas" },
+  { gate: 5, decision: "LANJUT TERBATAS", date: "24 Des 2026", tag: "tahap-5-diterima-terbatas" },
 ];
 
 /** Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4). */
