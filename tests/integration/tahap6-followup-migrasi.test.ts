@@ -10,6 +10,7 @@
  * Aturan yang ditegakkan database (bukan hanya aplikasi) diuji SATU PER SATU di sini: CHECK, unik (termasuk indeks unik parsial "satu jadwal aktif per percakapan"), FK tanpa CASCADE, nilai bawaan,
  * trigger append-only teks (juga bagi peran aplikasi), dan hak runtime peran aplikasi. Data SINTETIS bertanda CONTOH; tanpa nomor telepon berbentuk Indonesia; tanpa isi chat asli.
  * Status = DIRANCANG sebagai bukti simulasi (database uji nyata, data SINTETIS); hasil eksekusi dicatat di PR/laporan Tahap 6 oleh pembangun, BUKAN di berkas ini; BUKAN bukti Meta nyata.
+ * Bagian 4 di akhir berkas (P108-3): migrasi 0025 menaikkan DEFAULT kolom `optout_phrases` dari tiga ke 11 frasa dan memperbarui baris tunggal yang masih berisi tiga frasa lama; diuji pada snapshot 0000–0024 + satu baris sintetis.
  */
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
 import { closeDb } from "@/db/client";
+import { DEFAULT_SETTINGS } from "@/modules/follow-up/constants";
 import { runMigrations } from "../../scripts/migrate";
 import { ownerQuery, resetDb } from "../helpers/db";
 import { makeChannel } from "../helpers/fixtures";
@@ -445,8 +447,15 @@ describe("@tahap-6 migrasi 0024: follow_up_settings (singleton), follow_up_team_
 
   it("baris pengaturan bawaan: 480–1290 (08.00–21.30), FU-1 = 120 menit, frasa opt-out bawaan, tanpa pembaruan oleh siapa pun; `id` bawaan 1", async () => {
     const [r] = await q("insert into follow_up_settings default values returning *");
-    expect(r).toMatchObject({ id: 1, send_start_minute: 480, send_end_minute: 1290, fu1_offset_minutes: 120, optout_phrases: ["stop", "berhenti", "jangan kirim lagi"], updated_by: null });
+    expect(r).toMatchObject({ id: 1, send_start_minute: 480, send_end_minute: 1290, fu1_offset_minutes: 120, optout_phrases: [...DEFAULT_SETTINGS.optOutPhrases], updated_by: null });
     expect(r.updated_at).toBeInstanceOf(Date);
+  });
+
+  it("P108-3: DEFAULT kolom `optout_phrases` pada DATABASE NYATA (setelah semua migrasi, termasuk 0025) = 11 frasa = `DEFAULT_SETTINGS.optOutPhrases` (isi DAN urutan): tiga frasa awal D-61 tetap di depan, delapan frasa P108-3 sesudahnya", async () => {
+    const [r] = await q("insert into follow_up_settings default values returning optout_phrases");
+    expect(r.optout_phrases, "default kolom harus sama dengan konstanta kode (dua salinan: constants.ts dan src/db/schema.ts; migrasi 0025 menaikkannya dari tiga frasa)").toEqual([...DEFAULT_SETTINGS.optOutPhrases]);
+    expect(r.optout_phrases).toHaveLength(11);
+    expect((r.optout_phrases as string[]).slice(0, 3), "urutan tiga frasa awal tidak berubah").toEqual(["stop", "berhenti", "jangan kirim lagi"]);
   });
 
   it("singleton: baris kedua (id = 1 lagi) ditolak kunci primer; id selain 1 ditolak CHECK `follow_up_settings_singleton`", async () => {
@@ -930,5 +939,63 @@ describe("@tahap-6 migrasi 0024: snapshot data contoh SEBAGIAN (tabel di SEEDED)
     await adm.connect();
     await adm.query(`DROP DATABASE IF EXISTS ${SNAP} WITH (FORCE)`);
     await adm.end();
+  }, 180_000);
+});
+
+/* ═══════════════════════════ 4. Migrasi 0025 (P108-3): daftar frasa opt-out bawaan 3 → 11 pada data yang sudah ada ═══════════════════════════ */
+
+describe("@tahap-6 migrasi 0025 (P108-3): baris tunggal `follow_up_settings` yang MASIH berisi tiga frasa lama naik ke 11 frasa bawaan; yang sudah diubah admin tidak disentuh; tanpa baris tetap tanpa baris", () => {
+  const OLD_THREE = ["stop", "berhenti", "jangan kirim lagi"];
+
+  /**
+   * Database baru pada skema 0000–0024 (jurnal disaring `idx <= 24`), opsional ditanami SATU baris `follow_up_settings` berisi `seedPhrases` (data sintetis), lalu SELURUH jurnal diterapkan lewat jalur operasional
+   * (`runMigrations`, yang juga menerapkan 0025). Mengembalikan daftar frasa tiap baris `follow_up_settings` sesudah migrasi. Memakai nama database `SNAP` yang sama dengan uji snapshot di atas (dibuang `afterAll`).
+   */
+  async function upgradedSettings(seedPhrases: string[] | null): Promise<string[][]> {
+    const admin = new Client({ connectionString: TEST_ADMIN_URL });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS ${SNAP} WITH (FORCE)`);
+    await admin.query(`CREATE DATABASE ${SNAP} OWNER teone_owner`);
+    await admin.end();
+    const sup = new Client({ connectionString: TEST_ADMIN_URL.replace(/\/[^/]*$/, `/${SNAP}`) });
+    await sup.connect();
+    await sup.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC; ALTER SCHEMA public OWNER TO teone_owner; GRANT USAGE ON SCHEMA public TO teone_app;");
+    await sup.end();
+
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "teone-mig25-"));
+    try {
+      mkdirSync(path.join(tmp, "meta"), { recursive: true });
+      const upTo24 = { ...JOURNAL, entries: JOURNAL.entries.filter((e) => e.idx <= 24) };
+      expect(upTo24.entries).toHaveLength(25);
+      expect(upTo24.entries[24]?.tag).toBe(TAG); // migrasi terakhir sebelum 0025 adalah 0024
+      writeFileSync(path.join(tmp, "meta/_journal.json"), JSON.stringify(upTo24));
+      for (const e of upTo24.entries) cpSync(path.join(root, `drizzle/${e.tag}.sql`), path.join(tmp, `${e.tag}.sql`));
+      const pool = new Pool({ connectionString: url("teone_owner", "owner_test_pw"), max: 1 });
+      await migrate(drizzle(pool), { migrationsFolder: tmp });
+      await pool.query(read("db/grants.sql"));
+      if (seedPhrases !== null) await pool.query("insert into follow_up_settings(id, optout_phrases) values (1, $1::text[])", [seedPhrases]);
+      await pool.end();
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+
+    await runMigrations(url("teone_owner", "owner_test_pw"), { quiet: true }); // menerapkan 0025 (dan semua yang sesudahnya) pada data yang sudah ada
+    const o = new Client({ connectionString: url("teone_owner", "owner_test_pw") });
+    await o.connect();
+    try {
+      expect((await o.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n, "seluruh jurnal terterap").toBe(JOURNAL.entries.length);
+      expect(JOURNAL.entries.length, "0025 harus sudah ada di jurnal").toBeGreaterThanOrEqual(26);
+      return (await o.query("select optout_phrases from follow_up_settings order by id")).rows.map((r) => r.optout_phrases as string[]);
+    } finally { await o.end(); }
+  }
+
+  it.each([
+    ["baris berisi TEPAT tiga frasa lama ⇒ diperbarui menjadi 11 frasa bawaan (urutan = DEFAULT_SETTINGS)", OLD_THREE, [...DEFAULT_SETTINGS.optOutPhrases]],
+    ["baris yang sudah diubah admin (daftar kustom) ⇒ tidak disentuh", ["selesai", "cukup ya"], ["selesai", "cukup ya"]],
+    ["baris berisi tiga frasa lama ditambah satu frasa admin ⇒ tidak disentuh", [...OLD_THREE, "selesai"], [...OLD_THREE, "selesai"]],
+  ] as [string, string[], string[]][])("%s", async (_label, seeded, expected) => {
+    expect(await upgradedSettings(seeded)).toEqual([expected]);
+  }, 180_000);
+
+  it("tanpa baris pengaturan ⇒ tetap TANPA baris sesudah migrasi (migrasi tidak menyisipkan data; baris belum ada = nilai bawaan kode)", async () => {
+    expect(await upgradedSettings(null)).toEqual([]);
   }, 180_000);
 });

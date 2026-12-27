@@ -1,0 +1,5 @@
+ALTER TABLE "follow_up_settings" ALTER COLUMN "optout_phrases" SET DEFAULT ARRAY['stop','berhenti','jangan kirim lagi','stop kirim pesan','jangan hubungi saya lagi','jangan chat saya lagi','berhenti menghubungi saya','jgn kirim lagi','unsubscribe','stop promosi','berhenti kirim wa']::text[];
+--> statement-breakpoint
+-- P108-3 (audit PR #108): baris singleton yang MASIH berisi tepat tiga frasa bawaan lama (bukan hasil penyuntingan admin) ikut naik ke daftar bawaan baru.
+-- Baris yang sudah diubah admin tidak disentuh; tanpa baris tidak ada yang disisipkan (baris belum ada = nilai bawaan kode). Migrasi hanya maju (AGENTS §10.3).
+UPDATE "follow_up_settings" SET "optout_phrases" = ARRAY['stop','berhenti','jangan kirim lagi','stop kirim pesan','jangan hubungi saya lagi','jangan chat saya lagi','berhenti menghubungi saya','jgn kirim lagi','unsubscribe','stop promosi','berhenti kirim wa']::text[], "updated_at" = now() WHERE "optout_phrases" = ARRAY['stop','berhenti','jangan kirim lagi']::text[];

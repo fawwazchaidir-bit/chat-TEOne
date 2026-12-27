@@ -80,6 +80,34 @@ export function isPlatformNotice(rawType: string | null | undefined): boolean {
   return (PLATFORM_NOTICE_RAW_TYPES as readonly string[]).includes((rawType ?? "").toLowerCase());
 }
 
+/**
+ * P108-4 (audit PR #108; ADR-0047 §3b): `type` pesan Meta yang berasal dari penekanan TOMBOL pada pesan kita — tombol balasan cepat template (`button`) dan balasan interaktif
+ * (`interactive`: `button_reply`/`list_reply`). Pesan tetap disimpan sebagai `type` = `unsupported` (klasifikasi AI D-51 dan semua keputusan berbasis `type`/`raw_type` TIDAK berubah:
+ * tombol tetap diteruskan ke tim sebagai lampiran, tidak pernah dijawab model), tetapi TEKS tombolnya kini dibaca ke `MessageFragment.text` agar tersimpan di `messages.body` dan
+ * dapat dikenali sebagai permintaan berhenti ("Stop", "Berhenti") oleh hook follow-up serta pemindaian historisnya. Tanpa ini, pelanggan yang menekan "Berhenti" tetap menerima follow-up.
+ * Daftar ini juga disalin (dijaga satu tes) oleh `follow-up/hooks.ts` dan `labels/auto.ts`, yang dilarang mengimpor modul ini (batas arsitektur: berkas hook hanya mengimpor berkas ringan modulnya sendiri; modul label tidak boleh mengimpor whatsapp-adapter).
+ */
+export const QUICK_REPLY_RAW_TYPES = ["button", "interactive"] as const;
+/** Batas panjang teks tombol yang disimpan (karakter, bukan unit UTF-16): teks tombol template Meta jauh lebih pendek; pangkas menolak masukan abnormal. */
+export const QUICK_REPLY_TEXT_MAX = 200;
+
+/**
+ * Teks yang DITAMPILKAN pada tombol yang ditekan pelanggan — BUKAN `payload`/`id` (pengenal buatan pengembang template, bisa berupa kode internal) dan BUKAN `description` baris daftar.
+ * ASUMSI (BELUM teramati pada akun nyata; bentuk dari dokumentasi Cloud API sebagai sumber sekunder, belum ada fixture nyata di repo):
+ *   button      → `{ type: "button", button: { payload, text } }`                                     → `button.text`
+ *   interactive → `{ type: "interactive", interactive: { type: "button_reply", button_reply: { id, title } } }` → `button_reply.title`
+ *   interactive → `{ type: "interactive", interactive: { type: "list_reply", list_reply: { id, title, description } } }` → `list_reply.title`
+ * Judul dibaca dari objek `button_reply`/`list_reply` yang ADA tanpa bergantung pada nilai `interactive.type` (kesalahan terburuk adalah gagal mengenali permintaan berhenti, bukan salah mengenali),
+ * dan jenis interaktif lain (mis. `nfm_reply`) tidak punya judul ⇒ `null`. Di-trim, dipangkas ke `QUICK_REPLY_TEXT_MAX` karakter, kosong ⇒ `null`.
+ */
+function quickReplyText(rawType: string, m: Obj): string | null {
+  const raw = rawType === "button"
+    ? str(obj(m.button).text)
+    : (() => { const i = obj(m.interactive); return str(obj(i.button_reply).title) ?? str(obj(i.list_reply).title); })();
+  const t = raw?.trim() ?? "";
+  return t ? Array.from(t).slice(0, QUICK_REPLY_TEXT_MAX).join("") : null;
+}
+
 function parseMessage(m: Obj): MessageFragment | null {
   const id = str(m.id);
   if (!id) return null;
@@ -87,9 +115,12 @@ function parseMessage(m: Obj): MessageFragment | null {
   let type: MessageFragment["type"] = "unsupported";
   let text: string | null = null;
   let media: InboundMedia | null = null;
+  const rawLower = rawType.toLowerCase();
   if (rawType === "text") {
     type = "text";
     text = str(obj(m.text).body);
+  } else if ((QUICK_REPLY_RAW_TYPES as readonly string[]).includes(rawLower)) {
+    text = quickReplyText(rawLower, m); // `type` tetap "unsupported" (P108-4; D-51 tidak berubah)
   } else if (rawType === "image" || rawType === "document") {
     const x = obj(m[rawType]);
     const mediaId = str(x.id);

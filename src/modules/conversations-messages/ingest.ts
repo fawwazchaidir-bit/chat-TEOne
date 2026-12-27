@@ -163,7 +163,9 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
       // dari kontrak #3). Dipanggil di transaksi ingest yang sama SESUDAH `touchConversation` supaya baris percakapan sudah terkunci (urutan kunci: percakapan → jadwal;
       // titik komit runner memakai urutan yang sama). Pemberitahuan platform (D-57) sudah keluar di atas dan history/echo/duplikat tidak sampai di sini. Pesan teks yang
       // cocok frasa opt-out (D-61) dicatat sebagai opt-out di dalam hook. Tanpa jadwal aktif: satu UPDATE yang tidak mengenai baris.
-      await onCustomerMessageIngested(tx, { conversationId, messageId: r.id, type: r.type, body: m.text ?? m.media?.caption ?? null, now });
+      // P108-4: `rawType` ikut diteruskan agar teks TOMBOL balasan cepat template (`button`/`interactive`; type tetap `unsupported`) dapat dikenali sebagai opt-out. Satu-satunya pemanggil hook ini,
+      // sehingga klasifikasi ulang history→langsung (G2-A03) juga lewat sini dengan `rawType` yang sama.
+      await onCustomerMessageIngested(tx, { conversationId, messageId: r.id, type: r.type, rawType: m.rawType, body: m.text ?? m.media?.caption ?? null, now });
       const after: (() => Promise<void>)[] = [];
       if (r.inserted && m.referral) {
         await tx.insert(leadSources).values({ conversationId, messageId: r.id, channelId, sourceType: m.referral.sourceType, sourceId: m.referral.sourceId, sourceUrl: m.referral.sourceUrl, headline: m.referral.headline, clickId: m.referral.clickId }).onConflictDoNothing();

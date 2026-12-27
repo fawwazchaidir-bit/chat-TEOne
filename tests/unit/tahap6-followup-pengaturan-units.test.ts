@@ -8,7 +8,7 @@
  * STATUS: DIRANCANG sebagai bukti simulasi (fungsi murni); hasil eksekusi dicatat di PR/laporan Tahap 6 (belum dijalankan oleh penulis tes ini). Data SINTETIS; tanpa data pelanggan dan tanpa nomor telepon.
  * Perilaku dengan database nyata (izin per channel, pengalihan tim, gerbang flag, audit): tests/integration/tahap6-followup-layanan.test.ts.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACTION_PERMISSION } from "@/modules/conversations-messages/access";
@@ -22,7 +22,10 @@ const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const g = (permission: string, scopeAll: boolean, channelIds: string[] = []) => ({ permission, scopeAll, channelIds });
 
-/** Pengaturan berlaku bawaan (D-58, D-59, D-61) sebagai titik awal patch. */
+/**
+ * Pengaturan berlaku sebagai titik awal patch. FIXTURE MANDIRI: sengaja BUKAN `DEFAULT_SETTINGS` (tiga frasa, seperti bawaan lama D-61) supaya uji validator tidak ikut berubah bila daftar bawaan berubah.
+ * Daftar bawaan yang SEBENARNYA (11 frasa sejak P108-3) dijaga oleh tes `DEFAULT_SETTINGS = …` di bawah, tes skema/migrasi di bagian yang sama, dan tests/unit/tahap6-followup-optout-units.test.ts.
+ */
 const current = (): FollowUpSettings => ({
   sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta",
 });
@@ -38,15 +41,22 @@ const mergedOf = (patch: unknown, cur: FollowUpSettings = current()): FollowUpSe
 };
 
 describe("@tahap-6 pengaturan follow-up: nilai bawaan dan batas", () => {
-  it("DEFAULT_SETTINGS = keputusan pemilik: jam kirim 08.00–21.30 (D-59), FU-1 T+2 jam (D-58), tiga frasa opt-out (D-61), zona Asia/Jakarta; margin akhir jam kirim 5 menit", () => {
+  // DIUBAH (P108-3): judul "tiga frasa opt-out" dan asersi lama `toEqual(["stop", "berhenti", "jangan kirim lagi"])` menjadi 11 frasa karena daftar bawaan memang diperluas atas perintah pemilik.
+  it("DEFAULT_SETTINGS = keputusan pemilik: jam kirim 08.00–21.30 (D-59), FU-1 T+2 jam (D-58), 11 frasa opt-out (D-61: tiga frasa awal + delapan frasa P108-3 = D-66), zona Asia/Jakarta; margin akhir jam kirim 5 menit", () => {
     expect(DEFAULT_SETTINGS.sendStartMinute).toBe(8 * 60);
     expect(DEFAULT_SETTINGS.sendEndMinute).toBe(21 * 60 + 30);
     expect(DEFAULT_SETTINGS.fu1OffsetMinutes).toBe(120);
-    expect([...DEFAULT_SETTINGS.optOutPhrases]).toEqual(["stop", "berhenti", "jangan kirim lagi"]);
+    expect([...DEFAULT_SETTINGS.optOutPhrases]).toEqual([
+      "stop", "berhenti", "jangan kirim lagi",
+      "stop kirim pesan", "jangan hubungi saya lagi", "jangan chat saya lagi", "berhenti menghubungi saya", "jgn kirim lagi", "unsubscribe", "stop promosi", "berhenti kirim wa",
+    ]);
     expect(DEFAULT_SETTINGS.timezone).toBe("Asia/Jakarta");
     expect(SEND_END_MARGIN_MIN).toBe(5);
     // bawaan itu sendiri sah menurut validator: patch yang sama dengan nilai berlaku diterima dan hasilnya sama (tanpa perubahan nyata)
     expect(mergedOf({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120 })).toEqual(current());
+    // P108-3: admin dapat menyimpan daftar bawaan APA ADANYA lewat validator (11 frasa ≤ 30; tiap frasa 2–40 karakter; unik; sudah ternormalisasi ⇒ tersimpan sama persis)
+    expect(problemsOf({ optOutPhrases: [...DEFAULT_SETTINGS.optOutPhrases] })).toEqual([]);
+    expect(mergedOf({ optOutPhrases: [...DEFAULT_SETTINGS.optOutPhrases] }).optOutPhrases).toEqual([...DEFAULT_SETTINGS.optOutPhrases]);
   });
 
   it("SETTINGS_LIMITS persis: jam mulai 0–1439, jam berakhir 1–1440, FU-1 15–1320 menit, 1–30 frasa @ 2–40 karakter", () => {
@@ -61,7 +71,32 @@ describe("@tahap-6 pengaturan follow-up: nilai bawaan dan batas", () => {
     expect(sql).toMatch(new RegExp(`"send_start_minute" integer DEFAULT ${DEFAULT_SETTINGS.sendStartMinute} NOT NULL`));
     expect(sql).toMatch(new RegExp(`"send_end_minute" integer DEFAULT ${DEFAULT_SETTINGS.sendEndMinute} NOT NULL`));
     expect(sql).toMatch(new RegExp(`"fu1_offset_minutes" integer DEFAULT ${DEFAULT_SETTINGS.fu1OffsetMinutes} NOT NULL`));
-    expect(sql).toContain("ARRAY['stop','berhenti','jangan kirim lagi']::text[]"); // frasa bawaan kolom = DEFAULT_SETTINGS.optOutPhrases
+    // 0024 adalah RIWAYAT (migrasi tidak ditulis ulang): default kolom saat dibuat = tiga frasa awal D-61. Default SAAT INI (11 frasa, P108-3) dijaga dua tes berikut dan tes migrasi pada database nyata.
+    expect(sql).toContain("ARRAY['stop','berhenti','jangan kirim lagi']::text[]");
+  });
+
+  /** Isi literal `ARRAY['a','b',…]` (tanpa kurung siku) → daftar teks; gagal bila ada isi selain literal teks dipisah koma. */
+  const arrayItems = (body: string): string[] => {
+    expect(body.replace(/'[^']*'/g, "").replace(/[,\s]/g, ""), "isi ARRAY[...] hanya literal teks dipisah koma").toBe("");
+    return [...body.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
+  };
+
+  it("P108-3: DEFAULT kolom `optout_phrases` di skema Drizzle (src/db/schema.ts) = DEFAULT_SETTINGS.optOutPhrases, isi DAN urutan (dua salinan; skema tidak mengimpor modul, jadi kesamaannya dijaga tes ini)", () => {
+    const schema = readFileSync(path.join(root, "src/db/schema.ts"), "utf8");
+    const defs = [...schema.matchAll(/text\("optout_phrases"\)\.array\(\)\.notNull\(\)\.default\(sql`ARRAY\[([^\]]*)\]::text\[\]`\)/g)];
+    expect(defs, "tepat satu definisi kolom optout_phrases di skema").toHaveLength(1);
+    expect(arrayItems(defs[0]![1]!), "default skema harus sama dengan DEFAULT_SETTINGS.optOutPhrases").toEqual([...DEFAULT_SETTINGS.optOutPhrases]);
+  });
+
+  it("P108-3: migrasi TERAKHIR yang menyebut `optout_phrases` (0025, dibuat dari perubahan skema) mengubah DEFAULT kolom menjadi daftar yang sama dengan DEFAULT_SETTINGS.optOutPhrases", () => {
+    const dir = path.join(root, "drizzle");
+    const touching = readdirSync(dir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort().filter((f) => readFileSync(path.join(dir, f), "utf8").includes("optout_phrases"));
+    expect(touching.length, "0024 (membuat kolom) dan sedikitnya satu migrasi sesudahnya (menaikkan default)").toBeGreaterThanOrEqual(2);
+    expect(touching[0], "migrasi pertama yang menyebut kolom = 0024").toBe("0024_tahap6_followup_penjadwal.sql");
+    const last = touching[touching.length - 1]!;
+    const m = readFileSync(path.join(dir, last), "utf8").match(/ALTER COLUMN "optout_phrases" SET DEFAULT ARRAY\[([^\]]*)\]::text\[\]/);
+    expect(m, `${last}: harus memuat ALTER COLUMN "optout_phrases" SET DEFAULT ARRAY[...]::text[] (bentuk keluaran drizzle-kit)`).not.toBeNull();
+    expect(arrayItems(m![1]!), `${last}: default kolom harus sama dengan DEFAULT_SETTINGS.optOutPhrases`).toEqual([...DEFAULT_SETTINGS.optOutPhrases]);
   });
 });
 

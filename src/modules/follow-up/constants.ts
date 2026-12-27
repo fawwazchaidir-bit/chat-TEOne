@@ -31,12 +31,29 @@ export const MAX_ATTEMPTS = 3;
 export const FU_STEPS = [1, 2] as const;
 export type FuStep = (typeof FU_STEPS)[number];
 
+/**
+ * Frasa opt-out bawaan (D-61), 11 buah, ditulis dalam bentuk TERNORMALISASI (huruf kecil, tanpa tanda baca) sebagai frasa inti; pencocok (`optout.ts`) tetap meminta SELURUH pesan = satu frasa
+ * + paling banyak 3 kata pengisi. Urutan penting (frasa PERTAMA yang cocok dicatat): tiga frasa awal D-61 tetap di depan.
+ *
+ * Tiga frasa pertama = contoh usulan default pada D-61 ("stop", "berhenti", "jangan kirim lagi"). Delapan frasa berikutnya (P108-3) adalah KEPUTUSAN PEMILIK D-66 (27 Des 2026; usulan pemeriksaan
+ * PR #108 dan #110): wajib dikenali secara bawaan, dengan tes negatif, dan harus selesai sebelum flag `follow_up` menyala. Frasa tambahan di luar daftar ini = keputusan pemilik, bukan keputusan kode.
+ * Admin dapat mengubah daftar lewat pengaturan tanpa kode.
+ *
+ * Daftar yang sama tertulis juga di `DEFAULT` kolom `follow_up_settings.optout_phrases` (`src/db/schema.ts`; migrasi 0025 menaikkan default kolom dan memperbarui baris tunggal yang masih berisi tiga frasa lama).
+ * Skema tidak mengimpor berkas ini (skema tidak boleh bergantung pada modul, dan drizzle-kit memuatnya tanpa alias `@/`), jadi kesamaan keduanya dijaga tes, bukan impor:
+ * `tests/unit/tahap6-followup-pengaturan-units.test.ts` (skema = daftar ini) dan `tests/integration/tahap6-followup-migrasi.test.ts` (default kolom pada database nyata = daftar ini).
+ */
+const OPT_OUT_DEFAULT_PHRASES: readonly string[] = [
+  "stop", "berhenti", "jangan kirim lagi", // D-61 (usulan default awal)
+  "stop kirim pesan", "jangan hubungi saya lagi", "jangan chat saya lagi", "berhenti menghubungi saya", "jgn kirim lagi", "unsubscribe", "stop promosi", "berhenti kirim wa", // P108-3
+];
+
 /** Nilai bawaan pengaturan (sama dengan DEFAULT kolom `follow_up_settings`). */
 export const DEFAULT_SETTINGS = {
   sendStartMinute: 8 * 60, // 08.00 (D-59)
   sendEndMinute: 21 * 60 + 30, // 21.30 (D-59)
   fu1OffsetMinutes: 120, // T+2 jam (D-58)
-  optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"] as readonly string[], // D-61
+  optOutPhrases: OPT_OUT_DEFAULT_PHRASES, // D-61 + D-66 (11 frasa: tiga awal D-61 + delapan D-66; lihat komentar di atas)
   timezone: "Asia/Jakarta",
 } as const;
 

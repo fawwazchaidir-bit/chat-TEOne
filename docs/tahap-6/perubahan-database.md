@@ -78,7 +78,7 @@ Berkas: `drizzle/0024_tahap6_followup_penjadwal.sql`, `drizzle/meta/0024_snapsho
 | `id` | integer PK, default 1 | CHECK `follow_up_settings_singleton`: `id = 1` |
 | `send_start_minute`, `send_end_minute` | integer NOT NULL, default **480** dan **1290** | Menit sejak 00.00 zona organisasi (08.00–21.30, D-59). CHECK `follow_up_settings_hours`: mulai 0–1439, akhir 1–1440, mulai < akhir |
 | `fu1_offset_minutes` | integer NOT NULL, default **120** | D-58. CHECK `follow_up_settings_offset`: 15–1320 |
-| `optout_phrases` | `text[]` NOT NULL, default `['stop','berhenti','jangan kirim lagi']` | D-61. Tidak ada CHECK jumlah/panjang di database (dijaga `validateSettingsPatch`) |
+| `optout_phrases` | `text[]` NOT NULL, default `['stop','berhenti','jangan kirim lagi']` pada migrasi 0024; **migrasi 0025 menaikkan default menjadi 11 frasa** (tiga frasa ini + delapan frasa P108-3, urutan sama dengan `DEFAULT_SETTINGS.optOutPhrases`; D-66) — lihat bagian 0025 | D-61. Tidak ada CHECK jumlah/panjang di database (dijaga `validateSettingsPatch`) |
 | `updated_at`, `updated_by` | timestamptz default `now()`, uuid | |
 
 Baris belum ada = nilai bawaan yang sama dengan DEFAULT; **tidak ada seed** (migrasi tidak menyisipkan data).

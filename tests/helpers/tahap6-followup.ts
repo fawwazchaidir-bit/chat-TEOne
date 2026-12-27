@@ -51,6 +51,7 @@ import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { closeDb, getDb } from "@/db/client";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { resetAccessCacheForTests } from "@/modules/conversations-messages";
+import { DEFAULT_SETTINGS } from "@/modules/follow-up/constants";
 import { runDueFollowUps, type RunSummary } from "@/modules/follow-up/runner";
 import { scheduleFollowUpAfterAiReply } from "@/modules/follow-up/schedule";
 import { loadPermissionSet } from "@/modules/roles-permissions/loader";
@@ -207,7 +208,7 @@ export async function setFuSettings(p: { sendStartMinute?: number; sendEndMinute
   await ownerQuery(
     `insert into follow_up_settings(id, send_start_minute, send_end_minute, fu1_offset_minutes, optout_phrases) values(1,$1,$2,$3,$4::text[])
      on conflict (id) do update set send_start_minute = excluded.send_start_minute, send_end_minute = excluded.send_end_minute, fu1_offset_minutes = excluded.fu1_offset_minutes, optout_phrases = excluded.optout_phrases, updated_at = now()`,
-    [p.sendStartMinute ?? 480, p.sendEndMinute ?? 1290, p.fu1OffsetMinutes ?? 120, p.optOutPhrases ?? ["stop", "berhenti", "jangan kirim lagi"]]);
+    [p.sendStartMinute ?? 480, p.sendEndMinute ?? 1290, p.fu1OffsetMinutes ?? 120, p.optOutPhrases ?? [...DEFAULT_SETTINGS.optOutPhrases]]); // bawaan = daftar bawaan produksi (11 frasa sejak P108-3), bukan salinan literal yang bisa tertinggal
 }
 /** Zona waktu organisasi (`org_settings.timezone`, bawaan Asia/Jakarta). Perhatian: helper waktu di berkas ini (`jakartaHM`, `localAt`, `recentLocalInstant`) tetap memakai Asia/Jakarta. */
 export const setOrgTimezone = (tz: string) => ownerQuery("update org_settings set timezone = $1 where id = 1", [tz]);

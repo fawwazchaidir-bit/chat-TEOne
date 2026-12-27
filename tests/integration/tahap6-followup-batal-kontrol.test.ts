@@ -79,7 +79,11 @@ describe("@tahap-6 follow-up K2: pembatalan oleh kontrol dan sapuan (opt-out, je
   /* ═══════════════════════════ 1. Opt-out pelanggan lewat webhook nyata ═══════════════════════════ */
 
   describe("@tahap-6 follow-up K2: opt-out pelanggan lewat webhook nyata (flag menyala; D-61)", () => {
-    const POSITIF: [string, string][] = [["stop", "stop"], ["Stop.", "stop"], ["berhenti ya", "berhenti"], ["jangan kirim lagi", "jangan kirim lagi"]];
+    const POSITIF: [string, string][] = [
+      ["stop", "stop"], ["Stop.", "stop"], ["berhenti ya", "berhenti"], ["jangan kirim lagi", "jangan kirim lagi"],
+      // P108-3 (audit PR #108): permintaan berhenti yang lazim sebelumnya dibalas AI lalu FU-1 tetap terkirim; kini masuk daftar bawaan (11 frasa; D-61 + D-66) dan dibatalkan lewat webhook NYATA dengan alasan `opt_out`.
+      ["stop kirim pesan", "stop kirim pesan"], ["Jangan chat saya lagi ya", "jangan chat saya lagi"],
+    ];
 
     it.each(POSITIF)("pesan %j ⇒ opt-out tercatat (sumber pelanggan, id pesan, frasa), jadwal batal 'opt_out', 0 follow-up, AI tetap aktif, tanpa pesan konfirmasi, audit tanpa isi pesan", async (text, phrase) => {
       const w = await world();
@@ -114,7 +118,10 @@ describe("@tahap-6 follow-up K2: pembatalan oleh kontrol dan sapuan (opt-out, je
       await expectNoSend(x.conv, "FU-2 sesudah opt-out");
     });
 
-    it.each(["tidak mau stop belajar", "bus stop", "kenapa harus berhenti"])("NEGATIF %j ⇒ hanya 'pelanggan_membalas': tidak ada opt-out, tidak ada baris kendali, tidak ada audit opt-out", async (text) => {
+    it.each([
+      "tidak mau stop belajar", "bus stop", "kenapa harus berhenti",
+      "tolong jangan berhenti menghubungi saya", "Cara unsubscribe newsletter gimana?", // P108-3: mengandung frasa bawaan baru tetapi BUKAN permintaan berhenti
+    ])("NEGATIF %j ⇒ hanya 'pelanggan_membalas': tidak ada opt-out, tidak ada baris kendali, tidak ada audit opt-out", async (text) => {
       const w = await world();
       const x = await sched(w);
       const wamid = await customerWebhook(w, { text, from: x.s.customerId });

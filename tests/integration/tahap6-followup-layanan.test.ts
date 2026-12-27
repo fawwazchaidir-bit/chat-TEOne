@@ -11,7 +11,7 @@
  *      (0 baris, 0 audit, 0 panggilan Meta); setelah flag menyala operasi yang sama dijawab izin (403/404), bukan FEATURE_DISABLED;
  *  (b) izin: `followup.manage` GLOBAL (cakupan semua channel; grant satu channel tidak cukup) untuk pengaturan/teks/aktivasi tim; `followup.control` PER CHANNEL untuk jeda/opt-out, lewat akses percakapan
  *      (terlihat tetapi tanpa izin ⇒ 403; tidak terlihat ⇒ 404); izin channel LAIN tidak berlaku; percakapan yang DIALIHKAN ke tim pengguna terbuka HANYA untuk percakapan itu; penolakan per pengguna menang;
- *  (c) pengaturan: bawaan 480/1290/120 + 3 frasa + zona organisasi; upsert teraudit before/after; patch tanpa perubahan tidak menulis/mengaudit; patch tak sah ⇒ 400 `FOLLOW_UP_SETTINGS_INVALID` tanpa efek;
+ *  (c) pengaturan: bawaan 480/1290/120 + 11 frasa opt-out (P108-3) + zona organisasi; upsert teraudit before/after; patch tanpa perubahan tidak menulis/mengaudit; patch tak sah ⇒ 400 `FOLLOW_UP_SETTINGS_INVALID` tanpa efek;
  *      dua pembaruan parsial serentak tidak saling menimpa; jadwal lama membawa rencana (snapshot) pengaturan saat dibuat;
  *  (d) teks: versi 1,2,… per (tim, langkah); serentak ⇒ versi berbeda tanpa pelanggaran unik; isi terlarang (harga/tautan/tanggal/janji waktu/…) ⇒ 400 `FOLLOW_UP_TEXT_INVALID` dengan KATEGORI (bukan isi);
  *      trigger DB menolak UPDATE/DELETE (42501); audit tanpa isi teks; langkah tak sah/tim tak ada/nonaktif ⇒ 400;
@@ -48,6 +48,8 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
   /** T = 10.00 WIB terbaru: FU-1 12.00 WIB (T+2 jam) dan FU-2 09.00 WIB esok hari (T+23 jam), keduanya di dalam jam kirim bawaan. */
   const T = () => recentLocalInstant(10, 0);
   const world = (o: { flag?: boolean; teamReady?: boolean } = {}) => fuWorld({ mockGraph: mock, ...o });
+  /** Frasa opt-out bawaan = `DEFAULT_SETTINGS.optOutPhrases` (P108-3: 11 frasa; isi dan urutan persisnya dipin di tests/unit/tahap6-followup-optout-units.test.ts). Salinan baru supaya aman dari mutasi. */
+  const DEFAULT_PHRASES = [...DEFAULT_SETTINGS.optOutPhrases];
   const seed = (w: FuWorld, o: SeedOpts = {}) => seedRepliedConversation(w, { triggerAt: T(), ...o });
   /** Percakapan berbalasan AI DENGAN jadwal aktif; mengembalikan id jadwal dan due FU-1/FU-2. */
   async function scheduled(w: FuWorld, o: SeedOpts = {}) {
@@ -182,7 +184,7 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
     it("fungsi BACA tanpa gerbang (dipakai worker/penjadwal yang memeriksa flag sendiri) tetap menjawab saat flag mati: pengaturan bawaan, teks aktif, keadaan tim, kendali chat kosong", async () => {
       const w = await world({ flag: false });
       const s = await seed(w, { schedule: false });
-      expect(await getFollowUpSettings()).toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta" });
+      expect(await getFollowUpSettings()).toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" });
       const texts = await getActiveTexts(getDb(), w.teamA);
       expect(texts[1]).toMatchObject({ versionNo: 1, body: FU_TEXT_1 });
       expect(texts[2]).toMatchObject({ versionNo: 1, body: FU_TEXT_2 });
@@ -309,9 +311,9 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
 
   // ═════════════════════════════ (c) Pengaturan ═════════════════════════════
   describe("@tahap-6 follow-up layanan: pengaturan (jam kirim, FU-1, kata opt-out)", () => {
-    it("getFollowUpSettings bawaan = 480/1290/120 + tiga frasa + zona organisasi (tanpa baris); zona mengikuti org_settings.timezone", async () => {
+    it("getFollowUpSettings bawaan = 480/1290/120 + 11 frasa opt-out + zona organisasi (tanpa baris); zona mengikuti org_settings.timezone", async () => {
       await world();
-      expect(await getFollowUpSettings()).toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta" });
+      expect(await getFollowUpSettings()).toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" });
       expect(await getFollowUpSettings()).toEqual({ ...DEFAULT_SETTINGS, optOutPhrases: [...DEFAULT_SETTINGS.optOutPhrases] });
       expect(await count("follow_up_settings"), "membaca bawaan tidak membuat baris").toBe(0);
       await setOrgTimezone("Asia/Makassar");
@@ -322,7 +324,7 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
       const w = await world();
       const ctx = w.manager.ctx;
       const mark = await auditMark();
-      const defaults = { sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta" };
+      const defaults = { sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" };
       const r1 = await updateFollowUpSettings(ctx, { sendStartMinute: 420, fu1OffsetMinutes: 90 });
       expect(r1).toEqual({ ...defaults, sendStartMinute: 420, fu1OffsetMinutes: 90 });
       expect(await settingsRow()).toMatchObject({ send_start_minute: 420, send_end_minute: 1290, fu1_offset_minutes: 90, optout_phrases: defaults.optOutPhrases, updated_by: w.manager.user.id });
@@ -353,14 +355,14 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
       const ctx = w.manager.ctx;
       // belum ada baris: patch yang sama dengan nilai bawaan mengembalikan nilai bawaan dan tidak diaudit (apakah baris bawaan ikut dibuat sengaja TIDAK diasersikan)
       const mark0 = await auditMark();
-      expect(await updateFollowUpSettings(ctx, { fu1OffsetMinutes: 120 }), "patch = nilai bawaan").toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta" });
+      expect(await updateFollowUpSettings(ctx, { fu1OffsetMinutes: 120 }), "patch = nilai bawaan").toEqual({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" });
       expect(await auditSince(mark0, "follow_up_settings.updated"), "tanpa perubahan nyata ⇒ tanpa audit").toHaveLength(0);
       await updateFollowUpSettings(ctx, { sendStartMinute: 420 });
       const row0 = await settingsRow();
       expect(row0).toBeTruthy();
       const mark = await auditMark();
-      const same = await updateFollowUpSettings(ctx, { sendStartMinute: 420, optOutPhrases: ["STOP", "Berhenti", "jangan kirim lagi!"] });
-      expect(same).toEqual({ sendStartMinute: 420, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"], timezone: "Asia/Jakarta" });
+      const same = await updateFollowUpSettings(ctx, { sendStartMinute: 420, optOutPhrases: DEFAULT_PHRASES.map((p) => `${p.toUpperCase()}!`) }); // daftar bawaan yang sama, hanya beda huruf besar dan tanda baca
+      expect(same).toEqual({ sendStartMinute: 420, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" });
       const row1 = await settingsRow();
       expect(row1?.updated_at.getTime(), "updated_at tidak berubah").toBe(row0?.updated_at.getTime());
       expect(row1?.updated_by).toBe(row0?.updated_by);

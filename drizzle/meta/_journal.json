@@ -176,6 +176,13 @@
       "when": 1798338617407,
       "tag": "0024_tahap6_followup_penjadwal",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798374147315,
+      "tag": "0025_tahap6_followup_frasa_berhenti",
+      "breakpoints": true
     }
   ]
 }
