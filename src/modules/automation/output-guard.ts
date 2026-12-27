@@ -12,7 +12,7 @@
  */
 import type { AgentConfigV1 } from "@/modules/ai-agents";
 import { formatCutoffWib } from "@/modules/program-cards";
-import { checkDateClaims, checkPlaceClaims, containsRegistrationOpenClaim, containsRequirementClaim, dateFactsFrom, splitSentences } from "@/modules/shared/fact-text";
+import { checkDateClaims, checkPlaceClaims, containsRegistrationOpenClaim, containsRequirementClaim, dateFactsFrom, openClaimBatchMentions, splitSentences } from "@/modules/shared/fact-text";
 import { checkSapaanNama, validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
 import type { CustomerFacts } from "./customer-facts";
 import { checkAlamatDiumumkan, checkPertanyaanBertumpuk, checkTanyaUlang } from "./question-rules";
@@ -102,9 +102,14 @@ export function checkFacts(rawText: string, scope: GuardScope, f: GuardFacts = {
  * G4R-02 (D-55; ADR-0044 §4): "masih dibuka / masih bisa daftar / kuota masih tersedia / silakan mendaftar …" pada teks MODEL hanya lolos bila status buka DIHITUNG KODE terbuka (`terbuka === true`);
  * selain itu (false/undefined: gagal-tertutup) ⇒ `status_pendaftaran_tidak_sesuai` (tahan → eskalasi, bukan perbaikan gaya). Dipanggil `decideReply` SESUDAH pemeriksaan tautan/brief/persyaratan agar alasan
  * tahanan yang lebih spesifik (mis. `tautan:jadwal_tidak_layak`) tetap didahulukan; teks pemilik (brief, persyaratan) tidak dinilai.
+ * P104-1 (ADR-0044 §10): `batchTutup` = kode batch program itu yang TIDAK boleh ditawarkan. Walau status program terbuka (batch lain buka) dan model tidak mengisi `kode_batch`, kalimat yang menyatakan
+ * pendaftaran masih dibuka sambil menyebut salah satu kode itu ("Pendaftaran batch B-1 masih dibuka." padahal B-1 tutup) ⇒ ditahan (aturan yang sama; kode batch yang disebut ada pada `detail`).
  */
-export function checkRegistrationStatus(text: string, terbuka: boolean | undefined): ValidationResult {
-  return terbuka !== true && containsRegistrationOpenClaim(text) ? { ok: false, rule: "status_pendaftaran_tidak_sesuai" } : { ok: true };
+export function checkRegistrationStatus(text: string, terbuka: boolean | undefined, batchTutup: readonly string[] = []): ValidationResult & { detail?: string } {
+  if (!containsRegistrationOpenClaim(text)) return { ok: true };
+  if (terbuka !== true) return { ok: false, rule: "status_pendaftaran_tidak_sesuai" };
+  const disebut = openClaimBatchMentions(text, batchTutup)[0];
+  return disebut === undefined ? { ok: true } : { ok: false, rule: "status_pendaftaran_tidak_sesuai", detail: disebut };
 }
 
 /** Teks dari model: nilai sah dimasker, lalu seluruh aturan isi + gaya. */
