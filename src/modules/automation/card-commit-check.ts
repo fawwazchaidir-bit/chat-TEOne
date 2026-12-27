@@ -27,8 +27,11 @@ export async function cardUnavailableReason(ex: Executor, agentId: string, ref: 
   return null;
 }
 
-/** Program/kode_batch/skema yang dinyatakan model pada jawaban yang menyatakan pendaftaran masih dibuka (G4R-02; D-55; ADR-0044 §4). */
-export type OpenClaimRef = { kode: string; kodeBatch: string | null; skema: string | null };
+/**
+ * Program/kode_batch/skema yang dinyatakan model pada jawaban yang menyatakan pendaftaran masih dibuka (G4R-02; D-55; ADR-0044 §4).
+ * `disebut` (P104-1; ADR-0044 §10): kode batch yang BOLEH ditawarkan saat keputusan dan disebut pada kalimat berpernyataan buka di teks model (juga bila `kodeBatch` kosong); masing-masing harus masih terbuka di titik komit.
+ */
+export type OpenClaimRef = { kode: string; kodeBatch: string | null; skema: string | null; disebut?: readonly string[] };
 
 /**
  * Status buka DIHITUNG ULANG di titik komit (G4R-02; D-55; ADR-0044 §4.3) untuk jawaban yang menyatakan pendaftaran masih dibuka: harus masih ada baris yang boleh ditawarkan (terbit, Buka, cut-off > `now`,
@@ -39,9 +42,11 @@ export async function registrationClosedReason(ex: Executor, ref: OpenClaimRef, 
   const rows = await ex.select().from(programBatches)
     .where(sql`lower(${programBatches.kode}) = lower(${ref.kode.trim()})`)
     .for("share");
-  const open = rows
-    .filter((b) => kodeSama(b.kode, ref.kode) && bolehDitawarkan(b, now, opts))
+  const offerable = rows.filter((b) => kodeSama(b.kode, ref.kode) && bolehDitawarkan(b, now, opts));
+  const open = offerable
     .filter((b) => !ref.kodeBatch || kodeSama(b.batchCode, ref.kodeBatch))
     .filter((b) => !ref.skema || (b.skema ?? "").trim().toLowerCase() === ref.skema.trim().toLowerCase());
-  return open.length > 0 ? null : "tidak_ada_jadwal_terbuka";
+  if (open.length === 0) return "tidak_ada_jadwal_terbuka";
+  // P104-1: batch yang DISEBUT teks harus masih terbuka sendiri; terbukanya batch lain program yang sama tidak membenarkan "batch B-1 masih dibuka".
+  return (ref.disebut ?? []).some((c) => !offerable.some((b) => kodeSama(b.batchCode, c))) ? "batch_disebut_tidak_terbuka" : null;
 }

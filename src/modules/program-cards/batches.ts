@@ -60,6 +60,21 @@ export async function listOfferableBatches(kode: string, now: Date, opts: { allo
 }
 
 /**
+ * Kode batch sebuah KODE program yang TIDAK boleh ditawarkan pada `now` (P104-1): baris tutup/penuh/belum ada jadwal, cut-off lewat atau kosong, belum terbit/diarsipkan, atau baris CONTOH di production.
+ * Kode batch yang SAMA dengan milik baris yang boleh ditawarkan (skema/kota lain pada batch yang sama) tidak dihitung: sebutannya tidak dapat dibuktikan salah. Kode kosong dilewati. Murni (tanpa DB).
+ */
+export function closedBatchCodes(rows: readonly BatchRow[], kode: string, now: Date, opts: { allowSample: boolean }): string[] {
+  const same = rows.filter((r) => kodeSama(r.kode, kode));
+  const open = new Set(same.filter((r) => bolehDitawarkan(r, now, opts)).map((r) => r.batchCode.trim().toLowerCase()));
+  const out: string[] = [];
+  for (const r of same) {
+    const c = r.batchCode.trim();
+    if (c && !open.has(c.toLowerCase()) && !bolehDitawarkan(r, now, opts) && !out.some((x) => kodeSama(x, c))) out.push(c);
+  }
+  return out;
+}
+
+/**
  * Bentuk baris yang boleh dilihat model. TIDAK memuat catatan internal, referensi flyer, ID, metadata publikasi (C16: teks internal tidak boleh bocor), maupun KUOTA
  * (audit A-2: tidak ada template brief yang memakainya dan Agent Spec melarang menyebut "kuota terbatas"; minimisasi data, AGENTS §8).
  */
