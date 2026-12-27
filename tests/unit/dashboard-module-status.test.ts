@@ -161,10 +161,17 @@ describe("@tahap-6 Beranda — baris Template WhatsApp dan baris Follow-up otoma
     for (const d of dirs) if (existsSync(path.join(root, d))) walkDir(d);
     files.push("docker-compose.yml", "Dockerfile");
     expect(files.length, "pemindaian harus mencakup berkas nyata").toBeGreaterThan(2);
+    // DIPERKETAT/DIUBAH di PR B1 (ADR-0046 §10): sebelumnya cukup substring `follow_up`. Migrasi 0024 kini sah memuat NAMA TABEL `follow_up_*` (substring itu muncul), jadi yang dilarang adalah KUNCI flag persis
+    // (`"follow_up"`/`'follow_up'`/`` `follow_up` ``) di seed/skrip/deploy, serta setiap PENULISAN (INSERT/UPDATE) ke tabel `feature_flag_overrides` pada migrasi sesudah 0000 dan pada seed/skrip (pembacaan untuk bukti diizinkan). Keduanya tetap menangkap seed/migrasi yang menyalakan flag.
     for (const flag of ["follow_up", "template_whatsapp"]) {
-      const hits = files.filter((f) => existsSync(path.join(root, f)) && read(f).includes(flag));
-      expect(hits, `flag ${flag} disebut/dinyalakan di berkas migrasi/seed/skrip/deploy`).toEqual([]);
+      const quoted = new RegExp(`["'\`]${flag}["'\`]`);
+      // Berkas `drizzle/` dikecualikan dari pencocokan kunci persis: `'follow_up'` kini juga NILAI sumber pesan pada CHECK `messages_source` (migrasi 0024), bukan kunci flag. Migrasi tetap dijaga oleh
+      // pemeriksaan `feature_flag_overrides` di bawah (satu-satunya cara menyalakan flag lewat data).
+      const hits = files.filter((f) => !f.startsWith("drizzle/") && existsSync(path.join(root, f)) && quoted.test(read(f)));
+      expect(hits, `flag ${flag} (kunci persis) disebut/dinyalakan di berkas seed/skrip/deploy`).toEqual([]);
     }
+    const overrideWriters = files.filter((f) => existsSync(path.join(root, f)) && !/^drizzle\/0000_/.test(f) && /(?:insert\s+into|update)\s+"?(?:public"?\.)?"?feature_flag_overrides/i.test(read(f)));
+    expect(overrideWriters, "tidak ada migrasi/seed/skrip yang MENULIS ke tabel feature_flag_overrides (pembacaan untuk bukti, mis. scripts/bukti/q4.sql, boleh)").toEqual([]);
   });
 });
 

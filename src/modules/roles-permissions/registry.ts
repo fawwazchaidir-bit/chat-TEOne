@@ -30,6 +30,12 @@ export const PERMISSIONS = [
   { key: "template.view", label: "Lihat daftar template WhatsApp", channelScoped: true, available: true },
   { key: "template.sync", label: "Sinkronkan daftar template dari Meta", channelScoped: true, available: true },
   { key: "template.send", label: "Kirim template WhatsApp dari inbox", channelScoped: true, available: true },
+  // Tahap 6 PR B1 (ADR-0047): izin follow-up otomatis FU-1/FU-2; registri hanya bertambah dan `template_followup.manage` TETAP sebagai izin cadangan (tidak diubah).
+  // `followup.manage` = pengaturan GLOBAL (jam kirim, FU-1, kata opt-out), teks FU-1/FU-2 per tim, dan aktivasi tim → tidak bercakupan channel (perlu cakupan semua channel).
+  // `followup.control` = jeda dan opt-out PER CHAT → bercakupan channel dan diperiksa lewat akses percakapan (kontrak inti #1, termasuk percakapan yang dialihkan).
+  // Keduanya di balik flag `follow_up` (server menjawab 404 FEATURE_DISABLED selama mati, SEBELUM pemeriksaan izin). Penanda `feature` ("Fitur belum menyala" di UI peran) ditambahkan di PR C.
+  { key: "followup.manage", label: "Kelola follow-up otomatis (pengaturan, teks FU-1/FU-2, aktivasi tim)", channelScoped: false, available: true },
+  { key: "followup.control", label: "Jeda dan opt-out follow-up per chat", channelScoped: true, available: true },
   { key: "report.view", label: "Lihat laporan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "data.export", label: "Ekspor data (CSV)", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "audit.view", label: "Lihat audit", channelScoped: false, available: true },

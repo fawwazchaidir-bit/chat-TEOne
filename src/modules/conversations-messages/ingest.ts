@@ -11,6 +11,7 @@ import { channelConnections, contacts, conversations, leadSources, media, messag
 import type { Executor } from "@/db/client";
 import { writeAudit } from "@/modules/audit";
 import { IdentityConflictError, upsertContact, type IdentityInput } from "@/modules/contacts/service";
+import { cancelFollowUps, onCustomerMessageIngested } from "@/modules/follow-up/hooks"; // Tahap 6 PR B1 (ADR-0046 §6): berkas hook = antarmuka; JANGAN impor barrel follow-up (siklus)
 import { contactMatchesMessage, isPlatformNotice, mergeHistoryProgress, type ClaimedEvent, type MessageFragment, type NormalizedEvent } from "@/modules/whatsapp-adapter";
 import { upsertConversation } from "./conversations";
 import { automationEligible } from "./events";
@@ -69,6 +70,15 @@ async function touchConversation(tx: Executor, conversationId: string, displayTs
     ...(displayTs ? { lastMessageAt: sql`GREATEST(COALESCE(${conversations.lastMessageAt}, 'epoch'::timestamptz), ${displayTs})` } : {}),
     ...(customerProof ? { lastCustomerMessageAt: sql`GREATEST(COALESCE(${conversations.lastCustomerMessageAt}, 'epoch'::timestamptz), ${customerProof})` } : {}),
   }).where(eq(conversations.id, conversationId));
+}
+
+/**
+ * Mengunci baris percakapan (`FOR UPDATE`) secara EKSPLISIT sebelum membatalkan jadwal follow-up pada jalur echo (urutan kunci: percakapan lebih dulu, lalu jadwal/langkah). Baris percakapan sebenarnya SUDAH terkunci pada saat ini:
+ * trigger `messages_bump_conversation` (AFTER INSERT ON messages, drizzle/0005) meng-UPDATE `conversations` pada setiap INSERT pesan, jadi kunci itu diperoleh sejak `insertMessage`. Pemanggilan ini hanya membuat urutan
+ * kunci eksplisit dan tidak bergantung pada trigger (jangan menghapus trigger itu dengan alasan "ada lockConversation": keduanya saling melengkapi). Fungsi ini tidak menambah perlindungan deadlock di luar yang sudah diberikan trigger; nilainya hanya urutan yang eksplisit.
+ */
+async function lockConversation(tx: Executor, conversationId: string) {
+  await tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId)).for("update");
 }
 
 async function attachMedia(tx: Executor, messageId: string, channelId: string, m: MessageFragment["media"], mode: "download" | "history"): Promise<(() => Promise<void>) | null> {
@@ -148,6 +158,12 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
         return { kind: "processed", after: [] };
       }
       await touchConversation(tx, conversationId, proven ?? now, proven);
+      // Tahap 6 PR B1 (ADR-0046 §6; prompt Tahap 6 §7/§8): SETIAP pesan pelanggan langsung yang baru masuk (atau baru diklasifikasi ulang dari history) menghentikan jadwal
+      // follow-up aktif percakapan ini — termasuk reaksi/stiker, lampiran, dan pesan terlambat/tanpa waktu terbukti (hanya MEMBATALKAN, tidak pernah memicu apa pun, jadi aman
+      // dari kontrak #3). Dipanggil di transaksi ingest yang sama SESUDAH `touchConversation` supaya baris percakapan sudah terkunci (urutan kunci: percakapan → jadwal;
+      // titik komit runner memakai urutan yang sama). Pemberitahuan platform (D-57) sudah keluar di atas dan history/echo/duplikat tidak sampai di sini. Pesan teks yang
+      // cocok frasa opt-out (D-61) dicatat sebagai opt-out di dalam hook. Tanpa jadwal aktif: satu UPDATE yang tidak mengenai baris.
+      await onCustomerMessageIngested(tx, { conversationId, messageId: r.id, type: r.type, body: m.text ?? m.media?.caption ?? null, now });
       const after: (() => Promise<void>)[] = [];
       if (r.inserted && m.referral) {
         await tx.insert(leadSources).values({ conversationId, messageId: r.id, channelId, sourceType: m.referral.sourceType, sourceId: m.referral.sourceId, sourceUrl: m.referral.sourceUrl, headline: m.referral.headline, clickId: m.referral.clickId }).onConflictDoNothing();
@@ -196,6 +212,12 @@ export async function ingestEvent(tx: Executor, ev: ClaimedEvent): Promise<Inges
       const r = await insertMessage(tx, { conversationId, channelId, direction: "keluar", source: "whatsapp_business_app", msg: m, status: "terkirim" });
       if (!r.inserted) return noop;
       await applyStatusesToMessage(tx, channelId, m.id); // status yang datang LEBIH DULU dari pesannya diterapkan sekarang
+      // Tahap 6 PR B1 (D-05; ADR-0046 §6): echo BARU dari WhatsApp Business App = admin sudah membalas lewat HP ⇒ jadwal follow-up aktif dibatalkan (`echo_hp`), terlepas dari
+      // status AI. Dipanggil SEBELUM `echoTurnsAiOff`: bila sesudahnya, `setAiState` lebih dulu membatalkan jadwal dan alasan yang tercatat menjadi `ai_off:balasan_dari_hp`, bukan `echo_hp`.
+      // Baris percakapan sudah terkunci lewat trigger `messages_bump_conversation` saat INSERT pesan di atas; `lockConversation` membuat urutan kunci (percakapan → jadwal → langkah, sama dengan titik komit runner)
+      // eksplisit dan tidak bergantung pada trigger itu. Echo duplikat dan history tidak sampai di sini.
+      await lockConversation(tx, conversationId);
+      await cancelFollowUps(tx, conversationId, "echo_hp");
       await echoTurnsAiOff(tx, conversationId, m.ts ? new Date(m.ts) : null); // D-05 (Diputuskan 26 Nov 2026): pesan keluar baru dari HP → AI Off
       await touchConversation(tx, conversationId, m.ts ? new Date(m.ts) : new Date(), null); // BUKAN pesan pelanggan → jendela tidak berubah
       const after: (() => Promise<void>)[] = [];

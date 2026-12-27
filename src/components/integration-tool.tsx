@@ -11,7 +11,7 @@ type ProblemEvent = { id: number; kind: string; status: string; reason: string |
 type Chan = { id: string; name: string };
 
 const SOURCE: Record<string, [string, "ok" | "warn" | "bad" | "sample" | "na" | undefined]> = {
-  pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"],
+  pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"], follow_up: ["Follow-up otomatis", "ok"],
 };
 const STATUS: Record<string, [string, "ok" | "warn" | "bad" | "na" | undefined]> = {
   diproses: ["Diproses", "na"], diterima_api: ["Diterima API", undefined], terkirim: ["Terkirim", undefined], diterima: ["Diterima", "ok"], dibaca: ["Dibaca", "ok"], gagal: ["Gagal", "bad"], belum_pasti: ["BELUM PASTI", "warn"],

@@ -500,7 +500,7 @@ export const messages = pgTable(
     uniqueIndex("messages_idempotency_unique").on(t.idempotencyKey),
     index("messages_conversation_idx").on(t.conversationId, t.receivedAt),
     check("messages_direction", sql`${t.direction} IN ('masuk','keluar')`),
-    check("messages_source", sql`${t.source} IN ('pelanggan','te_one','whatsapp_business_app','history','ai')`),
+    check("messages_source", sql`${t.source} IN ('pelanggan','te_one','whatsapp_business_app','history','ai','follow_up')`),
     check("messages_type", sql`${t.type} IN ('text','image','document','unsupported')`),
     check("messages_status", sql`${t.status} IS NULL OR ${t.status} IN ('diproses','diterima_api','terkirim','diterima','dibaca','gagal','belum_pasti')`),
     // History tidak pernah berasal dari sumber lain, dan sebaliknya.
@@ -508,7 +508,7 @@ export const messages = pgTable(
     // Tahap 6: penanda template berpasangan (nama + bahasa) dan hanya untuk pesan keluar TE One bertipe text (ADR-0045).
     check("messages_template_shape", sql`(${t.templateName} IS NULL) = (${t.templateLanguage} IS NULL) AND (${t.templateName} IS NULL OR (${t.direction} = 'keluar' AND ${t.source} = 'te_one' AND ${t.type} = 'text'))`),
     // Pesan masuk hanya dari pelanggan atau history; pesan keluar dari TE One / WhatsApp Business App / history.
-    check("messages_direction_source", sql`(${t.direction} = 'masuk' AND ${t.source} IN ('pelanggan','history')) OR (${t.direction} = 'keluar' AND ${t.source} IN ('te_one','whatsapp_business_app','history','ai'))`),
+    check("messages_direction_source", sql`(${t.direction} = 'masuk' AND ${t.source} IN ('pelanggan','history')) OR (${t.direction} = 'keluar' AND ${t.source} IN ('te_one','whatsapp_business_app','history','ai','follow_up'))`),
   ],
 );
 
@@ -1590,5 +1590,145 @@ export const whatsappTemplates = pgTable(
     check("whatsapp_templates_name", sql`length(${t.name}) BETWEEN 1 AND 512 AND ${t.name} ~ '^[a-z0-9_]+$'`),
     check("whatsapp_templates_language", sql`length(${t.language}) BETWEEN 2 AND 16`),
     check("whatsapp_templates_format", sql`${t.parameterFormat} IN ('POSITIONAL','NAMED')`),
+  ],
+);
+
+// ───────────── Tahap 6 PR B1 (ADR-0046, ADR-0047; migrasi 0024): follow-up otomatis FU-1/FU-2 ─────────────
+/** Pengaturan follow-up (satu baris, id = 1; ASUMSI nilai bawaan = keputusan D-58/D-59/D-61). Diubah pemegang izin `followup.manage`, teraudit. Baris belum ada ⇒ kode memakai nilai bawaan yang sama. */
+export const followUpSettings = pgTable(
+  "follow_up_settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    /** Jam kirim mulai/berakhir sebagai menit sejak 00.00 pada zona organisasi (`org_settings.timezone`, bawaan Asia/Jakarta). Bawaan 08.00–21.30 (D-59). */
+    sendStartMinute: integer("send_start_minute").notNull().default(480),
+    sendEndMinute: integer("send_end_minute").notNull().default(1290),
+    /** FU-1 = T + N menit (D-58 bawaan 120). */
+    fu1OffsetMinutes: integer("fu1_offset_minutes").notNull().default(120),
+    /** Frasa pemicu opt-out (D-61): huruf kecil; dicocokkan terhadap SELURUH pesan pelanggan yang dinormalisasi (bukan substring). */
+    optOutPhrases: text("optout_phrases").array().notNull().default(sql`ARRAY['stop','berhenti','jangan kirim lagi']::text[]`),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedBy: uuid("updated_by"),
+  },
+  (t) => [
+    check("follow_up_settings_singleton", sql`${t.id} = 1`),
+    check("follow_up_settings_hours", sql`${t.sendStartMinute} BETWEEN 0 AND 1439 AND ${t.sendEndMinute} BETWEEN 1 AND 1440 AND ${t.sendStartMinute} < ${t.sendEndMinute}`),
+    check("follow_up_settings_offset", sql`${t.fu1OffsetMinutes} BETWEEN 15 AND 1320`),
+  ],
+);
+
+/** Follow-up diaktifkan per TIM (D-60). Tim tanpa baris atau `enabled = false` tidak mendapat follow-up. Mengaktifkan butuh teks FU-1 dan FU-2 terisi dan valid (dicek kode). */
+export const followUpTeamSettings = pgTable("follow_up_team_settings", {
+  teamId: uuid("team_id").primaryKey().references(() => teams.id),
+  enabled: boolean("enabled").notNull().default(false),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: uuid("updated_by"),
+});
+
+/** Teks tetap FU-1/FU-2 per tim, BERVERSI dan append-only (trigger database menolak UPDATE/DELETE). Versi aktif = `version_no` terbesar per (tim, langkah). */
+export const followUpTextVersions = pgTable(
+  "follow_up_text_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teamId: uuid("team_id").notNull().references(() => teams.id),
+    step: smallint("step").notNull(),
+    versionNo: integer("version_no").notNull(),
+    body: text("body").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    createdBy: uuid("created_by"),
+  },
+  (t) => [
+    uniqueIndex("follow_up_text_versions_unique").on(t.teamId, t.step, t.versionNo),
+    check("follow_up_text_versions_step", sql`${t.step} IN (1,2)`),
+    check("follow_up_text_versions_body", sql`length(btrim(${t.body})) BETWEEN 1 AND 600`),
+  ],
+);
+
+/** Kendali follow-up per percakapan (= per kontak di satu channel, kontrak inti #2): jeda oleh admin dan opt-out (D-61). Opt-out berlaku sampai dicabut eksplisit oleh admin (teraudit). */
+export const followUpChatControls = pgTable(
+  "follow_up_chat_controls",
+  {
+    conversationId: uuid("conversation_id").primaryKey().references(() => conversations.id),
+    pausedAt: ts("paused_at"),
+    pausedBy: uuid("paused_by"),
+    optedOutAt: ts("opted_out_at"),
+    /** 'pelanggan' (frasa terdeteksi pada pesan pelanggan) atau 'admin' (ditandai manual). */
+    optOutSource: text("opt_out_source"),
+    optOutMessageId: uuid("opt_out_message_id").references(() => messages.id),
+    /** Frasa dari daftar pengaturan yang cocok (bukan isi pesan pelanggan). */
+    optOutPhrase: text("opt_out_phrase"),
+    optOutBy: uuid("opt_out_by"),
+    /** Waktu pencabutan opt-out oleh admin yang TERAKHIR. Pemindaian opt-out historis (saat jadwal akan dibuat) hanya memeriksa pesan SESUDAH waktu ini, supaya pencabutan tidak "dibatalkan" oleh pesan lama (ADR-0047 §3). */
+    optOutRevokedAt: ts("opt_out_revoked_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("follow_up_chat_controls_optout", sql`(${t.optedOutAt} IS NULL) = (${t.optOutSource} IS NULL) AND (${t.optOutSource} IS NULL OR ${t.optOutSource} IN ('pelanggan','admin'))`),
+  ],
+);
+
+/** Satu jadwal = satu periode diam setelah satu balasan AI atas pesan pelanggan layak (pemicu). Paling banyak SATU jadwal `aktif` per percakapan; jadwal baru menggantikan yang lama. */
+export const followUpSchedules = pgTable(
+  "follow_up_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    channelId: uuid("channel_id").notNull().references(() => channels.id),
+    /** Tim pemegang percakapan SAAT jadwal dibuat; titik komit membandingkannya dengan tim saat ini (D-60: pengalihan ⇒ batal). */
+    teamId: uuid("team_id").notNull().references(() => teams.id),
+    /** Pesan pelanggan layak terakhir yang sudah dibalas (T). */
+    triggerMessageId: uuid("trigger_message_id").notNull().references(() => messages.id),
+    /** Waktu terbukti (penyedia) pesan pemicu; dasar semua perhitungan waktu (UTC). */
+    triggerAt: ts("trigger_at").notNull(),
+    /** Balasan AI yang menjadi bukti "sudah dibalas". */
+    replyMessageId: uuid("reply_message_id").references(() => messages.id),
+    aiVersion: integer("ai_version").notNull(),
+    /** Pengaturan yang dipakai menghitung jadwal (jam kirim, FU-1, zona), untuk bukti/audit. */
+    planSnapshot: jsonb("plan_snapshot").notNull().default(sql`'{}'::jsonb`),
+    status: text("status").notNull().default("aktif"),
+    cancelReason: text("cancel_reason"),
+    canceledAt: ts("canceled_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("follow_up_schedules_trigger_unique").on(t.triggerMessageId),
+    uniqueIndex("follow_up_schedules_one_active").on(t.conversationId).where(sql`${t.status} = 'aktif'`),
+    index("follow_up_schedules_conversation_idx").on(t.conversationId, t.createdAt),
+    index("follow_up_schedules_team_idx").on(t.teamId, t.status),
+    check("follow_up_schedules_status", sql`${t.status} IN ('aktif','selesai','batal')`),
+    check("follow_up_schedules_cancel", sql`(${t.status} = 'batal') = (${t.cancelReason} IS NOT NULL)`),
+  ],
+);
+
+/** Satu langkah (FU-1/FU-2) dari jadwal; unit yang diklaim worker (sewa/lease) dan dikirim. Idempotensi kirim: `messages.idempotency_key = 'fu-<id>'`. */
+export const followUpSteps = pgTable(
+  "follow_up_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    scheduleId: uuid("schedule_id").notNull().references(() => followUpSchedules.id),
+    conversationId: uuid("conversation_id").notNull().references(() => conversations.id),
+    step: smallint("step").notNull(),
+    /** Saat jatuh tempo (UTC). NULL bila langkah dilewati sejak perencanaan. */
+    dueAt: ts("due_at"),
+    status: text("status").notNull().default("terjadwal"),
+    /** Alasan batal/dilewati (kosakata di ADR-0046); galat kirim untuk `gagal`/`belum_pasti`. */
+    reason: text("reason"),
+    leaseId: uuid("lease_id"),
+    lockedUntil: ts("locked_until"),
+    attempts: integer("attempts").notNull().default(0),
+    messageId: uuid("message_id").references(() => messages.id),
+    textVersionId: uuid("text_version_id").references(() => followUpTextVersions.id),
+    sentAt: ts("sent_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("follow_up_steps_unique").on(t.scheduleId, t.step),
+    index("follow_up_steps_queue_idx").on(t.status, t.dueAt),
+    index("follow_up_steps_conversation_idx").on(t.conversationId),
+    check("follow_up_steps_step", sql`${t.step} IN (1,2)`),
+    check("follow_up_steps_status", sql`${t.status} IN ('terjadwal','diproses','dikirim','selesai','dilewati','batal','gagal','belum_pasti')`),
+    check("follow_up_steps_reason", sql`${t.status} NOT IN ('dilewati','batal') OR ${t.reason} IS NOT NULL`),
+    check("follow_up_steps_due", sql`${t.status} IN ('dilewati','batal') OR ${t.dueAt} IS NOT NULL`),
   ],
 );

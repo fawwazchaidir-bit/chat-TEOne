@@ -8,6 +8,7 @@ import { getDb } from "@/db/client";
 import { badRequest, conflict, forbidden } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
 import { requireFeature } from "@/modules/feature-flags";
+import { cancelFollowUps } from "@/modules/follow-up/hooks"; // Tahap 6 PR B1 (ADR-0046 §6): berkas hook = antarmuka; JANGAN impor barrel follow-up (siklus)
 import {
   asResult, byKey, evaluateWindow, executeSend, getConversationForAction, KEY_RE, maskIdentity, recipientAllowed, setAiState, validateSendInput,
   type AiActor, type AiChange, type SendInput, type SendResult,
@@ -73,6 +74,9 @@ export async function replyToConversation(ctx: Ctx, conversationId: string, inpu
     }
     const body = input.kind === "text" ? (input.text as string) : (input.caption ?? null);
     const [ins] = await tx.insert(messages).values({ conversationId, channelId: conv.channelId, direction: "keluar", source: "te_one", type: input.kind, body, status: "diproses", idempotencyKey: key, createdBy: ctx.user.id }).returning({ id: messages.id });
+    // Tahap 6 PR B1 (prompt Tahap 6 §7; ADR-0046 §6): balasan admin dari inbox menghentikan jadwal follow-up aktif, di transaksi yang sama dengan pesannya dan SEBELUM `setAiState`
+    // (bila sesudahnya, `setAiState` lebih dulu membatalkan dan alasan tercatat `ai_off:admin_membalas`, bukan `admin_membalas`). Percakapan sudah terkunci di atas.
+    await cancelFollowUps(tx, conversationId, "admin_membalas", { audit: auditFor(ctx) });
     const ai = await setAiState(tx, conversationId, { to: "off", reason: "admin_membalas" }, aiActor(ctx), { locked });
     return { duplicate: false as const, messageId: (ins as { id: string }).id, ai: ai.state };
   });
@@ -176,6 +180,8 @@ export async function sendTemplateToConversation(ctx: Ctx, conversationId: strin
       conversationId, channelId: conv.channelId, direction: "keluar", source: "te_one", type: "text", body: preview, templateName: t.name, templateLanguage: t.language,
       status: "diproses", idempotencyKey: key, createdBy: ctx.user.id,
     }).returning({ id: messages.id });
+    // Tahap 6 PR B1: template manual juga balasan admin ⇒ batalkan jadwal follow-up aktif (alasan `admin_membalas`) sebelum `setAiState`; lihat catatan di `replyToConversation`.
+    await cancelFollowUps(tx, conversationId, "admin_membalas", { audit: auditFor(ctx) });
     const ai = await setAiState(tx, conversationId, { to: "off", reason: "admin_membalas" }, aiActor(ctx), { locked });
     return { duplicate: false as const, messageId: (ins as { id: string }).id, ai: ai.state, name: t.name, language: t.language, templateId: t.id, components, preview };
   });
@@ -272,6 +278,9 @@ export async function assignConversation(ctx: Ctx, conversationId: string, patch
       }
     }
     await tx.update(conversations).set({ teamId, assigneeId, assignVersion: cur.assignVersion + 1 }).where(eq(conversations.id, conversationId));
+    // Tahap 6 PR B1 (D-60; ADR-0046 §6): HANYA bila tim pemegang berubah (termasuk dilepas ke tanpa-tim) jadwal follow-up aktif dibatalkan (`dialihkan_tim`); mengganti PIC saja tidak.
+    // Jadwal baru memakai teks tim yang memegang percakapan saat balasan AI berikutnya. Percakapan sudah terkunci (FOR UPDATE di atas).
+    if (teamId !== cur.teamId) await cancelFollowUps(tx, conversationId, "dialihkan_tim", { audit: auditFor(ctx) });
     await writeAudit(tx, { ...auditFor(ctx), action: "conversation.assigned", objectType: "conversation", objectId: conversationId, metadata: { from: { teamId: cur.teamId, assigneeId: cur.assigneeId }, to: { teamId, assigneeId }, version: cur.assignVersion + 1 } });
     return { version: cur.assignVersion + 1, teamId, assigneeId };
   });
@@ -306,6 +315,8 @@ export async function transferConversation(ctx: Ctx, conversationId: string, p: 
       if (!m) assigneeId = null; // PIC lama bukan anggota tim tujuan → dilepas
     }
     await tx.update(conversations).set({ teamId: p.teamId, assigneeId, assignVersion: cur.assignVersion + 1, ...(p.strayLead ? { strayLead: true } : {}) }).where(eq(conversations.id, conversationId));
+    // Tahap 6 PR B1 (D-60; ADR-0046 §6): pengalihan ke tim lain selalu mengubah tim (tim yang sama sudah ditolak `SAME_TEAM` di atas) ⇒ jadwal follow-up aktif dibatalkan (`dialihkan_tim`).
+    await cancelFollowUps(tx, conversationId, "dialihkan_tim", { audit: auditFor(ctx) });
     // ADR-0029 (G3I-01; UU PDP/D-18): teks bebas catatan pengalihan BUKAN data audit (append-only, tak dapat dihapus). Disimpan sebagai catatan internal
     // percakapan ini, dalam transaksi yang sama (gagal → tidak ada catatan, tidak ada audit sukses); audit hanya mencatat panjangnya.
     const noteText = p.note?.trim().slice(0, 300) ?? "";

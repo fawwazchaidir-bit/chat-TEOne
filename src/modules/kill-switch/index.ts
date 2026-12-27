@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, gt, or } from "drizzle-orm";
 import { killSwitches } from "@/db/schema";
 import { getDb, type Executor } from "@/db/client";
 import { badRequest, forbidden } from "@/lib/errors";
@@ -36,6 +36,25 @@ export async function checkAutomation(target: AutomationTarget, ex: Executor = g
     for (const [type, ref] of scoped) if (ref) clauses.push(and(eq(killSwitches.scopeType, type), eq(killSwitches.scopeRef, ref))!);
     const rows = await ex.select().from(killSwitches).where(and(eq(killSwitches.engaged, true), or(...clauses)));
     const hit = rows[0];
+    return hit ? { blocked: true, by: hit.scopeType === "global" ? "global" : `${hit.scopeType}:${hit.scopeRef}` } : { blocked: false };
+  } catch {
+    return { blocked: true, by: "pemeriksaan_gagal" };
+  }
+}
+
+/**
+ * Pemeriksaan kill switch DENGAN RIWAYAT (Tahap 6, follow-up; ADR-0046 §6; kontrak inti #7). Selain kill switch yang MENYALA sekarang, kill switch yang pernah menyala SESUDAH `since`
+ * (`engaged_at > since`, mis. waktu pembuatan pekerjaan yang tertunda) juga memblokir walau sudah dilepas: pekerjaan yang sudah ada saat kill switch menyala dianggap dihentikan dan tidak
+ * boleh "hidup lagi" hanya karena kill switch dilepas sebelum pekerjaan itu sempat diperiksa. HANYA MEMBACA (tidak menulis tabel apa pun) dan memakai cakupan yang sama dengan
+ * `checkAutomation` (global, channel, fitur, chat). Fail-closed: galat baca ⇒ diblokir.
+ */
+export async function killSwitchSince(target: AutomationTarget, since: Date, ex: Executor = getDb()): Promise<KillCheck> {
+  try {
+    const clauses = [eq(killSwitches.scopeType, "global")];
+    const scoped = [["channel", target.channelId], ["feature", target.feature], ["chat", target.chatId]] as const;
+    for (const [type, ref] of scoped) if (ref) clauses.push(and(eq(killSwitches.scopeType, type), eq(killSwitches.scopeRef, ref))!);
+    const rows = await ex.select().from(killSwitches).where(and(or(eq(killSwitches.engaged, true), gt(killSwitches.engagedAt, since)), or(...clauses)));
+    const hit = rows.find((r) => r.scopeType === "global") ?? rows[0];
     return hit ? { blocked: true, by: hit.scopeType === "global" ? "global" : `${hit.scopeType}:${hit.scopeRef}` } : { blocked: false };
   } catch {
     return { blocked: true, by: "pemeriksaan_gagal" };

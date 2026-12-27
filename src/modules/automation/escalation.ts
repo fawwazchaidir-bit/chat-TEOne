@@ -15,6 +15,7 @@ import { renderIntro, type AgentConfigV1, type EscalationReason } from "@/module
 import { isFeatureEnabled } from "@/modules/feature-flags";
 import { checkAutomation } from "@/modules/kill-switch";
 import { automationEligible, evaluateWindow, executeSend, recipientAllowed, setAiState } from "@/modules/conversations-messages";
+import { cancelFollowUps } from "@/modules/follow-up/hooks"; // Tahap 6 PR B1 (ADR-0046 §6): berkas hook = antarmuka; JANGAN impor barrel follow-up (siklus)
 import { getConnectionRow, getMetaConfig } from "@/modules/whatsapp-adapter";
 import { buildSummary, type EscalationSummary, type ModelSummaryData } from "./escalation-summary";
 import { validateContentOnly } from "./ai-output";
@@ -62,6 +63,9 @@ export async function escalateFromJob(input: EscalateInput, deps: { now?: () => 
         await tx.update(conversationTeamAccess).set({ revokedAt: new Date(), revokedBy: null }).where(and(eq(conversationTeamAccess.conversationId, conv.id), isNull(conversationTeamAccess.revokedAt)));
         await tx.insert(conversationTeamAccess).values({ conversationId: conv.id, teamId: team.id, grantedBy: null });
         await tx.update(conversations).set({ teamId: team.id, assignVersion: conv.assignVersion + 1 }).where(eq(conversations.id, conv.id));
+        // Tahap 6 PR B1 (D-60; ADR-0046 §6): routing eskalasi yang MENGUBAH tim pemegang menghentikan jadwal follow-up aktif (`dialihkan_tim`); routing ke tim yang sama tidak mengubah apa pun.
+        // Di jalur normal jadwal itu sudah batal lebih dulu (pesan pelanggan pemicu eskalasi ⇒ `pelanggan_membalas`; `setAiState` ke Off di atas ⇒ `ai_off:eskalasi`), jadi ini lapis pengaman.
+        await cancelFollowUps(tx, conv.id, "dialihkan_tim", { audit: AI_ACTOR });
       }
     }
     const [row] = await tx.insert(aiEscalations).values({
@@ -167,6 +171,9 @@ export async function sendIntro(escId: string, o: { text: string; now?: () => Da
 /**
  * D-31: pelanggan diam ≥ 24 jam setelah pesan AI TERAKHIR (tanpa balasan apa pun sesudahnya) → catat TIDAK_ADA_RESPON (P3), TANPA pesan dan TANPA mengubah
  * status AI (jendela layanan sudah tertutup; bila pelanggan kembali, AI tetap dapat menjawab). Idempoten per pesan AI terakhir.
+ * Tahap 6 PR B1 (ADR-0046): pesan keluar bersumber `follow_up` (FU-1/FU-2 otomatis) TIDAK dihitung sebagai "pesan terakhir" di sini: follow-up bukan balasan manusia maupun jawaban AI dan tidak
+ * mengubah kenyataan bahwa pelanggan diam sejak jawaban AI terakhir. Tanpa pengecualian ini, follow-up di T+23 jam akan menjadi pesan terakhir dan menunda/melewatkan pencatatan D-31. Tanpa pesan
+ * `follow_up`, hasil kueri IDENTIK dengan Tahap 4.
  */
 export async function sweepSilentConversations(now: Date = new Date(), limit = 50): Promise<{ recorded: number }> {
   if (!(await isFeatureEnabled("ai_answers"))) return { recorded: 0 };
@@ -175,7 +182,7 @@ export async function sweepSilentConversations(now: Date = new Date(), limit = 5
   const rows = (await db.execute(sql`
     SELECT c.id AS conversation_id, c.channel_id, m.id AS message_id
     FROM conversations c
-    JOIN LATERAL (SELECT id, direction, source, status, received_at FROM messages WHERE conversation_id = c.id ORDER BY received_at DESC, id DESC LIMIT 1) m ON true
+    JOIN LATERAL (SELECT id, direction, source, status, received_at FROM messages WHERE conversation_id = c.id AND NOT (direction = 'keluar' AND source = 'follow_up') ORDER BY received_at DESC, id DESC LIMIT 1) m ON true
     WHERE c.ai_status = 'aktif' AND m.direction = 'keluar' AND m.source = 'ai' AND m.status IS DISTINCT FROM 'gagal' AND m.received_at < ${cutoff}
       AND NOT EXISTS (SELECT 1 FROM ai_escalations e WHERE e.kind = 'tidak_ada_respon' AND e.trigger_message_id = m.id)
     ORDER BY m.received_at LIMIT ${limit}`)).rows as { conversation_id: string; channel_id: string; message_id: string }[];

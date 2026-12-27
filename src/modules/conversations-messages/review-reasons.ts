@@ -24,5 +24,12 @@ export const REVIEW_REASON = {
   kirimGagalSesudahDiterima: "kirim_gagal_sesudah_diterima",
   /** D-56 (G4R-03 butir a): pesan pengantar eskalasi otomatis diterima Meta, lalu webhook status `failed` datang. Percakapan sudah dieskalasi (AI Off); pelanggan belum menerima pengantar. */
   pengantarGagalSesudahDiterima: "pengantar_gagal_sesudah_diterima",
+  /**
+   * Tahap 6 (ADR-0046 §6; B1): pengiriman follow-up otomatis (FU-1/FU-2) ditolak/gagal PASTI (Meta menolak, batas kecepatan, galat internal sebelum pesan tercatat) atau Meta sempat menerima lalu webhook
+   * status `failed` datang. Pelanggan tidak menerima follow-up itu; TIDAK ada pengiriman ulang dan langkah berikutnya pada periode diam yang sama tidak dikirim. Mengikuti pola `kirimGagal`.
+   */
+  followUpGagal: "follow_up_gagal",
+  /** Tahap 6 (ADR-0046 §6; B1): hasil pengiriman follow-up TIDAK PASTI (timeout/jaringan/5xx/respons tanpa ID): mungkin sudah terkirim, mungkin belum. Tidak ada pengiriman ulang. Mengikuti pola `kirimBelumPasti`. */
+  followUpBelumPasti: "follow_up_belum_pasti",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];

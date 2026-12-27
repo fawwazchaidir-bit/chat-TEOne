@@ -8,6 +8,7 @@ import { automationJobs, conversationAiEvents, conversations } from "@/db/schema
 import { getDb, type Executor } from "@/db/client";
 import { conflict } from "@/lib/errors";
 import { writeAudit, type AuditEntry } from "@/modules/audit";
+import { cancelFollowUps } from "@/modules/follow-up/hooks"; // Tahap 6 PR B1 (ADR-0046 §6): berkas hook = antarmuka; JANGAN impor barrel follow-up (siklus)
 
 export const AI_OFF_REASONS = ["admin_mengambil_alih", "admin_membalas", "eskalasi", "balasan_dari_hp", "kill_switch", "manual"] as const;
 export type AiOffReason = (typeof AI_OFF_REASONS)[number];
@@ -53,6 +54,11 @@ export async function setAiState(tx: Executor, conversationId: string, change: A
   // Job yang belum terkirim milik versi lama dibatalkan segera (pemeriksaan ulang versi tepat sebelum kirim tetap berjalan sebagai lapis kedua).
   await tx.update(automationJobs).set({ status: "dibatalkan", statusReason: change.to === "off" ? "ai_off" : "versi_berubah", updatedAt: now })
     .where(and(eq(automationJobs.conversationId, conversationId), inArray(automationJobs.status, ["menunggu", "ditahan"]), ne(automationJobs.aiVersion, version)));
+  // Tahap 6 PR B1 (prompt Tahap 6 §7; ADR-0046 §6): perubahan status AI yang BENAR-BENAR terjadi menghentikan jadwal follow-up aktif percakapan ini, di transaksi yang sama.
+  // Ke Off ⇒ `ai_off:<alasan>` (alasan apa pun, termasuk eskalasi); ke Aktif ⇒ `ai_berubah` (jadwal lama TIDAK dihidupkan lagi; jadwal baru hanya lahir dari balasan AI berikutnya).
+  // Perubahan idempoten (`noop`) sudah keluar di atas dan tidak sampai sini. Pelaku audit pembatalan = pelaku perubahan AI, sehingga jejaknya menunjuk penyebabnya.
+  // Catatan jujur (ADR-0046 §9): balasan admin/echo selalu AI Off, jadi follow-up hanya hidup sesudah balasan AI pada percakapan yang AI-nya Aktif.
+  await cancelFollowUps(tx, conversationId, change.to === "off" ? `ai_off:${change.reason}` : "ai_berubah", { now, audit: actor.audit });
   await writeAudit(tx, { ...actor.audit, action: "conversation.ai_changed", objectType: "conversation", objectId: conversationId, metadata: { from: cur.aiStatus, to: change.to, reason: change.to === "off" ? change.reason : null, version, boundaryAt: upd.aiBoundaryAt?.toISOString() ?? null } });
   return { changed: true, state: stateOf(upd) };
 }
