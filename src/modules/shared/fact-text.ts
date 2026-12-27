@@ -459,6 +459,51 @@ export function containsRegistrationOpenClaim(raw: string): boolean {
   return REG_OPEN_RE.test(text);
 }
 
+// ───────────────────────────── Kode batch pada pernyataan buka (P104-1) ─────────────────────────────
+/** Kata label yang lazim mendahului kode batch ("batch B-1", "gelombang 2"). */
+const BATCH_LABEL = String.raw`(?:batch|gelombang|angkatan|kloter|periode|kelas)`;
+/** Kata penutupan yang MENANDAI kode batch yang disebut justru sudah tutup ("B-1 sudah ditutup", "tutup untuk batch B-1"). */
+const CLOSED_WORD = String.raw`(?:ditutup|tutup|penuh|berakhir|selesai|habis|usai|lewat|terlewat|kedaluwarsa|kadaluarsa|dihentikan)`;
+const CLOSED_AFTER_RE = new RegExp(String.raw`^[\s,:;()-]*(?:sudah\s+|telah\s+|sdh\s+|kini\s+)?${CLOSED_WORD}\b`, "iu");
+const CLOSED_BEFORE_RE = new RegExp(String.raw`\b${CLOSED_WORD}\s+(?:untuk\s+|pada\s+|di\s+)?(?:${BATCH_LABEL}\s+)?(?:ke[\s-]*)?$`, "iu");
+const escapeRx = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Pola yang mengenali SATU kode batch pada teks bebas: huruf/angka kode dicocokkan tanpa membedakan huruf besar/kecil dan dengan pemisah longgar ("B-1" = "B1" = "B 1" = "b.1"), dibatasi
+ * tepi kata ("B-1" tidak cocok dengan "B-10"). Kode yang HANYA angka atau HANYA huruf ("22", "Maret") terlalu umum untuk dikenali tanpa petunjuk: harus didahului kata label ("batch 22").
+ * Null bila kode tidak memuat huruf/angka.
+ */
+function batchCodeRe(code: string): RegExp | null {
+  const toks = code.normalize("NFKC").match(/\p{L}+|\p{N}+/gu);
+  if (!toks || toks.length === 0) return null;
+  const body = toks.map(escapeRx).join(String.raw`[\s._/-]{0,2}`);
+  const distinctive = toks.some((t) => /^\p{L}+$/u.test(t)) && toks.some((t) => /^\p{N}+$/u.test(t));
+  const label = distinctive ? "" : String.raw`${BATCH_LABEL}(?:\s+ke)?[\s-]*`;
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${label}${body}(?![\p{L}\p{N}])`, "giu");
+}
+
+/**
+ * P104-1 (audit PR #104; D-55): kode batch (dari `codes`) yang DISEBUT pada kalimat yang berisi pernyataan pendaftaran masih dibuka (`containsRegistrationOpenClaim`), kecuali bila sebutan itu jelas
+ * menyatakan batch tersebut tutup ("B-1 sudah ditutup", "pendaftaran ditutup untuk batch B-1"). Dinilai PER KALIMAT: "Batch B-1 sudah ditutup. Batch B-2 masih dibuka." tidak menyinggung B-1.
+ * Dipakai dua arah oleh `decideReply`: `codes` = kode batch program itu yang TIDAK boleh ditawarkan (sebutan ⇒ tahan), dan = kode batch yang boleh ditawarkan (sebutan ⇒ dibawa ke titik komit
+ * untuk dihitung ulang). Heuristik; batasnya di ADR-0044 §6 dan §10.
+ */
+export function openClaimBatchMentions(raw: string, codes: readonly string[]): string[] {
+  const sentences = splitSentences(raw.normalize("NFKC").replace(/[ \t]+/g, " ")).filter(containsRegistrationOpenClaim);
+  if (sentences.length === 0) return [];
+  const found: string[] = [];
+  for (const code of codes) {
+    const re = batchCodeRe(code);
+    if (!re) continue;
+    const hit = sentences.some((s) => [...s.matchAll(re)].some((m) => {
+      const at = m.index ?? 0;
+      return !CLOSED_AFTER_RE.test(s.slice(at + m[0].length)) && !CLOSED_BEFORE_RE.test(s.slice(Math.max(0, at - 48), at));
+    }));
+    if (hit && !found.includes(code)) found.push(code);
+  }
+  return found;
+}
+
 // ───────────────────────────── Persyaratan ─────────────────────────────
 const REQ_WORD_RE = /\b(?:syarat|persyaratan|prasyarat|disyaratkan|dipersyaratkan)\w*\b/i;
 const REQ_PREDICATE_RE = /\b(?:adalah|ialah|yaitu|yakni|hanya|cukup|meliputi|berupa|terdiri|minimal|wajib|harus|perlu|dibutuhkan|diperlukan|diminta|tidak\s+ada|tanpa)\b|:\s*\S/i;
