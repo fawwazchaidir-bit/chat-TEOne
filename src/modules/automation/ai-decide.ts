@@ -8,7 +8,7 @@
  */
 import { getEnv } from "@/lib/env";
 import { runCompletion, resolveModel, type AiProvider } from "@/modules/ai-agents";
-import { kodeSama, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, withoutBriefTemplate, type BatchRow } from "@/modules/program-cards";
+import { closedBatchCodes, kodeSama, listBatchesByKode, listOfferableBatches, renderBrief, selectOfferable, validateRegistrationUrl, withoutBriefTemplate, type BatchRow } from "@/modules/program-cards";
 import { pendingCustomerTexts, type AgentRuntime, type BuiltContext } from "./ai-context";
 import { FIXABLE_RULES, isValidCustomerName, nameInCustomerText, parseModelOutput } from "./ai-output";
 import { reconcileEscalationReason } from "./complaint-signals";
@@ -18,7 +18,7 @@ import { composeGate, gateConfigured, salutationFor, type GateInfo } from "./ger
 import { buildScope, checkRegistrationStatus, guardAnswer, guardComposed, guardFinal } from "./output-guard";
 import type { ModelSummaryData } from "./escalation-summary";
 import type { OpenClaimRef } from "./card-commit-check";
-import { containsRegistrationOpenClaim } from "@/modules/shared/fact-text";
+import { containsRegistrationOpenClaim, openClaimBatchMentions } from "@/modules/shared/fact-text";
 
 /** Batas teks pesan WhatsApp (`send.ts` memakai angka yang sama untuk balasan manual). */
 const MAX_WA_TEXT = 4096;
@@ -256,13 +256,24 @@ export async function decideReply(i: DecideInput): Promise<Decided> {
     finalText = `${finalText}\nAlamat kantor: ${alamat}`;
   }
   // G4R-02 (D-55; ADR-0044 §4.2): pernyataan "masih dibuka" pada teks MODEL hanya bila status buka dihitung kode terbuka. Sesudah tautan/brief/persyaratan agar alasan yang lebih spesifik didahulukan.
-  if (teks) { const st = checkRegistrationStatus(teks, pendaftaranTerbuka); if (!st.ok) return hold(`validasi:${st.rule}`, { ...(decision.program ? { program: decision.program } : {}), ...(repairRunId ? { repairRunId } : {}) }); }
+  // P104-1 (ADR-0044 §10): status "terbuka" per PROGRAM tidak cukup bila teks menyebut kode batch yang tutup ("Pendaftaran batch B-1 masih dibuka." saat B-1 tutup, B-2 buka, `kode_batch` kosong). Kode batch program itu
+  // yang tidak boleh ditawarkan dibaca dari SEMUA baris program (bukan hanya baris terbuka yang dilihat model) dan hanya bila teks memuat pernyataan buka dan program terbuka (selain itu aturan lama sudah menahan).
+  if (teks) {
+    const tutup = pendaftaranTerbuka && containsRegistrationOpenClaim(teks)
+      ? closedBatchCodes(i.offerRows ?? await listBatchesByKode(decision.program!), decision.program!, i.clock ? i.clock() : now, { allowSample: sampleOk })
+      : [];
+    const st = checkRegistrationStatus(teks, pendaftaranTerbuka, tutup);
+    if (!st.ok) return hold(`validasi:${st.rule}`, { ...(decision.program ? { program: decision.program } : {}), ...(st.detail ? { batchTutupDisebut: st.detail } : {}), ...(repairRunId ? { repairRunId } : {}) });
+  }
   // Batas teks WhatsApp (4096): pesan yang melewatinya akan ditolak Meta tanpa eskalasi ⇒ tahan sekarang agar tereskalasi (mis. persyaratan panjang + brief + tautan).
   if (finalText.length > MAX_WA_TEXT) return hold("teks_terlalu_panjang", { panjang: finalText.length });
   // Pemeriksaan akhir atas SELURUH teks (nilai selain dari baris terpilih tidak boleh ada).
   const fin = guardFinal(finalText, scope);
   if (!fin.ok) return hold(`validasi_akhir:${fin.rule}`);
   // G4R-02: pernyataan buka yang lolos (status terbuka saat keputusan) dibawa ke titik komit untuk dihitung ulang pada keadaan terbaru (jadwal ditutup / cut-off lewat sesudah keputusan ⇒ tahan).
-  const statusBuka: OpenClaimRef | null = teks && containsRegistrationOpenClaim(teks) && card ? { kode: decision.program!, kodeBatch: decision.kodeBatch ?? null, skema: decision.skema ?? null } : null;
+  // P104-1: kode batch YANG BOLEH ditawarkan namun disebut pada kalimat berpernyataan buka ikut dibawa ke titik komit (batch yang disebut harus masih buka walau `kode_batch` kosong dan batch lain tetap buka).
+  const statusBuka: OpenClaimRef | null = teks && containsRegistrationOpenClaim(teks) && card
+    ? { kode: decision.program!, kodeBatch: decision.kodeBatch ?? null, skema: decision.skema ?? null, disebut: openClaimBatchMentions(teks, offer.map((b) => b.batchCode).filter((c) => c.trim() !== "")) }
+    : null;
   return { kind: "jawab", card: card ? { cardId: card.cardId, versionNo: card.versionNo } : null, statusBuka, text: finalText, link, brief, runId: out.runId, repairRunId, served, repair, facts: derived };
 }
