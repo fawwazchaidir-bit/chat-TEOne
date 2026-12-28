@@ -63,6 +63,7 @@ Penggolongan satu sumber kebenaran (`inbound-kind.ts`), dipakai oleh pembuatan j
 - **Alasan `lampiran` hanya ditetapkan kode.** `MODEL_ESCALATION_REASONS` (tanpa `lampiran`) dipakai untuk menu alasan di prompt dan penyaring keluaran model; jawaban model yang menyebut `lampiran` dibaca `tidak_dikenal`. Alasan ditambahkan ke `ESCALATION_REASONS`, `REASON_LABEL`, `INTRO_DEFAULT`, dan otomatis muncul di form pemetaan eskalasi agent (yang membaca daftar itu) serta ringkasan.
 - **Migrasi `0022_tahap4_alasan_lampiran`:** hanya melonggarkan CHECK `ai_escalations_reason` (tambah `'lampiran'`; semua nilai lama tetap sah). Expand-only, diuji pada DB kosong dan snapshot 0000–0021 berisi eskalasi (`tahap4-g4i-migrasi-0022.test.ts`). CHECK `org_settings_escalation_notify_reasons` **tidak diubah**: notifikasi staf D-42 untuk `lampiran` bukan bagian D-51 (lihat §6).
 - **Privasi (AGENTS §8, §9):** isi media tidak dikirim ke provider AI (model tidak dipanggil); keterangan media tetap tersimpan seperti sebelumnya; audit `automation.job_held` memuat jenis (`lampiran: ["foto"]`), bukan isi atau keterangan.
+- **Tambahan P108-4 (27 Des 2026):** `messages.body` pesan `button`/`interactive` (tombol balasan cepat template, balasan interaktif) kini berisi **teks tombol** supaya permintaan berhenti dapat dikenali follow-up (ADR-0047 §3b), sedangkan klasifikasi di atas **tidak berubah**: tombol tetap `lampiran` dan teksnya tidak pernah menjadi masukan model.
 
 ## 5. Asersi/tes lama yang berubah
 Tidak ada tes dihapus, di-skip, atau dilemahkan. Perubahan asersi:

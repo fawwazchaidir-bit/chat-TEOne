@@ -459,46 +459,257 @@ export function containsRegistrationOpenClaim(raw: string): boolean {
   return REG_OPEN_RE.test(text);
 }
 
-// ───────────────────────────── Kode batch pada pernyataan buka (P104-1) ─────────────────────────────
+// ───────────────────────────── Kode batch pada pernyataan buka (P104-1; P110-1) ─────────────────────────────
 /** Kata label yang lazim mendahului kode batch ("batch B-1", "gelombang 2"). */
 const BATCH_LABEL = String.raw`(?:batch|gelombang|angkatan|kloter|periode|kelas)`;
 /** Kata penutupan yang MENANDAI kode batch yang disebut justru sudah tutup ("B-1 sudah ditutup", "tutup untuk batch B-1"). */
 const CLOSED_WORD = String.raw`(?:ditutup|tutup|penuh|berakhir|selesai|habis|usai|lewat|terlewat|kedaluwarsa|kadaluarsa|dihentikan)`;
-const CLOSED_AFTER_RE = new RegExp(String.raw`^[\s,:;()-]*(?:sudah\s+|telah\s+|sdh\s+|kini\s+)?${CLOSED_WORD}\b`, "iu");
+/** Kata kerja perfek yang tepat mendahului kata penutupan ("sudah ditutup"): penutupan itu SUDAH terjadi. Tanpa kata ini ("tutup", "penuh") kalimat bisa berarti rencana ("tutup malam ini"). */
+const CLOSED_PERFECT = String.raw`(?:sudah|telah|sdh|kini)`;
+/** Pembungkus format WhatsApp/kutip/kurung di sekitar kode dan butir daftar: "*17*", `"17"`, "[17]", "(17)" (P110-1, R3). */
+const OPEN_WRAP = String.raw`[*_~"'“‘\[(]*`;
+const CLOSE_WRAP = String.raw`[*_~"'”’\])]*`;
+const CLOSED_AFTER_RE = new RegExp(String.raw`^[\s,:;()*_~"'”’\]-]*(?:(${CLOSED_PERFECT})\s+)?(${CLOSED_WORD})\b`, "iu");
 const CLOSED_BEFORE_RE = new RegExp(String.raw`\b${CLOSED_WORD}\s+(?:untuk\s+|pada\s+|di\s+)?(?:${BATCH_LABEL}\s+)?(?:ke[\s-]*)?$`, "iu");
+const CLOSED_WORD_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])${CLOSED_WORD}(?![\p{L}\p{N}])`, "iu");
 const escapeRx = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * P110-1 (audit PR #108 dan #110, 27 Des 2026; PR #111): kode batch ASLI hampir semuanya hanya angka ("17", "20"), jadi bentuk penulisan di sekitar label harus dikenali:
+ * "batch nomor 17", "batch no. 17" (titik sesudah "no" dilepas sebelum kalimat dipisah), "batch #17", "batch (17)", "batch *17*", `batch "17"`, "batch [17]", "batch yang ke-17", dan daftar
+ * "batch 20 dan 17", "batch 20, 3 dan 17", "batch 20/17", "batch 20 & 17", "batch 20 + 17", "batch 20 maupun ke-17", "batch (17) dan (20)".
+ * Butir daftar = kode ringkas (satu token huruf/angka ≤ 12 karakter, boleh "B-3"), dipisah koma, garis miring, "&", "+", atau "dan/atau/serta/maupun". TANPA kuantifier bersarang yang dapat backtrack
+ * eksponensial: tiap butir harus disusul pemisah yang jelas, awalan "ke-" tidak dapat dibaca ganda (`(?!ke[\s-])` pada token), jadi satu teks hanya dapat diurai satu cara.
+ */
+const BATCH_NO = String.raw`(?:(?:nomor|no|nr)(?![\p{L}])\.?\s*|#\s*)`;
+const ITEM_KE = String.raw`(?:ke[\s-]+${OPEN_WRAP})?(?!ke[\s-])`;
+const LIST_ITEM = String.raw`${OPEN_WRAP}${ITEM_KE}[\p{L}\p{N}]{1,12}(?:[-.][\p{L}\p{N}]{1,12})?${CLOSE_WRAP}`;
+const LIST_SEP = String.raw`(?:\s*[,/&+]\s*(?:(?:dan|atau|serta|maupun)\s+)?|\s+(?:dan|atau|serta|maupun)\s+)`;
+/**
+ * Butir daftar yang MENYUSUL tepat sesudah sebuah kode ("dan 17" pada "batch 20 dan 17"; kosong bila tidak ada). Butir susulan harus memuat ANGKA: kata biasa sesudah koma ("Batch 17, penuh", "Batch 17, ya")
+ * bukan butir daftar — kalau tidak, kata penutupan ikut "dimakan" dan kalimat biasa terbaca judul.
+ */
+const LIST_TAIL_ITEM = String.raw`${OPEN_WRAP}${ITEM_KE}(?=[\p{L}\p{N}.-]{0,25}?\p{N})[\p{L}\p{N}]{1,12}(?:[-.][\p{L}\p{N}]{1,12})?${CLOSE_WRAP}`;
+const LIST_TAIL_RE = new RegExp(String.raw`^(?:${LIST_SEP}${LIST_TAIL_ITEM})*`, "u");
+/** "no." / "nr." tepat sebelum kode: titiknya dilepas agar tidak dibaca akhir kalimat oleh `splitSentences`. */
+const NO_DOT_RE = /(?<![\p{L}\p{N}])(no|nr)\.(?=\s*\(?[\p{L}\p{N}])/giu;
+
+/**
  * Pola yang mengenali SATU kode batch pada teks bebas: huruf/angka kode dicocokkan tanpa membedakan huruf besar/kecil dan dengan pemisah longgar ("B-1" = "B1" = "B 1" = "b.1"), dibatasi
- * tepi kata ("B-1" tidak cocok dengan "B-10"). Kode yang HANYA angka atau HANYA huruf ("22", "Maret") terlalu umum untuk dikenali tanpa petunjuk: harus didahului kata label ("batch 22").
- * Null bila kode tidak memuat huruf/angka.
+ * tepi kata ("B-1" tidak cocok dengan "B-10"; "17" tidak cocok dengan "170" maupun "117"). Kode yang HANYA angka atau HANYA huruf ("22", "Maret") terlalu umum untuk dikenali tanpa petunjuk: harus didahului kata
+ * label ("batch 22"). Sejak P110-1 label itu boleh disusul "yang", "nomor/no./#", pembungkus (kurung, bintang, kutip), awalan "ke-", dan daftar butir sebelum kode ("batch 20 dan 17": kode target boleh butir
+ * MANA PUN dalam daftar). Kode "distinctive" (huruf DAN angka, "B-17") tetap dikenali tanpa label; label dan daftar di depannya (bila ada) ikut dalam kecocokan agar penanda "tutup untuk batch 20 dan B-17"
+ * terbaca sama. Rentang ("batch 15-17") TIDAK dikenali sebagai daftar (batas jujur ADR-0044 §10.4). Null bila kode tidak memuat huruf/angka.
  */
 function batchCodeRe(code: string): RegExp | null {
   const toks = code.normalize("NFKC").match(/\p{L}+|\p{N}+/gu);
   if (!toks || toks.length === 0) return null;
   const body = toks.map(escapeRx).join(String.raw`[\s._/-]{0,2}`);
   const distinctive = toks.some((t) => /^\p{L}+$/u.test(t)) && toks.some((t) => /^\p{N}+$/u.test(t));
-  const label = distinctive ? "" : String.raw`${BATCH_LABEL}(?:\s+ke)?[\s-]*`;
-  return new RegExp(String.raw`(?<![\p{L}\p{N}])${label}${body}(?![\p{L}\p{N}])`, "giu");
+  const prefix = String.raw`(?:${BATCH_LABEL}${CLOSE_WRAP}[\s-]*(?:yang\s+)?(?:${BATCH_NO})?(?:${LIST_ITEM}${LIST_SEP})*${OPEN_WRAP}${ITEM_KE})`;
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${distinctive ? `${prefix}?` : prefix}${body}${CLOSE_WRAP}(?![\p{L}\p{N}])`, "giu");
+}
+
+/**
+ * P110-1 (R1/R-F1/R-F2, keputusan GAGAL-TUTUP): penanda tutup (SESUDAH atau SEBELUM kode) berlaku hanya pada dua bentuk, dan KEDUANYA menilai dua sisi: sisa klausa SESUDAH kata penutupan dan AWALAN klausa
+ * (teks dari awal klausa sampai label kode atau kata penutupan).
+ *  (a) DENGAN kata kerja perfek ("sudah/telah/sdh/kini ditutup"): penutupan sudah terjadi, KECUALI sisa klausa atau awalan klausa memuat petunjuk JELAS mendatang (`FUTURE_CLEAR_RE`: "malam ini", "besok", "esok",
+ *      "lusa", "nanti", "sebentar lagi", "<angka> jam lagi", "minggu depan", "<nama hari> ini/depan", "pukul/jam <angka>"). "hari ini", "minggu ini", tanggal, dan "lagi" tidak dihitung mendatang di sini: pada bentuk perfek
+ *      mereka menerangkan penutupan yang sudah terjadi ("sudah ditutup pada 1 Desember", "sudah ditutup dan tidak dibuka lagi").
+ *  (b) TANPA kata perfek ("tutup", "ditutup", "penuh", …): berlaku HANYA bila sisa klausa KOSONG atau hanya berisi kualifikasi lampau/keadaan yang dikenal (`onlyQualifications`) DAN awalan klausa KOSONG atau hanya
+ *      kata subjek/santun yang dikenal (`inertLead`: "pendaftaran", "kuota", "mohon maaf", "kak", "untuk saat ini", …). Apa pun yang tidak dikenal, di KEDUA sisi ("Batch 17 tutup Jumat ini", "Malam ini batch 17 tutup",
+ *      "Silakan daftar sebelum ditutup untuk batch 17", "Kuota hampir penuh untuk batch 17"), BUKAN penanda ⇒ kalimat ditahan. Daftar yang tertutup (versi pertama P110-1: daftar waktu mendatang; versi kedua: daftar
+ *      kata penyangkal sebelum kode) gagal-buka; keputusan ini membaliknya.
+ * Sisa klausa = teks sesudah kata penutupan sampai `, ; . ! ?` (kecuali titik/koma di dalam angka atau jam: "20.00", "1,5") atau kata penghubung `CLAUSE_CONJ` (kata penghubung itu sendiri bukan bagian sisa). Awalan klausa
+ * = teks sesudah batas klausa terakhir sebelum label/kata penutupan (`leadBefore`).
+ */
+const LAGI_NUM = String.raw`(?:\d+(?:[.,]\d+)?|se|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|setengah|beberapa)`;
+const FUTURE_CLEAR_RE = new RegExp([
+  String.raw`\bmalam\s+ini\b`,
+  String.raw`\b(?:besok|esok|lusa|nanti)\b`,
+  String.raw`\bsebentar\s+lagi\b`,
+  String.raw`\b${LAGI_NUM}\s*(?:menit|jam|hari|minggu|pekan|bulan)\s+lagi\b`,
+  String.raw`\b(?:minggu|pekan|bulan|tahun)\s+depan\b`,
+  String.raw`\b(?:senin|selasa|rabu|kamis|jum'?at|sabtu)\s+(?:ini|depan)\b`,
+  String.raw`\b(?:pukul|jam)\s*\d`,
+].join("|"), "iu");
+const CLAUSE_CONJ = "dan|tetapi|tapi|namun|sedangkan|sementara|serta|jadi|sehingga|maka|silakan|silahkan|kalau|jika|bila";
+const CLAUSE_END_RE = new RegExp(String.raw`[;!?]|[,.](?!\d)|(?<![\p{L}\p{N}])(?:${CLAUSE_CONJ})(?![\p{L}\p{N}])`, "iu");
+/** Kualifikasi lampau/keadaan yang dikenal, hanya di AWAL sisa klausa (satu per satu): "kemarin", "tadi malam", "semalam", "2 minggu lalu", "kok", "ya", "sih", "juga". */
+const PAST_QUAL_RE = /^(?:(?:kemarin|tadi)(?:\s+(?:pagi|siang|sore|malam))?|semalam|kok|ya|sih|juga|\d+\s*(?:menit|jam|hari|minggu|pekan|bulan|tahun)\s+(?:yang\s+)?lalu)(?![\p{L}\p{N}])\s*/iu;
+/** "sejak …" dan "karena …" menerangkan keadaan sekarang; sisa klausa sesudahnya bebas. */
+const OPEN_QUAL_RE = /^(?:sejak|karena)(?![\p{L}\p{N}])/iu;
+const CLAUSE_EDGE_RE = /^[\s*_~"'“”‘’()[\]]+|[\s*_~"'“”‘’()[\]]+$/gu;
+/** Kata di depan kata penutupan (48 karakter) yang membuat penanda perfek SEBELUM kode ("sudah ditutup untuk batch 17") bukan status sekarang: "akan/segera/belum/tidak/tak/mau/bakal/sebentar lagi" (R2). Penanda TANPA perfek tidak memakai daftar ini (daftar-penolakan gagal-buka) melainkan `inertLead` (R-F2). */
+const NEGATING_BEFORE_RE = /(?<![\p{L}\p{N}])(?:akan|segera|belum|tidak|tak|mau|bakal)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])sebentar\s+lagi(?![\p{L}\p{N}])/iu;
+/** Judul kalimat berikutnya: tanpa kata perfek hanya empat kata penutupan yang tidak ambigu menjadi penanda ("lewat tautan ini", "habis ini", "usai itu", "selesai pelatihan" bukan penanda; R4). */
+const TITLE_CLOSE_WORDS = new Set(["ditutup", "tutup", "penuh", "berakhir"]);
+
+/**
+ * AWALAN klausa yang boleh mendahului penanda tutup TANPA kata perfek (R-F1/R-F2): hanya kata subjek/santun/sapaan yang tidak membawa petunjuk waktu, syarat, atau rencana. Dikonsumsi satu per satu dari awal
+ * (`inertLead`); satu kata di luar daftar ⇒ penanda gugur (gagal-tutup). "bapak/ibu" harus didaftar sebelum "bapak"; "untuk saat ini" = "untuk" + "saat ini".
+ */
+const LEAD_WORD_RE = new RegExp(String.raw`^(?:mohon\s+maaf|terima\s+kasih|saat\s+ini|bapak/ibu|(?:maaf|bapak|ibu|pak|bu|kak|kakak|sayangnya|baik|halo|hai|ya|untuk|pendaftaran(?:nya)?|registrasi(?:nya)?|kuota(?:nya)?|kursi|slot|seat)|\d{1,2}\s*\))(?![\p{L}\p{N}])[\s,:;"'“”‘’()*_~–—•>-]*`, "iu");
+/** Pembungkus/butir daftar di tepi awalan klausa ("- Pendaftaran", "*Pendaftaran*", "(Maaf"); kurung tutup di ujung tidak dilepas agar nomor butir "1)" tetap terbaca. */
+const LEAD_EDGE_RE = /^[\s\-–—•>*_~"'“”‘’([#]+|[\s\-–—•>*_~"'“”‘’(]+$/gu;
+/** Petunjuk waktu yang lebih luas daripada `FUTURE_CLEAR_RE`, HANYA dipakai untuk mengenali keterangan waktu pendek yang diletakkan di depan dan dipisah koma ("Malam ini, batch 17 tutup, …"; `leadBefore`). */
+const TIME_HINT_RE = new RegExp([
+  FUTURE_CLEAR_RE.source,
+  String.raw`\b(?:hari|minggu|pekan|bulan|tahun)\s+ini\b`,
+  String.raw`\b(?:pagi|siang|sore|malam|petang|subuh)\b`,
+  String.raw`\b(?:senin|selasa|rabu|kamis|jum'?at|sabtu|minggu)\b`,
+  String.raw`\b(?:tanggal|tgl|januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|apr|jun|jul|agu|agt|sep|okt|nov|des)\b`,
+  String.raw`\d\s*[/.:-]\s*\d`,
+  String.raw`\b(?:sebelum|sampai|hingga|menjelang|jelang|segera|depan|lagi|akhir|awal)\b`,
+].join("|"), "iu");
+const BOUNDARY_RE = new RegExp(CLAUSE_END_RE.source, "giu");
+const LABEL_WORD_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])${BATCH_LABEL}(?![\p{L}\p{N}])`, "iu");
+/** Keterangan waktu di depan: paling banyak sekian kata ("Malam ini", "Tanggal 30 Desember", "Pukul 17.00"). */
+const FRONTED_MAX_WORDS = 4;
+
+const clauseOf = (text: string): string => { const end = text.search(CLAUSE_END_RE); return end < 0 ? text : text.slice(0, end); };
+
+/** `clause` kosong atau HANYA berisi kualifikasi lampau/keadaan yang dikenal (aturan (b)). */
+function onlyQualifications(clause: string): boolean {
+  let rest = clause.replace(CLAUSE_EDGE_RE, "");
+  for (let i = 0; i < 12 && rest !== ""; i++) {
+    if (OPEN_QUAL_RE.test(rest)) return true;
+    const m = PAST_QUAL_RE.exec(rest);
+    if (!m) return false;
+    rest = rest.slice(m[0].length);
+  }
+  return rest === "";
+}
+
+type CloseMark = { perfect: boolean; word: string; clause: string };
+/** `rest` diawali kata penutupan (boleh didahului tanda baca/pembungkus dan kata perfek): kata, ada/tidaknya kata perfek, dan sisa klausanya. */
+function closeMarkAt(rest: string): CloseMark | null {
+  const m = CLOSED_AFTER_RE.exec(rest);
+  if (!m) return null;
+  return { perfect: m[1] !== undefined, word: m[2]!.toLowerCase(), clause: clauseOf(rest.slice(m[0].length)) };
+}
+const markHolds = (k: CloseMark): boolean => (k.perfect ? !FUTURE_CLEAR_RE.test(k.clause) : onlyQualifications(k.clause));
+
+/** Awal KALIMAT berikutnya (penautan judul) diawali penanda tutup yang berlaku: dengan kata perfek, atau tanpa kata perfek hanya "ditutup/tutup/penuh/berakhir" dan sisa klausa lolos aturan (b) (R4). */
+function closesAtSentenceStart(sentence: string): boolean {
+  const k = closeMarkAt(sentence);
+  return k !== null && (k.perfect || TITLE_CLOSE_WORDS.has(k.word)) && markHolds(k);
+}
+
+/**
+ * AWALAN klausa: teks dari batas klausa terakhir sebelum `idx` (label kode atau kata penutupan) sampai `idx` (R-F1/R-F2). Batas = `CLAUSE_END_RE` (`, ; . ! ?` di luar angka, atau kata penghubung).
+ * Keterangan waktu pendek yang berdiri sendiri di depan dan dipisah koma ("Malam ini, batch 17 tutup, …", "Besok, pendaftaran ditutup untuk batch 17, …") bukan klausa lain: ia dilekatkan ke awalan (paling banyak `FRONTED_MAX_WORDS` kata,
+ * memuat petunjuk waktu `TIME_HINT_RE`, dan tidak menyebut kata label batch). Daftar petunjuk waktu itu hanya pengaman tambahan; keputusan utama tetap gagal-tutup (`inertLead`).
+ */
+function leadBefore(s: string, idx: number): string {
+  const head = s.slice(0, idx);
+  let start = 0, prevStart = 0, sep = "";
+  for (const m of head.matchAll(BOUNDARY_RE)) { prevStart = start; start = m.index! + m[0].length; sep = m[0]; }
+  const lead = head.slice(start);
+  if (start === 0 || (sep !== "," && sep !== ";")) return lead;
+  const prev = head.slice(prevStart, start - sep.length).replace(LEAD_EDGE_RE, "");
+  const short = prev !== "" && prev.split(/\s+/).length <= FRONTED_MAX_WORDS;
+  return short && TIME_HINT_RE.test(prev) && !LABEL_WORD_RE.test(prev) ? `${prev} ${lead}` : lead;
+}
+
+/** `lead` kosong atau HANYA berisi kata subjek/santun yang dikenal (`LEAD_WORD_RE`), tanpa petunjuk waktu/syarat/rencana. */
+function inertLead(lead: string): boolean {
+  let rest = lead.replace(LEAD_EDGE_RE, "");
+  for (let i = 0; i < 12 && rest !== ""; i++) {
+    const m = LEAD_WORD_RE.exec(rest);
+    if (!m) return false;
+    rest = rest.slice(m[0].length);
+  }
+  return rest === "";
+}
+/** Awalan klausa lolos untuk penanda ini: dengan kata perfek hanya tanpa petunjuk jelas mendatang; tanpa kata perfek hanya bila `inertLead`. */
+const leadHolds = (perfect: boolean, lead: string): boolean => (perfect ? !FUTURE_CLEAR_RE.test(lead) : inertLead(lead));
+
+/** Kata perfek tepat di depan kata penutupan ("sudah" pada "pendaftaran sudah ditutup untuk batch 17"). */
+const PERFECT_BEFORE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])${CLOSED_PERFECT}\s+$`, "iu");
+
+/**
+ * Penanda tutup SEBELUM kode ("pendaftaran sudah ditutup untuk batch 17") berlaku bila awalan klausa dan sisa klausa SESUDAH kode (dan daftar butirnya) lolos, seperti penanda sesudah kode (R2, R-F2):
+ *  • DENGAN kata perfek: 48 karakter di depan kata penutupan tidak memuat kata penyangkal/rencana (`NEGATING_BEFORE_RE`) dan awalan klausa tanpa petunjuk jelas mendatang;
+ *  • TANPA kata perfek: awalan klausa (dari batas klausa sampai kata penutupan) kosong atau `inertLead` — "Silakan daftar sebelum ditutup untuk batch 17", "Kuota hampir penuh untuk batch 17", "Pendaftaran masih
+ *    dibuka sampai ditutup untuk batch 17", "Pendaftaran masih dibuka, kecuali ditutup untuk batch 17" bukan penanda; "Pendaftaran ditutup untuk batch 17, tetapi …" tetap penanda;
+ *  • sisa klausa sesudah kode kosong atau kualifikasi lampau yang dikenal (aturan (b)): "Tutup untuk batch 17 besok, masih bisa daftar." bukan penanda.
+ */
+function closesBefore(s: string, at: number, afterList: string): boolean {
+  const from = Math.max(0, at - 48);
+  const bm = CLOSED_BEFORE_RE.exec(s.slice(from, at));
+  if (!bm) return false;
+  const wordAt = from + bm.index;
+  const perfectFrom = Math.max(0, wordAt - 12); // `pm.index` relatif terhadap awal irisan ini, BUKAN terhadap `wordAt - 12` (negatif bila kata penutupan berada < 12 karakter dari awal kalimat; P110-1-R2-01)
+  const pm = PERFECT_BEFORE_RE.exec(s.slice(perfectFrom, wordAt));
+  const perfect = pm !== null;
+  if (perfect && NEGATING_BEFORE_RE.test(s.slice(Math.max(0, wordAt - 48), wordAt))) return false;
+  if (!leadHolds(perfect, leadBefore(s, perfect ? perfectFrom + pm.index : wordAt))) return false;
+  return onlyQualifications(clauseOf(afterList));
+}
+
+/**
+ * Kode `re` disebut pada kalimat `s` TANPA penanda tutup yang berlaku (sebelum kode, atau sesudah kode/daftar butirnya: "batch 20 dan 17 sudah ditutup" menutup keduanya). Penanda sesudah kode berlaku bila
+ * sisa klausa SESUDAH kata penutupan lolos (`markHolds`) DAN awalan klausa SEBELUM label kode lolos (`leadHolds`): "Batch 17 tutup, ..." dan "Mohon maaf, pendaftaran batch 17 penuh, ..." terkirim,
+ * "Malam ini batch 17 tutup, ..." ditahan. "akan/segera ditutup" tepat sesudah kode tidak pernah menjadi penanda (kata penutupan tidak berada tepat sesudah kode).
+ */
+function mentionedWithoutClosedMark(s: string, re: RegExp): boolean {
+  for (const m of s.matchAll(re)) {
+    const at = m.index ?? 0;
+    const rest = s.slice(at + m[0].length);
+    const afterList = rest.slice(LIST_TAIL_RE.exec(rest)![0].length);
+    if (closesBefore(s, at, afterList)) continue;
+    let lead: string | undefined;
+    const closesAfter = (r: string): boolean => {
+      const k = closeMarkAt(r);
+      return k !== null && markHolds(k) && leadHolds(k.perfect, (lead ??= leadBefore(s, at)));
+    };
+    if (closesAfter(rest) || closesAfter(afterList)) continue;
+    return true;
+  }
+  return false;
+}
+
+const TITLE_LEAD_RE = /^[\s*_~>•(\-–—#"'“‘[]+/u;
+const TITLE_TRAIL_RE = /[\s.:;,!?*_~\-–—]+$/u;
+/** Awalan satu kata + titik dua pada judul ("Jadwal: Batch 17."). */
+const TITLE_WORD_PREFIX_RE = /^\p{L}+\s*:\s*/u;
+/** Sufiks keterangan pendek pada judul: kurung "(CONTOH)" atau " - <satu-dua kata>" ("Batch 17 - Bandung"). */
+const TITLE_SUFFIX_RE = /^(?:\s*\([^()]{1,30}\)|\s+[-–—]\s+\p{L}+(?:\s+\p{L}+)?)?$/u;
+/**
+ * Kalimat HANYA berisi sebutan kode (judul: "Batch 17.", "*Batch 17*", "Batch nomor (17):", "Batch 20 dan 17", "Jadwal: Batch 17.", "Batch 17 - Bandung", "Batch 17 (CONTOH)"), tanpa kata lain.
+ * Sufiks yang memuat kata penutupan ("Batch 17 - penuh") bukan judul. Kalimat biasa yang memuat kode bukan judul.
+ */
+function isCodeTitle(sentence: string, re: RegExp): boolean {
+  const core = sentence.replace(TITLE_LEAD_RE, "").replace(TITLE_WORD_PREFIX_RE, "").replace(TITLE_LEAD_RE, "").replace(TITLE_TRAIL_RE, "");
+  if (core === "") return false;
+  const m = core.matchAll(re).next().value;
+  if (!m || m.index !== 0) return false;
+  const rest = core.slice(m[0].length);
+  const suffix = rest.slice(LIST_TAIL_RE.exec(rest)![0].length);
+  return TITLE_SUFFIX_RE.test(suffix) && !CLOSED_WORD_RE.test(suffix);
 }
 
 /**
  * P104-1 (audit PR #104; D-55): kode batch (dari `codes`) yang DISEBUT pada kalimat yang berisi pernyataan pendaftaran masih dibuka (`containsRegistrationOpenClaim`), kecuali bila sebutan itu jelas
  * menyatakan batch tersebut tutup ("B-1 sudah ditutup", "pendaftaran ditutup untuk batch B-1"). Dinilai PER KALIMAT: "Batch B-1 sudah ditutup. Batch B-2 masih dibuka." tidak menyinggung B-1.
+ * P110-1 (audit PR #108 dan #110): (a) kode angka dikenali dengan "nomor/no./#", kurung/pembungkus, "ke-", dan daftar butir (`batchCodeRe`); (b) penanda tutup GAGAL-TUTUP: hanya berlaku dengan kata perfek
+ * (kecuali petunjuk jelas mendatang) atau tanpa kata perfek bila sisa klausa kosong/kualifikasi lampau yang dikenal (`mentionedWithoutClosedMark`; "Batch 17 tutup malam ini, jadi masih bisa daftar." ditahan), dan penanda sebelum
+ * kode tunduk pada aturan yang sama (`closesBefore`); (c) kalimat yang HANYA berisi sebutan kode (judul: "Batch 17.") disusul kalimat berpernyataan buka dianggap menyebut kode itu pada pernyataan buka tadi,
+ * kecuali kalimat berikutnya menyebut kode itu sendiri atau diawali penanda tutup yang berlaku (`closesAtSentenceStart`). Kalimat biasa yang memuat kode ("Batch 17 berlangsung 20–22 Januari.") tidak menaut ke
+ * kalimat berikutnya (batas jujur).
  * Dipakai dua arah oleh `decideReply`: `codes` = kode batch program itu yang TIDAK boleh ditawarkan (sebutan ⇒ tahan), dan = kode batch yang boleh ditawarkan (sebutan ⇒ dibawa ke titik komit
  * untuk dihitung ulang). Heuristik; batasnya di ADR-0044 §6 dan §10.
  */
 export function openClaimBatchMentions(raw: string, codes: readonly string[]): string[] {
-  const sentences = splitSentences(raw.normalize("NFKC").replace(/[ \t]+/g, " ")).filter(containsRegistrationOpenClaim);
-  if (sentences.length === 0) return [];
+  const sentences = splitSentences(raw.normalize("NFKC").replace(/[ \t]+/g, " ").replace(NO_DOT_RE, "$1"));
+  const isOpen = sentences.map((s) => containsRegistrationOpenClaim(s));
+  if (!isOpen.includes(true)) return [];
   const found: string[] = [];
   for (const code of codes) {
     const re = batchCodeRe(code);
     if (!re) continue;
-    const hit = sentences.some((s) => [...s.matchAll(re)].some((m) => {
-      const at = m.index ?? 0;
-      return !CLOSED_AFTER_RE.test(s.slice(at + m[0].length)) && !CLOSED_BEFORE_RE.test(s.slice(Math.max(0, at - 48), at));
-    }));
+    const hit = sentences.some((s, i) => isOpen[i] === true && (mentionedWithoutClosedMark(s, re) || (i > 0 && s.search(re) < 0 && isCodeTitle(sentences[i - 1]!, re) && !closesAtSentenceStart(s))));
     if (hit && !found.includes(code)) found.push(code);
   }
   return found;

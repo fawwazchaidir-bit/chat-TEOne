@@ -26,8 +26,24 @@ import { getFollowUpSettings } from "./settings";
 export { cancelFollowUps, type CancelOpts } from "./cancel";
 export type { CancelReason } from "./constants";
 
-/** Masukan hook pesan pelanggan. `type` = jenis hasil klasifikasi ingest (`text`/`image`/`document`/`unsupported`); `body` = teks atau keterangan media. */
-export type CustomerMessageIngestedArgs = { conversationId: string; messageId: string; type: string; body: string | null; now?: Date };
+/**
+ * Masukan hook pesan pelanggan. `type` = jenis hasil klasifikasi ingest (`text`/`image`/`document`/`unsupported`); `body` = teks atau keterangan media atau (P108-4) teks tombol;
+ * `rawType` = `type` asli dari Meta (opsional: pemanggil lama tanpa `rawType` berperilaku seperti sebelum P108-4, yaitu hanya `type === "text"` yang dideteksi).
+ */
+export type CustomerMessageIngestedArgs = { conversationId: string; messageId: string; type: string; rawType?: string | null; body: string | null; now?: Date };
+
+/**
+ * P108-4 (audit PR #108; ADR-0047 §3b): `raw_type` pesan yang berasal dari TOMBOL pada pesan kita (tombol balasan cepat template `button`, balasan interaktif `interactive`). Pesan seperti ini
+ * tersimpan sebagai `type` = `unsupported`, tetapi `whatsapp-adapter/normalize.ts` kini membaca teks tombolnya ke `body`; teks itu diperlakukan seperti teks pelanggan untuk deteksi opt-out.
+ * Salinan lokal dari `QUICK_REPLY_RAW_TYPES` (normalize.ts): berkas hook DILARANG mengimpor `whatsapp-adapter` (batas arsitektur; tes struktur follow-up). Satu tes menjaga keduanya tetap sama.
+ * `schedule.ts` memakai konstanta ini juga untuk pemindaian historis.
+ */
+export const OPT_OUT_BUTTON_RAW_TYPES = ["button", "interactive"] as const;
+
+/** Apakah pesan ini layak diperiksa sebagai permintaan berhenti: teks biasa, atau teks tombol balasan cepat/interaktif (type `unsupported` + raw_type tombol). Jenis lain (gambar, dokumen, reaksi, stiker, system) TIDAK. */
+export function isOptOutCandidate(a: Pick<CustomerMessageIngestedArgs, "type" | "rawType">): boolean {
+  return a.type === "text" || (a.type === "unsupported" && (OPT_OUT_BUTTON_RAW_TYPES as readonly string[]).includes((a.rawType ?? "").toLowerCase()));
+}
 
 /**
  * Frasa opt-out yang berlaku untuk mendeteksi pesan teks. Dua lapis pengaman (urutan penting):
@@ -56,12 +72,15 @@ async function optOutPhrasesFor(tx: Executor): Promise<readonly string[]> {
  *
  *  • Flag `follow_up` MATI ⇒ hanya `cancelFollowUps` (satu UPDATE berindeks yang tidak mengenai baris) + satu pembacaan flag: tidak ada pembacaan pengaturan, tidak ada deteksi,
  *    tidak ada penulisan — perilaku Tahap 1–5 identik (prompt Tahap 6 §15 "Regresi"). Permintaan berhenti yang datang SEBELUM flag menyala tetap dihormati: `schedule.ts`
- *    memindai pesan teks pelanggan terdahulu pada percakapan itu saat jadwal akan dibuat (ADR-0047 §3).
+ *    memindai pesan teks (dan, P108-4, teks tombol) pelanggan terdahulu pada percakapan itu saat jadwal akan dibuat (ADR-0047 §3).
  *  • Flag menyala dan teks cocok dengan frasa opt-out (D-61: seluruh pesan, bukan substring) ⇒ catat opt-out pelanggan, lalu batalkan jadwal dengan alasan `opt_out`.
- *    Opt-out TIDAK mematikan AI dan TIDAK mengirim pesan konfirmasi (D-61).
- *  • Selain itu (teks biasa, gambar, dokumen, reaksi, stiker, jenis lain) ⇒ batalkan dengan alasan `pelanggan_membalas`. Periode diam baru dihitung dari balasan
+ *    Opt-out TIDAK mematikan AI dan TIDAK mengirim pesan konfirmasi (D-61). Yang diperiksa: pesan bertipe teks DAN (P108-4) teks TOMBOL balasan cepat template / balasan interaktif
+ *    (`type` `unsupported` dengan `raw_type` `button`/`interactive`; teksnya dibaca normalizer ke `body`). Pencocok dan daftar frasa sama persis: teks tombol "Stop"/"Berhenti" ⇒ opt-out;
+ *    tombol lain ("Daftar sekarang", "Lihat jadwal") BUKAN opt-out dan diperlakukan seperti balasan biasa. Teks tombol adalah milik template buatan pemilik; teks di luar daftar frasa
+ *    ditambahkan admin lewat pengaturan, tidak ditebak.
+ *  • Selain itu (teks biasa, tombol selain opt-out, gambar, dokumen, reaksi, stiker, jenis lain) ⇒ batalkan dengan alasan `pelanggan_membalas`. Periode diam baru dihitung dari balasan
  *    AI berikutnya; jadwal yang sudah batal tidak pernah dihidupkan lagi.
- * Tanpa jadwal aktif, `cancelFollowUps` hanyalah satu UPDATE berindeks yang tidak mengenai baris (tanpa audit); pengaturan hanya dibaca untuk pesan teks tidak kosong.
+ * Tanpa jadwal aktif, `cancelFollowUps` hanyalah satu UPDATE berindeks yang tidak mengenai baris (tanpa audit); pengaturan hanya dibaca untuk pesan teks/tombol tidak kosong.
  * Isi pesan tidak pernah ditulis ke audit/log oleh fungsi ini (hanya frasa dari DAFTAR pengaturan yang tercatat oleh `recordCustomerOptOut`).
  */
 export async function onCustomerMessageIngested(tx: Executor, a: CustomerMessageIngestedArgs): Promise<void> {
@@ -69,7 +88,7 @@ export async function onCustomerMessageIngested(tx: Executor, a: CustomerMessage
   let phrase: string | null = null;
   // Pembacaan flag langsung pada `tx` (tanpa try/catch: SELECT sederhana; galat berarti DB bermasalah dan ingest memang harus diulang) — sama maknanya dengan `isFeatureEnabled("follow_up")`.
   const [flag] = await tx.select({ enabled: featureFlagOverrides.enabled }).from(featureFlagOverrides).where(eq(featureFlagOverrides.key, "follow_up"));
-  if (flag?.enabled === true && a.type === "text" && a.body !== null && a.body.trim().length > 0) {
+  if (flag?.enabled === true && isOptOutCandidate(a) && a.body !== null && a.body.trim().length > 0) {
     const phrases = await optOutPhrasesFor(tx); // sebelum penulisan apa pun
     try {
       phrase = detectOptOutPhrase(a.body, phrases); // murni (tanpa SQL): aman dibungkus try/catch

@@ -540,6 +540,29 @@ describe("@tahap-6 follow-up jadwal: alasan TANPA jadwal (reason persis; 0 jadwa
     },
   );
 
+  // P108-3 (audit PR #108): permintaan berhenti yang lazim ("stop kirim pesan", "Jangan chat saya lagi ya") semula dibalas AI lalu FU-1 tetap terkirim. Kini keduanya masuk daftar bawaan (11 frasa; D-61 + D-66),
+  // jadi pemindaian historis mencatat opt-out dengan frasa DAFTAR (bukan isi pesan) dan jadwal tidak lahir. Pengaturan tidak diubah: ini daftar bawaan (tanpa baris `follow_up_settings`).
+  const OPTOUT_BAWAAN_P108_3: [string, string][] = [["stop kirim pesan", "stop kirim pesan"], ["Jangan chat saya lagi ya", "jangan chat saya lagi"]];
+  it.each(OPTOUT_BAWAAN_P108_3)(
+    "P108-3 opt_out HISTORIS dengan frasa bawaan baru: pesan %j ⇒ baris kendali `pelanggan` dengan frasa daftar, tanpa jadwal; AI tetap aktif; audit tanpa isi pesan; panggilan kedua tetap opt_out dengan satu audit",
+    async (text, phrase) => {
+      const w = await fu();
+      expect(await count("select count(*)::int n from follow_up_settings"), "daftar bawaan dipakai: tidak ada baris pengaturan").toBe(0);
+      const s = await seedRepliedConversation(w, { text, schedule: false });
+      const msgBefore = await count("select count(*)::int n from messages where conversation_id = $1", [s.conversationId]);
+      expect(await scheduleSeeded(s)).toEqual({ scheduleId: null, reason: "opt_out" });
+      expect(await controlsOf(s.conversationId)).toMatchObject({ opt_out_source: "pelanggan", opt_out_message_id: s.triggerMessageId, opt_out_phrase: phrase, opt_out_by: null, paused_at: null });
+      expect(await auditOf("follow_up.opt_out_set", s.conversationId)).toEqual([expect.objectContaining({ actor_label: "sistem:follow-up", result: "success", metadata: expect.objectContaining({ source: "pelanggan", phrase, messageId: s.triggerMessageId }) })]);
+      expect(await scheduleSeeded(s), "panggilan kedua").toEqual({ scheduleId: null, reason: "opt_out" });
+      expect(await auditOf("follow_up.opt_out_set", s.conversationId), "audit tetap satu").toHaveLength(1);
+      await expectNoSchedule(s.conversationId, text, { audit: ["follow_up.opt_out_set"] });
+      expect(await convOf(s.conversationId), "opt-out tidak mematikan AI").toMatchObject({ ai_status: "aktif", ai_off_reason: null, ai_version: 0 });
+      expect(await count("select count(*)::int n from messages where conversation_id = $1", [s.conversationId]), "tidak ada pesan konfirmasi").toBe(msgBefore);
+      expect(mock.calls, "tidak ada panggilan Meta").toHaveLength(0);
+      if (text !== phrase) expect(await auditHasNoChatText([text]), "isi pesan tidak masuk audit").toBe(true);
+    },
+  );
+
   it("opt_out HISTORIS lewat siklus nyata: pesan \"stop\" masuk saat flag MATI (tidak ada penulisan kendali), flag dinyalakan, penjadwal dipanggil ⇒ opt-out `pelanggan` dicatat dan tidak ada jadwal", async () => {
     const w = await fu({ flag: false });
     const s = await seedRepliedConversation(w, { text: "stop" });

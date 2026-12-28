@@ -31,6 +31,14 @@ type Outcome = { ruleId: string; ruleName: string; version: number; labelId: str
 const AUTO_ACTOR = "sistem:label-otomatis";
 const MAX_ATTEMPTS = 5;
 
+/**
+ * P108-4 (audit PR #108; ADR-0047 §3b; ADR-0013): pesan yang berasal dari penekanan TOMBOL (`raw_type` `button`/`interactive`, `type` `unsupported`) kini menyimpan teks tombolnya di `body`
+ * supaya permintaan berhenti dapat dikenali. Aturan label TIDAK ikut berubah: pesan tombol tetap diperlakukan sebagai "pesan tanpa teks" (perilaku Tahap 5 sebelum perbaikan itu), jadi teks tombol
+ * tidak memasang label apa pun secara tak terduga. Mengizinkannya kelak adalah keputusan produk pemilik, bukan efek samping perbaikan opt-out.
+ */
+const QUICK_REPLY_RAW_TYPES: readonly string[] = ["button", "interactive"];
+const isQuickReplyMessage = (m: Pick<typeof messages.$inferSelect, "type" | "rawType">) => m.type === "unsupported" && QUICK_REPLY_RAW_TYPES.includes((m.rawType ?? "").toLowerCase());
+
 /** Subscriber event pesan pelanggan baru. Fitur mati ⇒ TIDAK mencatat apa pun (tidak ada backfill saat fitur dinyalakan kemudian). */
 export async function handleCustomerMessageForLabels(e: CustomerMessageEvent): Promise<void> {
   if (!(await isFeatureEnabled(LABELS_FLAG))) return;
@@ -61,7 +69,7 @@ async function evaluateAndApply(tx: Tx, runId: string, conv: typeof conversation
     if (rule.agentId && rule.agentId !== placement?.agentId) { outcomes.push({ ...base, result: "dilewati", reason: "agent_tidak_sama" }); continue; }
     if (conv.aiStatus === "off" && !rule.runWhenAiOff) { outcomes.push({ ...base, result: "dilewati", reason: "ai_off" }); continue; }
     if (labelStatus === "arsip") { outcomes.push({ ...base, result: "perlu_ditinjau", reason: "label_diarsipkan" }); continue; }
-    const ev = evaluatePhrases(m.body, { phrases: rule.phrases, mode: rule.matchMode as "any" | "all" });
+    const ev = evaluatePhrases(isQuickReplyMessage(m) ? null : m.body, { phrases: rule.phrases, mode: rule.matchMode as "any" | "all" });
     if (!ev.matched) { outcomes.push({ ...base, result: "tidak_cocok", reason: ev.reason }); continue; }
     const [cur] = await tx.select().from(conversationLabels).where(and(eq(conversationLabels.conversationId, conv.id), eq(conversationLabels.labelId, rule.labelId))).for("update");
     if (cur?.state === "aktif") { outcomes.push({ ...base, result: "sudah_ada", reason: "sudah_ada" }); continue; }

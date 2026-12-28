@@ -157,3 +157,102 @@ describe("@tahap-4 P104-1 titik komit: `registrationClosedReason` dengan batch y
     expect(await cek(["B-2"], semuaLewat)).toBe("tidak_ada_jadwal_terbuka");
   });
 });
+
+/**
+ * P110-1 (audit PR #108 dan #110, 27 Des 2026 (PR #111); ADR-0044 §10) pada PIPELINE nyata, dengan kode batch ANGKA seperti jadwal asli (`docs/tahap-4/data-j0-08/jadwal-aktif.csv`):
+ * batch "17" TUTUP (cut-off lewat), batch "20" buka (selain "B-1" dari `world()`), `kode_batch` kosong. Lima bentuk temuan auditor dahulu TERKIRIM; setelah tinjauan ditambah bentuk R1 (penanda tutup
+ * tanpa kata perfek berisi ungkapan waktu di luar daftar) dan R2 (penanda sebelum kode yang bersifat rencana). Pembuktian = simulasi (model TIRUAN, Meta mock); perilaku model dan Meta nyata belum diuji.
+ */
+const numerik = (): Promise<World> => world(async () => { await insertClosed("17", "cutoff_lewat"); await addBatch("KPK-CONTOH", { batch: "20", cutoffDays: 10 }); });
+const TANYA = "Batch 17 masih bisa daftar?";
+const BENTUK_AUDIT: readonly (readonly [string, string])[] = [
+  ["tutup malam ini", "Batch 17 tutup malam ini, jadi masih bisa daftar."],
+  ["daftar '20 dan 17'", "Batch 20 dan 17 masih dibuka."],
+  ["'nomor 17'", "Batch nomor 17 masih dibuka."],
+  ["'(17)'", "Batch (17) masih dibuka."],
+  ["kode di kalimat sendiri", "Batch 17. Pendaftarannya masih dibuka."],
+];
+
+describe("@tahap-4 P110-1 pipeline: batch 17 TUTUP, batch 20 buka, `kode_batch` kosong — lima bentuk temuan auditor ⇒ ditahan", () => {
+  for (const [nama, teks] of BENTUK_AUDIT) {
+    it(`bentuk ${nama}: "${teks}" ⇒ TIDAK terkirim, tidak dicatat, dieskalasi default`, async () => {
+      const x = await numerik();
+      await expectHeld(await turn(x, TANYA, jawab(teks, PROGRAM)));
+    });
+  }
+  it("alasan tahanan memuat kode batch angka yang disebut pada audit `automation.job_held` (tanpa isi chat)", async () => {
+    const x = await numerik();
+    const t = await turn(x, TANYA, jawab("Batch 20 dan 17 masih dibuka.", PROGRAM));
+    await expectHeld(t);
+    const [a] = await q("select metadata from audit_log where action='automation.job_held' and object_id=$1", [t.job]);
+    expect(a!.metadata).toMatchObject({ reason: "validasi:status_pendaftaran_tidak_sesuai", program: "KPK-CONTOH", batchTutupDisebut: "17" });
+    expect(JSON.stringify(a!.metadata)).not.toContain("masih dibuka");
+  });
+});
+
+// kode_batch "20" (batch BUKA) = BUKTI P110-1: program terbuka, kode 17 pada TEKS tetap menahan.
+// kode_batch "17" (batch TUTUP) = KONTROL REGRESI jalur status lama, BUKAN bukti P110-1: tidak ada baris terbuka untuk batch itu ⇒ status program tidak terbuka ⇒ ditahan oleh aturan G4R-02 sebelum pencocok teks dinilai.
+describe("@tahap-4 P110-1 pipeline: `kode_batch` diisi — penyempitan tidak menutup celah teks", () => {
+  for (const [kodeBatch, peran] of [["20", "bukti P110-1"], ["17", "kontrol regresi jalur status lama, bukan bukti P110-1"]] as const) {
+    for (const [nama, teks] of BENTUK_AUDIT) {
+      it(`kode_batch "${kodeBatch}" [${peran}], bentuk ${nama} ⇒ ditahan`, async () => {
+        const x = await numerik();
+        await expectHeld(await turn(x, TANYA, jawab(teks, { ...PROGRAM, kode_batch: kodeBatch })));
+      });
+    }
+  }
+});
+
+/**
+ * Bentuk hasil tinjauan (R1/R2 dan putaran kedua R-F1/R-F2), `kode_batch` kosong: "tutup" TANPA kata perfek disusul ungkapan waktu di luar daftar mendatang yang pernah dikenal ("Jumat ini", "esok", "30/12")
+ * BUKAN penanda tutup; penanda SEBELUM kode yang bersifat rencana ("akan ditutup untuk batch 17") juga bukan. Putaran kedua: awalan klausa yang bukan kata subjek/santun ikut menggugurkan penanda
+ * ("Malam ini batch 17 tutup", "Silakan daftar sebelum ditutup untuk batch 17", "Kuota hampir penuh untuk batch 17"). Semuanya dahulu TERKIRIM.
+ */
+const BENTUK_TINJAUAN: readonly (readonly [string, string])[] = [
+  ["R1 'tutup Jumat ini'", "Batch 17 tutup Jumat ini, masih bisa daftar."],
+  ["R1 'tutup esok'", "Batch 17 tutup esok, masih bisa daftar."],
+  ["R1 'tutup 30/12'", "Batch 17 tutup 30/12, masih bisa daftar."],
+  ["R2 'akan ditutup untuk batch 17'", "Pendaftaran akan ditutup untuk batch 17, masih bisa daftar."],
+  ["R-F1 'Malam ini batch 17 tutup'", "Malam ini batch 17 tutup, jadi masih bisa daftar."],
+  ["R-F1 'Besok batch 17 ditutup'", "Besok batch 17 ditutup, masih bisa daftar."],
+  ["R-F2 'sebelum ditutup untuk batch 17'", "Silakan daftar sebelum ditutup untuk batch 17."],
+  ["R-F2 'hampir penuh untuk batch 17'", "Kuota hampir penuh untuk batch 17, segera daftar."],
+];
+describe("@tahap-4 P110-1 pipeline: bentuk hasil tinjauan (R1/R2), batch 17 TUTUP, `kode_batch` kosong ⇒ ditahan", () => {
+  for (const [nama, teks] of BENTUK_TINJAUAN) {
+    it(`bentuk ${nama}: "${teks}" ⇒ TIDAK terkirim, tidak dicatat, dieskalasi default`, async () => {
+      const x = await numerik();
+      await expectHeld(await turn(x, TANYA, jawab(teks, PROGRAM)));
+    });
+  }
+});
+
+describe("@tahap-4 P110-1 pipeline: kontrol positif — jawaban sah dengan kode batch angka tetap terkirim", () => {
+  for (const [nama, teks, extra] of [
+    ["batch yang buka disebut sendiri", "Batch 20 masih dibuka.", {}],
+    ["batch yang buka disebut dan kode_batch 20", "Batch 20 masih dibuka.", { kode_batch: "20" }],
+    ["batch tutup dibedakan: 'sudah ditutup, tetapi'", "Batch 17 sudah ditutup, tetapi batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: 'sudah ditutup kemarin'", "Batch 17 sudah ditutup kemarin, batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: 'penuh'", "Batch 17 penuh, batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: 'penuh dan' (penghubung = batas klausa)", "Batch 17 penuh dan batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: kata perfek + 'minggu ini' (bukan petunjuk mendatang)", "Batch 17 sudah ditutup minggu ini, batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: penanda sebelum kode", "Pendaftaran sudah ditutup untuk batch 17, tetapi batch 20 masih dibuka.", {}],
+    ["batch tutup dibedakan: awalan santun + subjek yang dikenal ('Mohon maaf, pendaftaran … penuh')", "Mohon maaf, pendaftaran batch 17 penuh, batch 20 masih dibuka.", {}],
+    ["kode di kalimat sendiri disusul penanda tutup", "Batch 17. Sudah ditutup, tetapi batch 20 masih dibuka.", {}],
+  ] as const) {
+    it(`${nama}: "${teks}" ⇒ terkirim apa adanya`, async () => {
+      const x = await numerik();
+      const t = await turn(x, TANYA, jawab(teks, { ...PROGRAM, ...extra }));
+      expect(t.r).toMatchObject({ status: "selesai" });
+      expect(answers()).toHaveLength(1);
+      expect(bodyOf(answers()[0]!)).toBe(teks);
+      expect(t.seen).toHaveLength(1);
+    });
+  }
+  it("batch 17 disebut TANPA pernyataan buka ('Mohon maaf, batch 17 sudah ditutup.') tidak ditahan oleh aturan status", async () => {
+    const x = await numerik();
+    const t = await turn(x, TANYA, jawab("Mohon maaf, batch 17 sudah ditutup.", PROGRAM));
+    expect(t.r).toMatchObject({ status: "selesai" });
+    expect(answers()).toHaveLength(1);
+  });
+});

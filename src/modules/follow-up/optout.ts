@@ -6,10 +6,14 @@
  * seluruh pesan (setelah normalisasi) harus berupa SATU frasa dari daftar, boleh diapit paling banyak 3 KATA pengisi sopan santun dari daftar kecil tertutup ("terima kasih" dihitung dua kata). BUKAN pencocokan
  * substring bebas dan BUKAN pencocokan kata kunci di mana pun dalam kalimat. Daftar frasa bawaan (D-61) TIDAK diubah oleh perluasan pengisi.
  *
- * BATAS JUJUR (ASUMSI D-61; T6-R3): yang TIDAK terdeteksi otomatis, dan karena itu pelanggan masih bisa menerima satu follow-up sebelum admin menandai opt-out manual dari inbox:
+ * Daftar frasa bawaan = 11 frasa (`DEFAULT_SETTINGS.optOutPhrases` di constants.ts): tiga frasa awal D-61 ("stop", "berhenti", "jangan kirim lagi") + delapan frasa P108-3 (keputusan pemilik D-66, 27 Des 2026): "stop kirim pesan", "jangan hubungi saya lagi", "jangan chat saya lagi", "berhenti menghubungi saya", "jgn kirim lagi", "unsubscribe", "stop promosi", "berhenti kirim wa". Dengan pengisi sopan yang
+ * sudah ada, daftar itu menutup mis. "tolong berhenti menghubungi saya", "Jangan chat saya lagi ya", dan "STOP promosi". Pencocokan TIDAK dilonggarkan oleh penambahan frasa.
+ *
+ * BATAS JUJUR (ASUMSI D-61; T6-R3): yang TIDAK terdeteksi otomatis. Pelanggan seperti ini dibalas AI dan dapat menerima FU-1 DAN FU-2, lalu lagi pada SETIAP balasan AI berikutnya (tiap balasan AI membuat jadwal baru),
+ * sampai admin menandai opt-out manual dari inbox atau frasanya ditambahkan ke daftar:
  *  (1) pesan lebih panjang/berbelit ("saya sudah tidak ingin dihubungi lagi ya") dan pengisi lebih dari 3 kata ("tolong mohon stop ya kak");
- *  (2) kata pengisi di luar daftar tertutup (mis. "stop kok", "stop banget", "stop bro") dan permintaan dengan objek ("stop kirim pesan", "berhenti kirim pesan", "tolong jangan kirim pesan lagi", "jangan hubungi saya lagi");
- *  (3) singkatan, ejaan variasi, dan pemanjangan huruf ("jgn kirim lagi", "setop", "stooop", "unsubscribe") serta pengulangan ("stop stop");
+ *  (2) kata pengisi di luar daftar tertutup (mis. "stop kok", "stop banget", "stop bro") dan permintaan dengan kata kerja/objek di luar daftar ("berhenti kirim pesan", "mohon berhenti mengirim", "tolong jangan kirim pesan lagi");
+ *  (3) ejaan variasi dan pemanjangan huruf ("setop", "stooop") serta pengulangan ("stop stop"); singkatan/ejaan lain di luar frasa daftar;
  *  (4) bahasa selain Indonesia. Frasa tambahan dapat ditambahkan admin lewat pengaturan tanpa mengubah kode; pesan pendek yang memuat stop/berhenti namun tidak cocok persis TIDAK menjadi opt-out otomatis.
  * Daftar pengisi diperluas (T6-R3) dengan: ok, oke, iya, iyaa, udah, sudah, deh, dulu, nih. Batas ini harus tertulis di ADR-0047 §3 dan panduan operator.
  *

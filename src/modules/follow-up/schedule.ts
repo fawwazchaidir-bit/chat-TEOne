@@ -10,7 +10,7 @@
  *
  * Fungsi ini TIDAK mengirim apa pun dan tidak mengubah status AI. Pengiriman = `runner.ts`.
  */
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { channels, conversations, followUpSchedules, followUpSteps, messages } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { writeAudit } from "@/modules/audit";
@@ -21,6 +21,7 @@ import { PLATFORM_NOTICE_RAW_TYPES } from "@/modules/whatsapp-adapter";
 import { cancelFollowUps } from "./cancel";
 import { FU_ACTOR_LABEL, FU_KILL_FEATURE } from "./constants";
 import { getChatControls, recordCustomerOptOut } from "./controls";
+import { OPT_OUT_BUTTON_RAW_TYPES } from "./hooks";
 import { detectOptOutPhrase } from "./optout";
 import { getFollowUpSettings } from "./settings";
 import { isTeamFollowUpReady } from "./texts";
@@ -76,13 +77,16 @@ export async function scheduleFollowUpAfterAiReply(a: ScheduleArgs): Promise<Sch
     if (!team.ready) return { scheduleId: null, reason: "tim_tidak_aktif" };
     const ctl = await getChatControls(tx, conv.id);
     if (ctl.optedOut) return { scheduleId: null, reason: "opt_out" }; // D-61: sampai admin mencabut eksplisit
-    // Permintaan berhenti yang datang SEBELUM flag menyala (hook ingest tidak mendeteksi saat flag mati; ADR-0047 §3): pindai pesan teks pelanggan nyata terdahulu pada percakapan ini.
+    // Permintaan berhenti yang datang SEBELUM flag menyala (hook ingest tidak mendeteksi saat flag mati; ADR-0047 §3): pindai pesan teks pelanggan nyata terdahulu pada percakapan ini,
+    // DAN (P108-4; ADR-0047 §3b) pesan TOMBOL balasan cepat/interaktif (type `unsupported`, raw_type `button`/`interactive`) yang teksnya tersimpan di `body` — paritas dengan hook ingest.
     // Cocok ⇒ catat opt-out (sumber `pelanggan`) dan JANGAN membuat jadwal. Dibatasi 200 pesan terbaru; hanya frasa dari daftar pengaturan yang tercatat (bukan isi pesan).
     // PENCABUTAN (KRM-02/DAI-01/T6-R1): bila admin pernah mencabut opt-out, hanya pesan yang diterima SESUDAH pencabutan terakhir (`opt_out_revoked_at`) yang dipindai; pesan "stop" lama yang sudah dicabut tidak
     // boleh menghidupkan opt-out kembali. Pesan baru sesudah pencabutan tetap ditangani hook (flag menyala) maupun pemindaian ini. Batas jujur: pencabutan memakai jam aplikasi, `received_at` jam basis data.
     const settings = await getFollowUpSettings(tx);
     const past = await tx.select({ id: messages.id, body: messages.body }).from(messages).where(and(
-      eq(messages.conversationId, conv.id), realCustomerMessage, eq(messages.type, "text"), sql`${messages.body} IS NOT NULL`,
+      eq(messages.conversationId, conv.id), realCustomerMessage,
+      or(eq(messages.type, "text"), and(eq(messages.type, "unsupported"), inArray(sql`lower(${messages.rawType})`, [...OPT_OUT_BUTTON_RAW_TYPES]))),
+      sql`${messages.body} IS NOT NULL`,
       ctl.optOutRevokedAt ? gt(messages.receivedAt, ctl.optOutRevokedAt) : undefined,
     )).orderBy(desc(messages.receivedAt), desc(messages.id)).limit(200);
     for (const m of past) {

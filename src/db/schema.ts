@@ -1604,8 +1604,11 @@ export const followUpSettings = pgTable(
     sendEndMinute: integer("send_end_minute").notNull().default(1290),
     /** FU-1 = T + N menit (D-58 bawaan 120). */
     fu1OffsetMinutes: integer("fu1_offset_minutes").notNull().default(120),
-    /** Frasa pemicu opt-out (D-61): huruf kecil; dicocokkan terhadap SELURUH pesan pelanggan yang dinormalisasi (bukan substring). */
-    optOutPhrases: text("optout_phrases").array().notNull().default(sql`ARRAY['stop','berhenti','jangan kirim lagi']::text[]`),
+    /**
+     * Frasa pemicu opt-out (D-61): huruf kecil; dicocokkan terhadap SELURUH pesan pelanggan yang dinormalisasi (bukan substring). Bawaan = 11 frasa (migrasi 0025; P108-3): tiga frasa awal D-61 + delapan frasa keputusan pemilik
+     * D-66. SALINAN dari `DEFAULT_SETTINGS.optOutPhrases` (`src/modules/follow-up/constants.ts`; skema tidak mengimpor modul): urutan dan isi HARUS sama, dijaga tes (tahap6-followup-pengaturan-units / -migrasi).
+     */
+    optOutPhrases: text("optout_phrases").array().notNull().default(sql`ARRAY['stop','berhenti','jangan kirim lagi','stop kirim pesan','jangan hubungi saya lagi','jangan chat saya lagi','berhenti menghubungi saya','jgn kirim lagi','unsubscribe','stop promosi','berhenti kirim wa']::text[]`),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     updatedBy: uuid("updated_by"),
   },
