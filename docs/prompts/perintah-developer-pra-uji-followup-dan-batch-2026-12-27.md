@@ -1,7 +1,7 @@
 # Prompt developer: tiga perbaikan sebelum uji nyata (P108-3, P108-4, P110-1)
 
 > Perintah pemilik untuk developer, 27 Des 2026. Disusun sesi pencatat keputusan (bukan auditor independen).
-> Dasar: [`docs/gates/audit-pr108-110-2026-12-27.md`](../gates/audit-pr108-110-2026-12-27.md) §4–§5 dan keputusan **D-63 s.d. D-66** di [`docs/decisions.md`](../decisions.md).
+> Dasar: [`docs/gates/audit-pr108-110-2026-12-27.md`](../gates/audit-pr108-110-2026-12-27.md) §4–§5 dan keputusan **D-63 s.d. D-67** di [`docs/decisions.md`](../decisions.md).
 
 ---
 
@@ -13,11 +13,11 @@ Kamu developer TE One. Patuhi `AGENTS.md` sepenuhnya.
 | Bagian | Temuan | Harus selesai sebelum |
 |---|---|---|
 | A | Permintaan berhenti yang lazim tidak dikenali (P108-3, D-66) | Flag `follow_up` menyala di mana pun |
-| B | Tombol "Berhenti" pada template tidak tercatat sebagai opt-out (P108-4) | Flag `follow_up` menyala di mana pun |
+| B | Tombol "Berhenti" pada template tidak tercatat sebagai opt-out (P108-4, D-67) | Flag `follow_up` menyala di mana pun |
 | C | AI masih bisa menyatakan batch yang sudah tutup "masih dibuka" (P110-1, sekalian P110-2) | Uji logika AI (D-50 butir 3) |
 | D | Dokumen dan dua tes penjaga (D-63…D-65, P108-5, P110-3) | Ikut PR ini |
 
-Baca dulu: laporan di atas, D-51, D-55, D-58, D-61, D-63…D-66, ADR-0044 §10, ADR-0046 §9, dan ADR-0047 §3.
+Baca dulu: laporan di atas, D-51, D-55, D-58, D-61, D-63…D-67, ADR-0044 §10, ADR-0046 §9, dan ADR-0047 §3.
 
 ## Batas
 - Flag `follow_up` dan `template_whatsapp` tetap **mati**. Tanpa route atau UI baru (itu PR B2).
@@ -64,7 +64,7 @@ Baca dulu: laporan di atas, D-51, D-55, D-58, D-61, D-63…D-66, ADR-0044 §10, 
 
 ---
 
-## B. Tombol balasan cepat (P108-4)
+## B. Tombol balasan cepat (P108-4, D-67)
 
 **Keadaan sekarang.** `parseMessage` (`src/modules/whatsapp-adapter/normalize.ts`) hanya membaca `text`, `image`, dan `document`. Pesan `button` dan `interactive` disimpan sebagai `unsupported` tanpa isi. Hook (`follow-up/hooks.ts`) dan pemindaian historis (`follow-up/schedule.ts`) hanya melihat `type = 'text'`. Akibatnya pelanggan yang menekan "Berhenti" tidak tercatat opt-out.
 
@@ -80,7 +80,7 @@ Baca dulu: laporan di atas, D-51, D-55, D-58, D-61, D-63…D-66, ADR-0044 §10, 
 
 **Tes wajib:** tombol "Stop", "Berhenti", dan "Jangan kirim lagi" ⇒ opt-out, untuk kedua jenis payload. Tombol "Daftar" ⇒ bukan opt-out, jadwal tetap batal. Payload rusak atau kosong ⇒ aman. Webhook ganda ⇒ satu audit. Pesan history dan echo ⇒ tidak memicu apa pun. Flag mati ⇒ tidak ada baris kendali.
 
-**Tulis sebagai pertanyaan untuk pemilik, jangan diputuskan sendiri:** saat pelanggan menekan "Berhenti", D-51 tetap mematikan AI dan mengirim satu pesan pengantar ("Kiriman Bapak/Ibu kami teruskan ke tim…"), sedangkan D-61 menyatakan opt-out tidak mematikan AI dan tanpa pesan konfirmasi. Untuk PR ini pertahankan D-51.
+**Keputusan pemilik (D-67, 28 Des 2026):** tombol berisi permintaan berhenti menghasilkan **dua hal sekaligus**: opt-out dicatat, **dan** percakapan tetap diteruskan ke admin sesuai D-51 (AI Off, satu pesan pengantar). Pesan pengantar itu bukan konfirmasi opt-out, dan tidak ada pesan tambahan. Permintaan berhenti yang **diketik** tetap tidak mematikan AI (D-61). Uji keduanya: tombol "Berhenti" ⇒ satu opt-out, satu eskalasi `lampiran`, tepat satu pesan keluar, 0 follow-up; teks "berhenti" ⇒ opt-out dan status AI tidak berubah.
 
 ---
 
@@ -122,7 +122,7 @@ Baca dulu: laporan di atas, D-51, D-55, D-58, D-61, D-63…D-66, ADR-0044 §10, 
 
 ## D. Dokumen dan tes penjaga
 
-1. **ADR-0046 §9, ADR-0047 §3, dan `docs/tahap-6/follow-up-penjadwal.md`:** ganti "perlu penegasan pemilik" dengan rujukan keputusan: D-63 (hanya sesudah balasan AI), D-64 (FU-1 ditunda ke jam buka), D-65 (konfigurasi AI tidak menghentikan follow-up), D-66 (frasa).
+1. **ADR-0046 §9, ADR-0047 §3, dan `docs/tahap-6/follow-up-penjadwal.md`:** ganti "perlu penegasan pemilik" dengan rujukan keputusan: D-63 (hanya sesudah balasan AI), D-64 (FU-1 ditunda ke jam buka), D-65 (konfigurasi AI tidak menghentikan follow-up), D-66 (frasa), D-67 (tombol berhenti diteruskan ke admin).
 2. **Panduan operator (D-65):** tulis jelas bahwa untuk menghentikan follow-up secara menyeluruh dipakai kill switch `follow_up` atau global, dan pelanggan yang membalas follow-up saat balasan AI mati harus dijawab admin.
 3. **ADR-0047 §3 dan komentar `optout.ts`:** kalimat "masih dapat menerima satu follow-up" keliru. Yang benar: FU-1 **dan** FU-2, dan berulang setiap kali AI membalas lagi. Keluarkan frasa yang kini dikenali dari daftar batas jujur.
 4. **ADR-0044:** tambah bagian tindak lanjut P110-1/P110-2.
