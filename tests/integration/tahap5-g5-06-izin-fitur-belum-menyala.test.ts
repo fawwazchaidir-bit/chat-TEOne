@@ -36,8 +36,13 @@ beforeEach(resetDb);
 
 /** 13 izin Tahap 5 (ADR-0012 §5; docs/tahap-5/daftar-hak-akses.md). */
 const T5 = ["label.view", "label.apply", "label.manage", "labelrule.view", "labelrule.manage", "labelrule.simulate", "pipeline.view", "pipeline.create", "pipeline.update", "pipeline.archive", "pipeline.manage", "report.view", "data.export"];
+/** Tahap 6 PR B2 (P108-6; ADR-0048): dua izin follow-up bertanda flag `follow_up` (terpisah dari flag Tahap 5). Penanda Tahap 5 dihitung dengan `t5Marked` supaya tidak bergantung pada flag follow_up. */
+const FU = ["followup.manage", "followup.control"];
 const sorted = (a: string[]) => [...a].sort();
 type PermItem = { key: string; label: string; channelScoped: boolean; available: boolean; superAdminOnlyGrant?: boolean; feature?: string; featureEnabled?: boolean };
+
+/** Izin Tahap 5 yang saat ini ditandai "Fitur belum menyala" (flag labels_pipelines mati); izin follow-up (flag lain) tidak dihitung. */
+const t5Marked = <T extends { feature?: string; featureEnabled?: boolean }>(items: T[]): T[] => items.filter(featureOff).filter((i) => i.feature === "labels_pipelines");
 
 /** Yang dibaca UI peran: `GET /api/v1/permissions` (sesi penuh). */
 async function fetchPerms(c: Client): Promise<PermItem[]> {
@@ -101,16 +106,19 @@ async function expectHeldPermissionsDisabled(c: Client, who: string): Promise<st
 }
 
 describe("@tahap-5 G5-06 (a) flag labels_pipelines MATI: data UI peran menandai semua izin Tahap 5, dan hanya itu, sebagai fitur belum menyala", () => {
-  it("GET /api/v1/permissions: tepat 13 izin Tahap 5 berpenanda (feature + featureEnabled:false); izin lain tidak berubah bentuk; sama dengan permissionsForUi() yang dibaca halaman peran", async () => {
+  it("GET /api/v1/permissions: tepat 13 izin Tahap 5 berpenanda (feature + featureEnabled:false) ditambah dua izin follow-up (flag follow_up, P108-6); izin lain tidak berubah bentuk; sama dengan permissionsForUi() yang dibaca halaman peran", async () => {
     const m = await roleManager();
     const items = await fetchPerms(m);
     expect(items.map((i) => i.key)).toEqual(PERMISSIONS.map((p) => p.key)); // daftar dan urutan izin tidak berubah
-    expect(sorted(items.filter(featureOff).map((i) => i.key))).toEqual(sorted(T5));
-    expect(items.filter(featureOff)).toHaveLength(13);
+    expect(sorted(t5Marked(items).map((i) => i.key))).toEqual(sorted(T5));
+    expect(t5Marked(items)).toHaveLength(13);
+    expect(sorted(items.filter(featureOff).map((i) => i.key))).toEqual(sorted([...T5, ...FU])); // flag follow_up mati (bawaan) ⇒ dua izin follow-up ikut ditandai
+    expect(items.filter(featureOff)).toHaveLength(15);
     for (const i of items) {
       const meta = PERMISSION_META[i.key]!;
       expect(i, i.key).toMatchObject({ label: meta.label, channelScoped: meta.channelScoped, available: meta.available }); // field lama utuh
       if (T5.includes(i.key)) expect(i, i.key).toMatchObject({ feature: "labels_pipelines", featureEnabled: false });
+      else if (FU.includes(i.key)) expect(i, i.key).toMatchObject({ feature: "follow_up", featureEnabled: false });
       else { expect(i.feature, i.key).toBeUndefined(); expect("featureEnabled" in i, i.key).toBe(false); }
     }
     // izin yang BUKAN Tahap 5 tidak ikut ditandai: Tahap 1, Tahap 4 (flag lain), dan izin 'Belum tersedia' Tahap 6
@@ -120,13 +128,16 @@ describe("@tahap-5 G5-06 (a) flag labels_pipelines MATI: data UI peran menandai 
     expect(JSON.parse(JSON.stringify(await permissionsForUi()))).toEqual(items);
   });
 
-  it("penanda hanya mengikuti flag labels_pipelines: menyalakan flag tahap lain (follow_up, template_whatsapp, ai_agents, inbox, history_sync) tidak menghapus penanda Tahap 5", async () => {
+  it("penanda hanya mengikuti flag labels_pipelines: menyalakan flag tahap lain (follow_up, template_whatsapp, ai_agents, inbox, history_sync) tidak menghapus penanda Tahap 5 (penanda izin follow-up hilang karena flag follow_up-nya sendiri)", async () => {
     const sa = await makeSuperAdminSession();
     const c = sa.client;
-    const marked = async () => (await fetchPerms(c)).filter(featureOff).length;
+    const marked = async () => t5Marked(await fetchPerms(c)).length;
+    const fuMarked = async () => (await fetchPerms(c)).filter(featureOff).filter((i) => i.feature === "follow_up").length;
     expect(await marked()).toBe(13);
+    expect(await fuMarked()).toBe(2);
     for (const key of ["follow_up", "template_whatsapp", "ai_agents", "inbox", "history_sync"]) expect((await c.put("/api/v1/feature-flags", { key, enabled: true })).status, key).toBe(200);
     expect(await marked()).toBe(13);
+    expect(await fuMarked()).toBe(0); // P108-6: izin follow-up mengikuti flag follow_up, bukan labels_pipelines
   });
 });
 
@@ -137,7 +148,8 @@ describe("@tahap-5 G5-06 (b) flag labels_pipelines MENYALA: penanda hilang; dima
     const view = async () => {
       const items = await fetchPerms(c);
       expect(JSON.parse(JSON.stringify(await permissionsForUi()))).toEqual(items);
-      return { marked: items.filter(featureOff).length, states: [...new Set(items.filter((i) => i.feature).map((i) => i.featureEnabled))] };
+      const t5 = items.filter((i) => i.feature === "labels_pipelines"); // izin follow-up (flag lain) tidak ikut dihitung di sini
+      return { marked: t5.filter(featureOff).length, states: [...new Set(t5.map((i) => i.featureEnabled))] };
     };
     expect(await view()).toEqual({ marked: 13, states: [false] });
     expect((await c.put("/api/v1/feature-flags", { key: "labels_pipelines", enabled: true })).status).toBe(200);
@@ -176,7 +188,7 @@ describe("@tahap-5 G5-06 (c) penegakan server tidak berubah (API fitur tetap men
     await expectAllDisabled(uc, "pemegang peran (flag mati)");
     for (const table of ["labels", "label_rules", "pipelines", "pipeline_items"]) expect(await count(table), table).toBe(0);
     // penanda tetap ada di data UI untuk pengguna ini juga (izin diberikan, fitur belum menyala)
-    expect((await fetchPerms(uc)).filter(featureOff)).toHaveLength(13);
+    expect(t5Marked(await fetchPerms(uc))).toHaveLength(13);
 
     // flag menyala → izin yang SAMA langsung bekerja (tidak ada yang berubah pada izin) dan penanda hilang
     expect((await c.put("/api/v1/feature-flags", { key: "labels_pipelines", enabled: true })).status).toBe(200);
@@ -184,7 +196,7 @@ describe("@tahap-5 G5-06 (c) penegakan server tidak berubah (API fitur tetap men
     expect((await uc.post("/api/v1/labels", { name: "Label Coba G5-06" })).status).toBe(201);
     expect((await uc.get("/api/v1/pipelines")).status).toBe(200);
     expect((await uc.get("/api/v1/reports")).status).toBe(403); // report.view ditolak per pengguna di atas: deny tetap mengalahkan peran setelah flag menyala
-    expect((await fetchPerms(uc)).filter(featureOff)).toEqual([]);
+    expect(t5Marked(await fetchPerms(uc))).toEqual([]);
   });
 
   it("peran Tahap 5 yang sudah ada di dunia uji: SETIAP izin yang dipegang Manajer (13, semua channel) dan Admin Admisi (11, per channel) punya operasi API yang dijawab 404 FEATURE_DISABLED selama flag mati; setelah flag menyala operasi yang sama tidak lagi dijawab FEATURE_DISABLED; admin per channel tidak mendapat izin baru", async () => {

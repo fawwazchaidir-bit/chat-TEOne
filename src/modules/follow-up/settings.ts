@@ -134,7 +134,10 @@ const changedKeys = (a: FollowUpSettings, b: FollowUpSettings): string[] => [
  * Ubah pengaturan (pemegang izin `followup.manage`, GLOBAL). Urutan: flag (404 sebelum izin) → izin → transaksi (kunci baris singleton, gabung patch, validasi, tulis, audit).
  * Baris singleton dibuat dengan nilai bawaan bila belum ada; kunci baris membuat dua admin yang menyimpan serentak tidak saling menimpa diam-diam (yang kedua menggabung ke hasil yang pertama).
  * Patch tidak sah ⇒ 400 `FOLLOW_UP_SETTINGS_INVALID`. Tidak ada perubahan nyata ⇒ mengembalikan pengaturan berlaku tanpa menulis maupun mengaudit.
- * Perubahan memengaruhi perhitungan jadwal BARU; jadwal yang sudah ada menyimpan pengaturan yang dipakainya di `plan_snapshot` (bukti/audit).
+ * Penerapan (U-01; ADR-0048): waktu FU-1 dan batas akhir jam kirim (dikurangi margin) memengaruhi perhitungan jadwal BARU; jadwal yang sudah ada menyimpan pengaturan perencanaannya di `plan_snapshot`
+ * (bukti/audit) dan waktu jatuh tempo langkahnya TIDAK dihitung ulang. Tetapi JAM KIRIM diperiksa ulang tepat sebelum kirim dengan pengaturan HIDUP (`runner.ts`: `getFollowUpSettings` lalu `isWithinSendHours`
+ * di titik komit), jadi mengubah jam kirim juga memengaruhi langkah yang SUDAH terjadwal: menyempit ⇒ langkah di luar jam baru dilewati (`di_luar_jam_kirim`); melebar ⇒ langsung berlaku.
+ * Frasa opt-out dibaca hidup pada setiap pesan pelanggan yang masuk.
  */
 export async function updateFollowUpSettings(ctx: Ctx, patch: FollowUpSettingsPatch): Promise<FollowUpSettings> {
   await needFollowUp();

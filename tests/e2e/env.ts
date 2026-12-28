@@ -48,6 +48,10 @@ export const E2E_STRANGER = "15550007999"; // di luar daftar uji
 // (follow-up OTOMATIS, terpisah) tetap MATI sepanjang spec dan tidak pernah dinyalakan di sini.
 export const E2E_T6_CUSTOMER_A = "15550007006";
 export const E2E_T6_CUSTOMER_B = "15550007007";
+// Tahap 6 PR B2 (ADR-0048): dua peserta uji sintetis khusus spec tahap6-followup-ui.spec.ts (percakapan sendiri, supaya jadwal/jeda/opt-out yang diuji di sana tidak memengaruhi spec lain). Terdaftar di daftar penerima uji (prepare-db.ts).
+// Spec itu menyalakan flag `follow_up` (bersama `inbox`) sementara dan mematikannya lagi di `afterAll`; tidak ada pengiriman ke Meta (tidak ada worker follow-up di lingkungan E2E, dan semua jatuh tempo ada di masa depan).
+export const E2E_FU_CUSTOMER_A = "15550007008";
+export const E2E_FU_CUSTOMER_B = "15550007009";
 
 // S-12: channel khusus uji sinkronisasi (coexistence, mode uji) — terpisah dari channel G1/G2/G3 agar tidak saling memengaruhi.
 export const E2E_SYNC_CHANNEL = "Kemitraan Sinkron — contoh";

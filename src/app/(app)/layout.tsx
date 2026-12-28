@@ -16,7 +16,7 @@ const FUTURE = {
 } satisfies Record<string, ShellItem>;
 const MENU_ICON: Record<string, string> = {
   "/inbox": "inbox", "/balasan-cepat": "reply", "/ai-agents": "bot", "/knowledge": "book", "/kartu-program": "card", "/jadwal-aktif": "calendar", "/simulator": "flask",
-  "/pipeline": "crm", "/label": "tag", "/laporan": "chart",
+  "/pipeline": "crm", "/label": "tag", "/laporan": "chart", "/follow-up": "clock",
   "/pengaturan": "building", "/pengguna": "user", "/peran": "shield", "/tim": "team", "/channel": "channel", "/integrasi": "plug", "/audit": "log", "/kill-switch": "power",
 };
 const FUTURE_INBOX: ShellItem = { href: "/belum-tersedia/inbox", label: "Inbox", icon: "inbox", stage: 3 };
@@ -33,6 +33,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const seeKnowledge = cardsOn && (p.can("knowledge.manage") || p.can("knowledge.publish"));
   const seeAgents = cardsOn && (p.can("agent.view") || p.can("agent.manage") || p.can("agent.publish") || p.canAny("agent.place"));
   const seeSimulator = cardsOn && p.can("ai.simulator");
+  // Tahap 6 PR B2 (ADR-0048): follow-up otomatis = tautan nyata HANYA bila flag `follow_up` menyala DAN pengguna berizin kelola. Entri "Template & Follow-up — Belum tersedia" hanya tampil selama flag MATI: bila flag menyala tetapi
+  // pengguna tidak berizin kelola, entri itu menyesatkan (fitur sudah menyala), jadi tidak ditampilkan sama sekali. Menyembunyikan menu bukan penjaga (halaman/API memeriksa ulang).
+  const followUpOn = await isFeatureEnabled("follow_up");
+  const seeFollowUp = followUpOn && p.can("followup.manage");
   // ── Menu per modul: [href, label, tampil?] (dihitung dari izin; halaman/API tetap memeriksa izin sendiri) ──
   const items = (rows: [string, string, boolean][]): ShellItem[] => rows.filter(([, , show]) => show).map(([href, label]) => ({ href, label, icon: MENU_ICON[href] ?? "file" }));
   const chatItems: ShellItem[] = [
@@ -49,7 +53,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ]),
     // Saat flag ai_agents menyala, Kartu Program, Jadwal Aktif, Knowledge, dan AI Agents tampil sebagai menu nyata; entri "AI Agent" dan "Kartu Program & Knowledge" tidak lagi ditampilkan.
     ...(cardsOn ? [] : [FUTURE.aiAgent, FUTURE.kartu]),
-    FUTURE.templateFollowup,
+    ...(seeFollowUp ? items([["/follow-up", "Follow-up otomatis", true]]) : followUpOn ? [] : [FUTURE.templateFollowup]),
   ];
   // Tahap 5: flag mati ⇒ tetap "Belum tersedia"; flag menyala ⇒ tautan nyata hanya untuk yang berizin.
   const crmItems: ShellItem[] = (await isFeatureEnabled("labels_pipelines"))

@@ -11,6 +11,8 @@ import { Avatar, Icon } from "./icons";
 import { Notice, describeError, useApi, useCsrf } from "./client";
 import { ChatLabelsPanel, ChatPipelinePanel, LabelChips, type LabelChipData } from "./chat-label-pipeline";
 import { TemplateSender } from "./template-sender";
+import { FollowUpPanel } from "./follow-up-panel";
+import { FOLLOW_UP_INBOX_FILTERS, type FollowUpInboxFilter } from "@/modules/follow-up/view-types"; // berkas MURNI tanpa impor lain (Tahap 6 PR B2): nilai filter yang SAMA dengan yang divalidasi server
 import { aiOriginBadge, type AiOrigin } from "@/modules/inbox/ai-status"; // modul MURNI (tanpa kode server): teks lencana dihitung dari BUKTI yang dikirim server (ADR-0043)
 
 type Badged = "ok" | "warn" | "bad" | "sample" | "na" | undefined;
@@ -29,6 +31,8 @@ type Nav = {
   channels: { id: string; name: string; count: number; unread: number; connection: { status: string; mode: string | null } }[];
   teams: { id: string; name: string; count: number }[];
   killSwitches: { scopeType: string; scopeRef: string; reason: string | null; engagedAt: string | null }[];
+  /** Tahap 6 PR B2: flag `follow_up` dihitung SERVER (respons nav). Mati/tidak ada ⇒ chip filter follow-up "Belum tersedia" dan parameter `followUp` tidak pernah dikirim; nav belum dimuat ⇒ chip nonaktif TANPA tulisan "Belum tersedia" (belum diketahui, bukan mati). */
+  followUpEnabled?: boolean;
 };
 type Msg = { id: string; direction: string; source: string; type: string; rawType: string | null; body: string | null; status: string | null; errorCategory: string | null; isHistory: boolean; at: string; mediaId: string | null; mediaStatus: string | null; /** Asal pesan AI dari bukti server (job/eskalasi/run); null untuk sumber lain. */ aiOrigin?: AiOrigin | null;
   /** Tahap 6 (ADR-0045): pesan keluar yang dikirim sebagai template WhatsApp (nama/bahasa template; `body` = teks hasil render). Null untuk pesan biasa. */ templateName?: string | null; templateLanguage?: string | null };
@@ -48,14 +52,21 @@ type Detail = {
   aiEvents: { from: string; to: string; reason: string | null; version: number; actor: string | null; at: string | null }[];
   activity: { action: string; actor: string | null; result: string; at: string | null }[];
   routing: { teams: { id: string; name: string; members: { id: string; name: string }[] }[]; allTeams: { id: string; name: string }[] };
-  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean; /** Tahap 6: izin `template.send` pada percakapan ini (hanya bermakna bila `templatesEnabled`). */ template?: boolean };
+  can: { reply: boolean; note: boolean; ai: boolean; assign: boolean; transfer: boolean; label?: boolean; labelView?: boolean; pipeline?: boolean; /** Tahap 6: izin `template.send` pada percakapan ini (hanya bermakna bila `templatesEnabled`). */ template?: boolean;
+    /** Tahap 6 PR B2: izin `followup.control` pada percakapan ini (hanya bermakna bila `followUpEnabled`). Cermin keputusan server; tombol jeda/opt-out hanya tampil bila true. */ followup?: boolean };
+  /** Tahap 6 PR B2: flag `follow_up` (default MATI; terpisah dari `template_whatsapp`). Mati/tidak ada ⇒ panel follow-up "Belum tersedia" dan tanpa permintaan jaringan; server tetap menjawab 404 FEATURE_DISABLED. */
+  followUpEnabled?: boolean;
   labelsEnabled?: boolean;
   /** Tahap 6: flag `template_whatsapp` (default MATI; terpisah dari `follow_up`). Mati ⇒ tab Template "Belum tersedia" dan tanpa permintaan jaringan; server tetap menjawab 404 FEATURE_DISABLED. */
   templatesEnabled?: boolean;
 };
 type QuickReply = { id: string; title: string; text: string };
 type Scope = { kind: "all" } | { kind: "mine" } | { kind: "none" } | { kind: "channel"; id: string } | { kind: "team"; id: string };
-type Filters = { scope: Scope; unread: boolean; ai: "" | "aktif" | "off"; escalated: boolean; stray: boolean; review: boolean; q: string };
+type Filters = { scope: Scope; unread: boolean; ai: "" | "aktif" | "off"; escalated: boolean; stray: boolean; review: boolean; /** Tahap 6 PR B2: filter follow-up (kosong = tidak disaring). */ followUp: "" | FollowUpInboxFilter; q: string };
+/** Label chip filter follow-up; kuncinya = `FOLLOW_UP_INBOX_FILTERS` (tipe Record memaksa setiap nilai punya label). */
+const FU_FILTER_LABEL: Record<FollowUpInboxFilter, string> = { terjadwal: "Follow-up terjadwal", optout: "Opt-out follow-up" };
+/** Keadaan flag follow_up menurut nav server: `memuat` (nav belum tiba/gagal) ≠ `mati` (server menyatakan mati). */
+type FollowUpFilterState = "memuat" | "nyala" | "mati";
 
 const SOURCE: Record<string, [string, Badged]> = { pelanggan: ["Pelanggan", undefined], te_one: ["TE One", "ok"], whatsapp_business_app: ["WhatsApp Business App", "warn"], history: ["History", "na"], follow_up: ["Follow-up otomatis", "ok"] }; // sumber `ai` TIDAK dipetakan di sini: lencananya dari bukti asal pesan (`aiOriginBadge`), bukan label tetap "simulasi"
 const STATUS: Record<string, [string, Badged]> = {
@@ -71,7 +82,8 @@ const OVERLAP_MS = 2000;
 
 export const timeLabel = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 
-function listQuery(f: Filters, o: { limit: number; cursor?: string | null }) {
+/** `followUpOn` = flag `follow_up` menyala MENURUT NAV server: parameter `followUp` hanya dikirim bila ya (filter yang tertinggal saat flag dimatikan tidak boleh menghasilkan 404 FEATURE_DISABLED di setiap muat; U-05). */
+function listQuery(f: Filters, o: { limit: number; cursor?: string | null; followUpOn: boolean }) {
   const p = new URLSearchParams();
   if (f.scope.kind === "mine") p.set("assignee", "me");
   if (f.scope.kind === "none") p.set("assignee", "none");
@@ -82,6 +94,7 @@ function listQuery(f: Filters, o: { limit: number; cursor?: string | null }) {
   if (f.escalated) p.set("escalated", "1");
   if (f.stray) p.set("strayLead", "1");
   if (f.review) p.set("review", "1");
+  if (f.followUp && o.followUpOn) p.set("followUp", f.followUp);
   if (f.q.trim()) p.set("q", f.q.trim());
   p.set("limit", String(o.limit));
   if (o.cursor) p.set("cursor", o.cursor);
@@ -91,7 +104,7 @@ function listQuery(f: Filters, o: { limit: number; cursor?: string | null }) {
 export function InboxApp() {
   const api = useApi();
   const [nav, setNav] = useState<Nav | null>(null);
-  const [filters, setFilters] = useState<Filters>({ scope: { kind: "all" }, unread: false, ai: "", escalated: false, stray: false, review: false, q: "" });
+  const [filters, setFilters] = useState<Filters>({ scope: { kind: "all" }, unread: false, ai: "", escalated: false, stray: false, review: false, followUp: "", q: "" });
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -106,6 +119,7 @@ export function InboxApp() {
   useEffect(() => { const c = new URLSearchParams(window.location.search).get("c"); if (c && /^[0-9a-f-]{36}$/i.test(c)) setSelected(c); }, []);
 
   const filtersRef = useRef(filters); filtersRef.current = filters;
+  const followUpOnRef = useRef(false); followUpOnRef.current = !!nav?.followUpEnabled; // diperbarui saat render (pola filtersRef): `loadList` tidak pernah mengirim `followUp` sebelum nav menyatakan flag menyala
   const selectedRef = useRef(selected); selectedRef.current = selected;
   const itemsLenRef = useRef(0); itemsLenRef.current = items.length;
   const sinceRef = useRef<string | null>(null);
@@ -118,7 +132,7 @@ export function InboxApp() {
   const loadList = useCallback(async (keepExtent = false) => {
     const seq = ++reqSeq.current;
     const limit = keepExtent ? Math.min(Math.max(itemsLenRef.current, 30), 100) : 30;
-    const r = await api<{ items: Item[]; total: number; nextCursor: string | null }>("GET", `/api/v1/inbox/conversations?${listQuery(filtersRef.current, { limit })}`);
+    const r = await api<{ items: Item[]; total: number; nextCursor: string | null }>("GET", `/api/v1/inbox/conversations?${listQuery(filtersRef.current, { limit, followUpOn: followUpOnRef.current })}`);
     if (seq !== reqSeq.current) return; // jawaban usang dari filter sebelumnya diabaikan
     if (r.ok) { setItems(dedupe(r.data.items)); setTotal(r.data.total); setCursor(r.data.nextCursor); setError(null); } else if (r.status !== 0) setError(describeError(r.error));
     setLoading(false);
@@ -126,7 +140,7 @@ export function InboxApp() {
 
   const loadMore = async () => {
     if (!cursor) return;
-    const r = await api<{ items: Item[]; total: number; nextCursor: string | null }>("GET", `/api/v1/inbox/conversations?${listQuery(filters, { limit: 30, cursor })}`);
+    const r = await api<{ items: Item[]; total: number; nextCursor: string | null }>("GET", `/api/v1/inbox/conversations?${listQuery(filters, { limit: 30, cursor, followUpOn: !!nav?.followUpEnabled })}`);
     if (r.ok) { setItems((cur) => dedupe([...cur, ...r.data.items])); setCursor(r.data.nextCursor); setTotal(r.data.total); }
   };
 
@@ -150,6 +164,8 @@ export function InboxApp() {
   // muat ulang saat filter berubah (dengan debounce untuk pencarian)
   useEffect(() => { setLoading(true); const t = setTimeout(() => void loadList(false), filters.q ? 300 : 0); return () => clearTimeout(t); }, [filters, loadList]);
   useEffect(() => { void loadNav(); }, [loadNav]);
+  // U-05: nav menyatakan flag follow_up MATI (mis. dimatikan Super Admin saat filter terpilih) ⇒ filter follow-up dilepas, jadi daftar dimuat ulang tanpa parameter itu dan chip nonaktif tidak menyisakan filter yang tak dapat dimatikan.
+  useEffect(() => { if (nav && !nav.followUpEnabled && filters.followUp) setFilters((f) => (f.followUp ? { ...f, followUp: "" } : f)); }, [nav, filters.followUp]);
   useEffect(() => { aroundRef.current = null; if (selected) { setDetail(null); setThread(null); void loadConversation(selected); void markRead(selected).then(() => { void loadList(true); void loadNav(); }); } else { setDetail(null); setThread(null); } }, [selected, loadConversation, markRead, loadList, loadNav]);
 
   // ── Polling (ADR-0009) ──
@@ -210,7 +226,7 @@ export function InboxApp() {
       {error && <Notice kind="error">{error}</Notice>}
       <div className="inbox-grid">
         <NavPane nav={nav} filters={filters} setFilters={setFilters} />
-        <ListPane items={items} total={total} loading={loading} hasMore={!!cursor} onMore={loadMore} selected={selected} onSelect={setSelected} filters={filters} setFilters={setFilters} />
+        <ListPane items={items} total={total} loading={loading} hasMore={!!cursor} onMore={loadMore} selected={selected} onSelect={setSelected} filters={filters} setFilters={setFilters} followUp={nav ? (nav.followUpEnabled ? "nyala" : "mati") : "memuat"} />
         <section className="inbox-thread card" aria-label="Isi percakapan" ref={threadRef}>
           {!selected && <div className="thread-empty"><div><div className="glyph"><Icon name="chat" /></div><strong>Pilih percakapan untuk mulai</strong><p className="small muted" style={{ margin: ".25rem 0 0" }}>Pesan dan detail pelanggan akan tampil di sini.</p></div></div>}
           {selected && !detail && <div className="thread-empty"><p className="muted">Memuat percakapan…</p></div>}
@@ -271,7 +287,7 @@ function NavPane({ nav, filters, setFilters }: { nav: Nav | null; filters: Filte
   );
 }
 
-function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, filters, setFilters }: { items: Item[]; total: number; loading: boolean; hasMore: boolean; onMore: () => void; selected: string | null; onSelect: (id: string) => void; filters: Filters; setFilters: (f: Filters) => void }) {
+function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, filters, setFilters, followUp }: { items: Item[]; total: number; loading: boolean; hasMore: boolean; onMore: () => void; selected: string | null; onSelect: (id: string) => void; filters: Filters; setFilters: (f: Filters) => void; followUp: FollowUpFilterState }) {
   return (
     <section className="inbox-list card" aria-label="Daftar percakapan">
       <div className="list-head">
@@ -284,6 +300,10 @@ function ListPane({ items, total, loading, hasMore, onMore, selected, onSelect, 
           <Chip on={filters.escalated} onClick={() => setFilters({ ...filters, escalated: !filters.escalated })}>Eskalasi</Chip>
           <Chip on={filters.stray} onClick={() => setFilters({ ...filters, stray: !filters.stray })}>Lead nyasar</Chip>
           <Chip on={filters.review} onClick={() => setFilters({ ...filters, review: !filters.review })}>Perlu ditinjau</Chip>
+          {FOLLOW_UP_INBOX_FILTERS.map((k) => followUp === "nyala"
+            ? <Chip key={k} on={filters.followUp === k} onClick={() => setFilters({ ...filters, followUp: filters.followUp === k ? "" : k })}>{FU_FILTER_LABEL[k]}</Chip>
+            // Flag mati: chip nonaktif bertanda "Belum tersedia" dan TIDAK mengubah filter. Nav belum dimuat: tetap nonaktif tetapi TANPA tulisan itu (keadaan flag belum diketahui). Parameter `followUp` tidak dikirim selama flag tidak terbukti menyala.
+            : <button key={k} type="button" className="chip" disabled aria-disabled="true">{FU_FILTER_LABEL[k]}{followUp === "mati" ? " · Belum tersedia" : ""}</button>)}
         </div>
       </div>
       <div className="list-count">{loading ? "Memuat…" : `${total} percakapan`}</div>
@@ -683,6 +703,7 @@ function InfoPane({ detail, onChanged, onOpen }: { detail: Detail; onChanged: ()
       </section>
       {detail.labelsEnabled && <section className="info-sec"><ChatLabelsPanel conversationId={c.id} canView={!!detail.can.labelView} canApply={!!detail.can.label} onChanged={onChanged} /></section>}
       {detail.labelsEnabled && <section className="info-sec"><ChatPipelinePanel conversationId={c.id} canCreate={!!detail.can.pipeline} /></section>}
+      <section className="info-sec" aria-label="Follow-up otomatis"><FollowUpPanel key={c.id} conversationId={c.id} enabled={!!detail.followUpEnabled} canControl={!!detail.can.followup} refreshKey={`${c.changeAt}|${c.teamId ?? ""}|${c.aiVersion}|${c.lastMessageAt ?? ""}`} /></section>
       {detail.otherChannels.length > 0 && (
         <section className="info-sec">
           <h3>Riwayat di channel lain</h3>

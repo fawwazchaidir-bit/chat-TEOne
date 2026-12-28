@@ -57,13 +57,41 @@ describe("@tahap-1 arsitektur & kontrol statis", () => {
     }
   });
 
-  it("modul tahap berikutnya belum ada (jangan membangun fitur sebelum waktunya) — ADR-0004: whatsapp-adapter, contacts, conversations-messages kini sah (Tahap 2); ADR-0007/0008: inbox dan automation kini sah (Tahap 3); ADR-0045: `templates` kini sah (Tahap 6 PR A); yang masih dilarang: `follow-up` (Tahap 6 PR B)", () => {
-    // Larangan modul tahap yang belum dibangun TETAP; asersi di bawah memeriksa satu hal: berkas dengan `follow-up` pada jalurnya di src HANYA boleh berada di `src/modules/follow-up/` (ADR-0046, Tahap 6 PR B1: penjadwal). Route API dan komponen UI follow-up (PR B2) belum dibuat dan TETAP dilarang di sini.
+  it("modul tahap berikutnya belum ada (jangan membangun fitur sebelum waktunya) — ADR-0004: whatsapp-adapter, contacts, conversations-messages kini sah (Tahap 2); ADR-0007/0008: inbox dan automation kini sah (Tahap 3); ADR-0045: `templates` kini sah (Tahap 6 PR A); `follow-up` sah HANYA pada daftar jalur eksplisit (ADR-0046 modul, ADR-0048 tampilan)", () => {
+    // Larangan modul tahap yang belum dibangun TETAP; asersi di bawah memeriksa satu hal: berkas dengan `follow-up` pada jalurnya di src HANYA boleh berada pada daftar jalur sah di bawah.
     // Sah sejak: `inbox`/`automation` (Tahap 3); ADR-0014 `program-cards`, ADR-0016 `knowledge`, ADR-0017 `ai-agents` (Tahap 4); ADR-0012 `labels`, `pipelines`, `reports` (Tahap 5).
-    // ADR-0045 (Tahap 6, PR A): modul `templates` (AGENTS §5) dan route `.../templates/...` kini sah — `templates` TIDAK lagi dilarang. `follow-up` TETAP dilarang sampai PR B Tahap 6 (penjadwal); tes ini tidak dihapus, hanya dipersempit.
-    // Dipersempit di PR B1 (ADR-0046 §10): sebelumnya SEMUA jalur `follow-up` dilarang; kini hanya modul `src/modules/follow-up/` yang sah. Jalur lain (route, komponen, halaman) tetap dilarang sampai PR B2.
-    expect(srcFiles.map(rel).filter((f) => /follow-up/.test(f) && !f.startsWith("src/modules/follow-up/"))).toEqual([]);
+    // ADR-0045 (Tahap 6, PR A): modul `templates` (AGENTS §5) dan route `.../templates/...` kini sah — `templates` TIDAK lagi dilarang; tes ini tidak dihapus, hanya dipersempit.
+    // Dipersempit di PR B1 (ADR-0046 §10): sebelumnya SEMUA jalur `follow-up` dilarang; kini modul `src/modules/follow-up/` sah.
+    // Dilonggarkan SEKALI LAGI, secara sempit, di PR B2 (ADR-0048 §11): hanya empat jalur tampilan di bawah (route API, halaman, komponen) ditambahkan ke daftar sah; jalur lain yang memuat `follow-up` TETAP dilarang
+    // (mis. `src/lib/follow-up.ts`, `src/modules/inbox/follow-up-*.ts`, `src/components/follow-up/…`, `src/app/(app)/inbox/follow-up/…`, `src/app/api/v1/follow-up-x/…`). Tidak ada modul `src/modules/*` lain yang menjadi sah karena PR ini.
+    const LEGAL_FOLLOW_UP_PATHS: RegExp[] = [
+      /^src\/modules\/follow-up\//, // modul penjadwal (ADR-0046/0047)
+      /^src\/app\/api\/v1\/follow-up\//, // route pengaturan, tim, teks (ADR-0048 §1)
+      /^src\/app\/api\/v1\/conversations\/\[id\]\/follow-up\//, // route status, jeda, opt-out per percakapan (ADR-0048 §1)
+      /^src\/app\/\(app\)\/follow-up\//, // halaman `/follow-up` (ADR-0048 §6)
+      /^src\/components\/follow-up-[^/]+\.tsx$/, // komponen klien panel percakapan dan pengaturan (ADR-0048 §5–§6)
+    ];
+    const isLegalFollowUpPath = (f: string) => LEGAL_FOLLOW_UP_PATHS.some((re) => re.test(f));
+    expect(srcFiles.map(rel).filter((f) => /follow-up/.test(f) && !isLegalFollowUpPath(f))).toEqual([]);
     expect(srcFiles.some((f) => rel(f).startsWith("src/modules/follow-up/"))).toBe(true); // modul penjadwal memang ada (bukan asersi hampa)
+    // Daftar sah tidak boleh terlalu lebar: jalur berikut HARUS tetap ditolak oleh pemeriksa yang sama (bukti bahwa larangan di luar daftar tidak ikut longgar).
+    const mustStayForbidden = [
+      "src/lib/follow-up.ts",
+      "src/modules/inbox/follow-up-filter.ts",
+      "src/modules/templates/follow-up/x.ts",
+      "src/components/follow-up/panel.tsx", // direktori, bukan berkas follow-up-*.tsx
+      "src/components/follow-up-panel.ts", // bukan .tsx
+      "src/components/ui/follow-up-panel.tsx", // bukan langsung di src/components/
+      "src/app/(app)/inbox/follow-up/page.tsx",
+      "src/app/(app)/follow-up-lama/page.tsx",
+      "src/app/api/v1/follow-up-x/route.ts",
+      "src/app/api/v1/inbox/follow-up/route.ts",
+      "src/app/api/v1/conversations/follow-up/route.ts", // tanpa segmen [id]
+      "src/app/api/v1/channels/[id]/follow-up/route.ts",
+      "src/app/follow-up/page.tsx",
+    ];
+    for (const f of mustStayForbidden) expect(isLegalFollowUpPath(f), f).toBe(false);
+    for (const f of ["src/modules/follow-up/runner.ts", "src/app/api/v1/follow-up/settings/route.ts", "src/app/api/v1/follow-up/teams/[id]/texts/route.ts", "src/app/api/v1/conversations/[id]/follow-up/pause/route.ts", "src/app/(app)/follow-up/page.tsx", "src/components/follow-up-panel.tsx"]) expect(isLegalFollowUpPath(f), f).toBe(true);
   });
 
   it("semua route /api/v1 memakai pembungkus apiFull/apiSession/apiPublic (tidak ada handler tanpa pemeriksaan sesi)", () => {

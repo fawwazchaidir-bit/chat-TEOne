@@ -57,12 +57,30 @@ describe("@tahap-4 struktur: feature flag dan batas tahap", () => {
     expect(f).toMatchObject({ key: "ai_agents", stage: 4 });
     expect(FEATURE_FLAGS.filter((x) => x.stage === 4).map((x) => x.key)).toEqual(["ai_agents", "ai_answers"]); // `ai_agents` = simulator/knowledge/kartu (ADR-0010); `ai_answers` = pipeline jawaban AI yang mengirim ke pelanggan (butir 10, ADR-0022); keduanya mati bawaan
   });
-  it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); ADR-0012: labels/pipelines (Tahap 5) kini sah; ADR-0045: templates (Tahap 6 PR A) kini sah; modul follow-up (Tahap 6 PR B) belum ada di src", () => {
+  it("modul Tahap 4 yang sah kini: program-cards (ADR-0014), knowledge (ADR-0016), ai-agents (ADR-0017); ADR-0012: labels/pipelines (Tahap 5) kini sah; ADR-0045: templates (Tahap 6 PR A) kini sah; direktori follow-up hanya pada daftar jalur sah (modul — ADR-0046; route dan halaman — ADR-0048)", () => {
     const walk = (d: string, out: string[] = []): string[] => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p, out); else out.push(p); } return out; };
-    // ADR-0045 (Tahap 6, PR A): direktori `templates` kini sah; `follow-up` tetap dilarang sampai PR B.
-    // Dipersempit di PR B1 (ADR-0046 §10): direktori `src/modules/follow-up/` kini sah (penjadwal); direktori `follow-up` di tempat lain (route, komponen, halaman: PR B2) tetap dilarang.
-    const hit = walk(path.join(root, "src")).filter((f) => /\/follow-up\//.test(f) && !/\/src\/modules\/follow-up\//.test(f));
+    // ADR-0045 (Tahap 6, PR A): direktori `templates` kini sah; direktori `follow-up` tetap dilarang di luar daftar di bawah.
+    // Dipersempit di PR B1 (ADR-0046 §10): direktori `src/modules/follow-up/` kini sah (penjadwal).
+    // Dilonggarkan SEKALI LAGI, secara sempit, di PR B2 (ADR-0048 §11): tiga direktori tampilan ditambahkan (route pengaturan/tim/teks, route per percakapan, halaman). Berkas `src/components/follow-up-*.tsx` bukan direktori
+    // sehingga tidak tercakup tes ini (dijaga `architecture.test.ts` dan `tahap2-units.test.ts`). SETIAP segmen `follow-up` pada jalur harus berupa tepat salah satu direktori sah ini, jadi direktori `follow-up`
+    // bersarang di bawahnya atau di tempat lain (mis. `src/app/(app)/inbox/follow-up/`) tetap dilarang.
+    const LEGAL_FOLLOW_UP_DIRS = new Set([
+      "src/modules/follow-up",
+      "src/app/api/v1/follow-up",
+      "src/app/api/v1/conversations/[id]/follow-up",
+      "src/app/(app)/follow-up",
+    ]);
+    const offendingDir = (relPath: string) => {
+      const parts = relPath.split("/");
+      for (let i = 0; i < parts.length - 1; i++) if (parts[i] === "follow-up" && !LEGAL_FOLLOW_UP_DIRS.has(parts.slice(0, i + 1).join("/"))) return parts.slice(0, i + 1).join("/");
+      return null;
+    };
+    const hit = walk(path.join(root, "src")).map((f) => path.relative(root, f).split(path.sep).join("/")).filter((f) => offendingDir(f) !== null);
     expect(hit).toEqual([]);
+    // Pemeriksa yang sama harus menolak direktori di luar daftar (bukti bahwa daftar sah tidak melebar) dan menerima direktori sah.
+    for (const f of ["src/lib/follow-up/x.ts", "src/modules/inbox/follow-up/x.ts", "src/components/follow-up/panel.tsx", "src/app/(app)/inbox/follow-up/page.tsx", "src/app/api/v1/inbox/follow-up/route.ts", "src/app/api/v1/conversations/follow-up/route.ts", "src/app/api/v1/follow-up/follow-up/route.ts", "src/modules/follow-up/follow-up/x.ts"]) expect(offendingDir(f), f).not.toBeNull();
+    for (const f of ["src/modules/follow-up/runner.ts", "src/app/api/v1/follow-up/settings/route.ts", "src/app/api/v1/follow-up/teams/[id]/texts/route.ts", "src/app/api/v1/conversations/[id]/follow-up/pause/route.ts", "src/app/(app)/follow-up/page.tsx"]) expect(offendingDir(f), f).toBeNull();
+    expect(walk(path.join(root, "src")).some((f) => /\/src\/modules\/follow-up\//.test(f.split(path.sep).join("/")))).toBe(true); // modul penjadwal memang ada (bukan asersi hampa)
   });
 });
 
