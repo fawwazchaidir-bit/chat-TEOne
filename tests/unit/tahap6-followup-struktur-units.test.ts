@@ -5,7 +5,7 @@
  *    (dihitung dari jangkauan impor transitif statis, bukan dari pengakuan di komentar);
  *  • modul lain hanya mengimpor `@/modules/follow-up/hooks` atau `/cancel`; impor dinamis hanya worker → runner dan ai-reply → schedule (dibungkus `.catch`);
  *  • logika Meta tetap di whatsapp-adapter (satu-satunya jalur kirim `executeSend`), kill switch hanya DIBACA, `timing.ts` murni (tanpa jam/zona proses), tanpa `automation_jobs`;
- *  • kosakata alasan batal/lewati, label, dan PETA titik pembatalan; label sumber/tanda tinjau di UI; izin tanpa penanda `feature` (PR C); tanpa nomor telepon berbentuk Indonesia.
+ *  • kosakata alasan batal/lewati, label, dan PETA titik pembatalan; label sumber/tanda tinjau di UI; izin follow-up dengan penanda `feature: follow_up` (PR B2; izin template belum, PR C); tanpa nomor telepon berbentuk Indonesia.
  * Pemeriksa impor/panggilan ditulis lokal (bukan parser TypeScript penuh): tes pertama memastikan ia bekerja pada pohon sumber nyata (tanpa rujukan tak ditemukan, bukan asersi hampa).
  * Tes ini TIDAK membuktikan perilaku runtime (itu dikerjakan tes integrasi lain) dan TIDAK membuktikan apa pun tentang Meta nyata. Status = DIRANCANG sebagai bukti simulasi/statis; hasil
  * eksekusi dicatat di PR/laporan Tahap 6 oleh pembangun, BUKAN di berkas ini. Migrasi 0024 diuji di tests/integration/tahap6-followup-migrasi.test.ts.
@@ -382,12 +382,14 @@ describe("@tahap-6 struktur follow-up (statis): label sumber/tanda tinjau di UI,
     for (const v of values) expect(ui, `inbox-app.tsx: teks untuk tanda "${v}"`).toContain(`flag === "${v}"`);
   });
 
-  it("izin follow-up (`followup.manage`, `followup.control`) tersedia TANPA penanda `feature` (penanda \"Fitur belum menyala\" = PR C), dan jumlah izin berpenanda fitur tetap 13 (tes G5-06 tidak bergeser)", () => {
+  it("izin follow-up (`followup.manage`, `followup.control`) tersedia DAN bertanda `feature: follow_up` sejak PR B2 (P108-6; \"Fitur belum menyala\" di UI peran); jumlah izin berpenanda fitur = 13 (Tahap 5) + 2 (follow-up); izin template belum bertanda (PR C)", () => {
     for (const k of ["followup.manage", "followup.control"]) {
       expect(PERMISSION_META[k], k).toMatchObject({ available: true });
-      expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda feature ditambahkan di PR C, bukan B1`).toBeUndefined();
+      expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda feature ditambahkan di PR B2 (P108-6)`).toBe("follow_up");
     }
-    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature !== undefined)).toHaveLength(13);
+    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature !== undefined)).toHaveLength(15);
+    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature === "labels_pipelines")).toHaveLength(13); // tes G5-06 tidak bergeser
+    for (const k of ["template.view", "template.sync", "template.send"]) expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda izin template = PR C`).toBeUndefined();
     expect(PERMISSION_META["template_followup.manage"], "izin cadangan lama tidak diubah").toBeTruthy();
   });
 

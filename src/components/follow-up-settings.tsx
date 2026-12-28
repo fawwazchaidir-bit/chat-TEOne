@@ -1,0 +1,373 @@
+"use client";
+/**
+ * Halaman pengaturan follow-up otomatis (Tahap 6 PR B2; ADR-0048): (1) pengaturan umum (jam kirim D-59, waktu FU-1 D-58, daftar kata opt-out D-61/D-66), (2) nilai tetap dan ASUMSI,
+ * (3) tim dan teks FU-1/FU-2 (D-60). Komponen ini hanya DIRENDER oleh halaman `/follow-up` setelah SERVER memeriksa flag `follow_up` dan izin `followup.manage`; di sini tidak ada keputusan flag/izin
+ * (server menolak ulang tiap permintaan: flag mati ⇒ 404 FEATURE_DISABLED sebelum izin). Angka, batas, dan nilai bawaan datang dari server (`limits`, `defaults`, `fixed`); klien hanya memberi umpan balik
+ * dini (format HH.MM, rentang) dan server tetap penentu. `PATCH` hanya mengirim field yang BERUBAH. Tidak ada teks contoh bawaan: teks FU diisi pemilik (D-60). Teks dirender sebagai teks React (tanpa innerHTML).
+ */
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Badge, NotAvailable } from "./ui";
+import { Notice, describeError, useApi, type ApiError } from "./client";
+import type { FollowUpSettingsView, FollowUpTeamView, FollowUpTextVersionView } from "@/modules/follow-up/view-types";
+
+type Settings = FollowUpSettingsView["settings"];
+type Patch = Partial<Pick<Settings, "sendStartMinute" | "sendEndMinute" | "fu1OffsetMinutes" | "optOutPhrases">>;
+type Step = 1 | 2;
+type Flash = { kind: "ok" | "info"; text: string };
+type ActResp = { changed: boolean };
+
+// ── Konversi dan validasi MURNI untuk umpan balik dini; server memvalidasi ulang dan menjadi penentu ──
+const pad = (n: number) => String(n).padStart(2, "0");
+/** Menit sejak 00.00 → "HH.MM" (1440 → "24.00"). */
+const toHM = (min: number) => `${pad(Math.floor(min / 60))}.${pad(min % 60)}`;
+/** "08.00" atau "8:00" → menit; null bila bukan jam sah (jam 0–24, menit 0–59; jam 24 hanya "24.00"). */
+const parseHM = (s: string): number | null => {
+  const m = /^(\d{1,2})[.:](\d{2})$/.exec(s.trim());
+  if (!m) return null;
+  const h = Number(m[1]); const mi = Number(m[2]);
+  if (mi > 59 || h > 24 || (h === 24 && mi !== 0)) return null;
+  return h * 60 + mi;
+};
+const fmtDuration = (min: number) => { const h = Math.floor(min / 60); const m = min % 60; return h && m ? `${h} jam ${m} menit` : h ? `${h} jam` : `${m} menit`; };
+/** Normalisasi kecil (huruf kecil, spasi tunggal). Server menormalkan lebih lanjut (tanda baca) dan tetap penentu. */
+const normPhrase = (p: string) => p.toLowerCase().replace(/\s+/g, " ").trim();
+/** Pesan galat server: pesan utama + daftar masalah bila ada (`details.problems`). Tanpa kode teknis. */
+function serverMessage(e: ApiError): { text: string; problems: string[] } {
+  const d = e.details as { problems?: unknown } | null | undefined;
+  const problems = d && Array.isArray(d.problems) ? d.problems.filter((x): x is string => typeof x === "string") : [];
+  return { text: problems.length ? "Pengaturan tidak disimpan. Perbaiki hal berikut:" : describeError(e), problems };
+}
+
+export function FollowUpSettings() {
+  const api = useApi();
+  const [data, setData] = useState<FollowUpSettingsView | null>(null);
+  const [teams, setTeams] = useState<FollowUpTeamView[] | null>(null);
+  const [dataErr, setDataErr] = useState<string | null>(null);
+  const [teamsErr, setTeamsErr] = useState<string | null>(null);
+  const [off, setOff] = useState(false); // server menjawab 404 FEATURE_DISABLED
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const loadSettings = useCallback(async () => {
+    const r = await api<FollowUpSettingsView>("GET", "/api/v1/follow-up/settings");
+    if (!alive.current) return;
+    if (r.ok) {
+      if (r.data && r.data.settings && r.data.limits && r.data.defaults && r.data.fixed) { setData(r.data); setDataErr(null); }
+      else setDataErr("Pengaturan tidak terbaca dari server. Coba muat ulang halaman.");
+    } else if (r.status === 404 && r.error.code === "FEATURE_DISABLED") setOff(true);
+    else setDataErr(r.status === 0 ? "Koneksi terputus. Pengaturan belum dimuat." : describeError(r.error));
+  }, [api]);
+  const loadTeams = useCallback(async () => {
+    const r = await api<{ items: FollowUpTeamView[] }>("GET", "/api/v1/follow-up/teams");
+    if (!alive.current) return;
+    if (r.ok) { setTeams(Array.isArray(r.data?.items) ? r.data.items : []); setTeamsErr(null); }
+    else if (r.status === 404 && r.error.code === "FEATURE_DISABLED") setOff(true);
+    else setTeamsErr(r.status === 0 ? "Koneksi terputus. Daftar tim belum dimuat." : describeError(r.error));
+  }, [api]);
+  useEffect(() => { void loadSettings(); void loadTeams(); }, [loadSettings, loadTeams]);
+
+  if (off) return <div className="card"><p><NotAvailable stage={6} /> Fitur follow-up otomatis belum menyala di lingkungan ini (server menjawab 404).</p></div>;
+  return (
+    <>
+      <section className="card" aria-labelledby="fu-general-h">
+        <h2 id="fu-general-h">Pengaturan umum</h2>
+        {dataErr && <Notice kind="error">{dataErr} <button type="button" className="link small" onClick={() => void loadSettings()}>Coba lagi</button></Notice>}
+        {!data && !dataErr && <p className="small muted" role="status">Memuat pengaturan…</p>}
+        {data && <SettingsForm view={data} onSaved={(s) => setData((d) => (d ? { ...d, settings: s } : d))} />}
+      </section>
+
+      {data && (
+        <section className="card" aria-labelledby="fu-fixed-h">
+          <h2 id="fu-fixed-h">Nilai tetap dan ASUMSI</h2>
+          <p className="small muted">Nilai berikut adalah konstanta di kode, bukan pengaturan. Yang bertanda ASUMSI belum diputuskan pemilik.</p>
+          <ul className="small" style={{ margin: ".3rem 0 .6rem 1.1rem", padding: 0 }}>
+            <li>Margin keterlambatan worker: jadwal tidak pernah lebih lambat dari <strong>{data.fixed.marginMinutes.value} menit</strong> sebelum jam kirim berakhir. {data.fixed.marginMinutes.assumption && <Badge kind="warn">ASUMSI</Badge>}</li>
+            <li>Toleransi keterlambatan: langkah yang diproses lebih dari <strong>{data.fixed.lateToleranceMinutes.value} menit</strong> sesudah jatuh tempo dilewati, bukan dikirim terlambat. {data.fixed.lateToleranceMinutes.assumption && <Badge kind="warn">ASUMSI</Badge>}</li>
+          </ul>
+          <h3>Keputusan yang berlaku</h3>
+          <ul className="small" style={{ margin: ".3rem 0 0 1.1rem", padding: 0 }}>
+            <li><strong>D-63</strong>: pada rilis pertama follow-up hanya dijadwalkan sesudah balasan AI, bukan sesudah balasan admin.</li>
+            <li><strong>D-64</strong>: FU-1 yang jatuh di luar jam kirim ditunda ke jam buka berikutnya (tidak dimajukan dan tidak langsung dibatalkan).</li>
+            <li><strong>D-65</strong>: mematikan balasan AI (flag <code className="mono">ai_answers</code> atau kill switch <code className="mono">ai_reply</code>) TIDAK membatalkan follow-up yang sudah terjadwal. Untuk menghentikan follow-up secara menyeluruh, pakai kill switch <code className="mono">follow_up</code> atau global. Pelanggan yang membalas follow-up saat balasan AI mati harus dijawab admin.</li>
+            <li><strong>D-67</strong>: pelanggan yang menekan tombol &quot;Berhenti&quot; pada template dicatat opt-out, tetapi percakapannya tetap diteruskan ke admin (D-51); itu pengecualian dari D-61.</li>
+          </ul>
+        </section>
+      )}
+
+      <section aria-labelledby="fu-teams-h">
+        <h2 id="fu-teams-h">Tim dan teks</h2>
+        <p className="small muted">Follow-up diaktifkan per tim (D-60). Teks FU-1 dan FU-2 diisi pemilik per tim; selama belum lengkap dan sah, follow-up tim itu tidak dapat diaktifkan. Teks berversi: menyimpan = membuat versi baru, versi lama tetap tersimpan.</p>
+        {teamsErr && <Notice kind="error">{teamsErr} <button type="button" className="link small" onClick={() => void loadTeams()}>Coba lagi</button></Notice>}
+        {!teams && !teamsErr && <p className="small muted" role="status">Memuat daftar tim…</p>}
+        {teams && teams.length === 0 && <p className="small muted">Belum ada tim.</p>}
+        {teams?.map((t) => <TeamCard key={t.teamId} team={t} onChanged={loadTeams} />)}
+        {teams && <p><button type="button" className="secondary" onClick={() => void loadTeams()}>Muat ulang daftar tim</button></p>}
+      </section>
+    </>
+  );
+}
+
+function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: (s: Settings) => void }) {
+  const api = useApi();
+  const { settings: cur, defaults, limits, fixed } = view;
+  const [startText, setStartText] = useState(toHM(cur.sendStartMinute));
+  const [endText, setEndText] = useState(toHM(cur.sendEndMinute));
+  const [fu1Text, setFu1Text] = useState(String(cur.fu1OffsetMinutes));
+  const [phrases, setPhrases] = useState<string[]>([...cur.optOutPhrases]);
+  const [newPhrase, setNewPhrase] = useState("");
+  const [phraseMsg, setPhraseMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const [srv, setSrv] = useState<{ text: string; problems: string[] } | null>(null);
+  const busyRef = useRef(false);
+  const newPhraseRef = useRef<HTMLInputElement>(null); // U-06: tombol "Hapus" ikut hilang bersama itemnya, jadi fokus dipindah ke kolom "Tambah frasa" (tidak jatuh ke body)
+
+  const startMin = parseHM(startText);
+  const endMin = parseHM(endText);
+  let hoursProblem: string | null = null;
+  if (startMin === null || endMin === null) hoursProblem = "Format jam harus HH.MM, mis. 08.00.";
+  else if (startMin < limits.startMin || startMin > limits.startMax) hoursProblem = `Jam mulai harus antara ${toHM(limits.startMin)} dan ${toHM(limits.startMax)}.`;
+  else if (endMin < limits.endMin || endMin > limits.endMax) hoursProblem = `Jam berakhir harus antara ${toHM(limits.endMin)} dan ${toHM(limits.endMax)}.`;
+  else if (startMin >= endMin) hoursProblem = "Jam mulai harus lebih awal dari jam berakhir.";
+  else if (endMin - fixed.marginMinutes.value <= startMin) hoursProblem = `Rentang jam kirim terlalu pendek: harus lebih dari ${fixed.marginMinutes.value} menit.`;
+  const fu1 = /^\d{1,5}$/.test(fu1Text.trim()) ? Number(fu1Text.trim()) : null;
+  const fu1Problem = fu1 === null || fu1 < limits.fu1Min || fu1 > limits.fu1Max ? `Waktu FU-1 harus bilangan bulat ${limits.fu1Min}–${limits.fu1Max} menit.` : null;
+  const phrasesProblem = phrases.length < limits.phrasesMin || phrases.length > limits.phrasesMax ? `Daftar harus berisi ${limits.phrasesMin}–${limits.phrasesMax} frasa.` : null;
+
+  // Hanya field yang BERUBAH yang dikirim (server menggabungkan dengan nilai berlaku).
+  const patch: Patch = {};
+  if (!hoursProblem && startMin !== null && endMin !== null) {
+    if (startMin !== cur.sendStartMinute) patch.sendStartMinute = startMin;
+    if (endMin !== cur.sendEndMinute) patch.sendEndMinute = endMin;
+  }
+  if (!fu1Problem && fu1 !== null && fu1 !== cur.fu1OffsetMinutes) patch.fu1OffsetMinutes = fu1;
+  if (!phrasesProblem && phrases.join("\u0000") !== cur.optOutPhrases.join("\u0000")) patch.optOutPhrases = phrases;
+  const valid = !hoursProblem && !fu1Problem && !phrasesProblem;
+  const dirty = Object.keys(patch).length > 0;
+  const defaultSet = new Set(defaults.optOutPhrases);
+
+  const addPhrase = () => {
+    const p = normPhrase(newPhrase);
+    if (!p) return;
+    const len = [...p].length;
+    if (len < limits.phraseLenMin || len > limits.phraseLenMax) { setPhraseMsg(`Frasa harus ${limits.phraseLenMin}–${limits.phraseLenMax} karakter.`); return; }
+    if (phrases.includes(p)) { setPhraseMsg("Frasa itu sudah ada di daftar."); return; }
+    if (phrases.length >= limits.phrasesMax) { setPhraseMsg(`Daftar sudah berisi ${limits.phrasesMax} frasa (batas).`); return; }
+    setPhrases([...phrases, p]); setNewPhrase(""); setPhraseMsg(null);
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busyRef.current || !valid || !dirty) return;
+    busyRef.current = true; setBusy(true); setFlash(null); setSrv(null);
+    const r = await api<Settings>("PATCH", "/api/v1/follow-up/settings", patch);
+    busyRef.current = false; setBusy(false);
+    if (r.ok && r.data && Array.isArray(r.data.optOutPhrases)) {
+      const s = r.data;
+      onSaved(s);
+      setStartText(toHM(s.sendStartMinute)); setEndText(toHM(s.sendEndMinute)); setFu1Text(String(s.fu1OffsetMinutes)); setPhrases([...s.optOutPhrases]);
+      setFlash({ kind: "ok", text: "Pengaturan disimpan. Waktu FU-1 dan perhitungan margin jam kirim berlaku untuk jadwal BARU. Jam kirim diperiksa ulang tepat sebelum kirim, jadi perubahan jam kirim juga memengaruhi langkah yang sudah terjadwal." });
+    } else if (r.ok) setSrv({ text: "Jawaban server tidak terbaca. Muat ulang halaman untuk memeriksa nilai yang berlaku.", problems: [] });
+    else setSrv(r.status === 0 ? { text: "Koneksi terputus. Pengaturan mungkin belum tersimpan — muat ulang halaman untuk memeriksa.", problems: [] } : serverMessage(r.error));
+  };
+
+  return (
+    <form onSubmit={save} aria-label="Form pengaturan umum follow-up" noValidate>
+      <p className="small muted">Zona waktu: <strong>{cur.timezone}</strong> (mengikuti Pengaturan Organisasi; tidak diubah di sini). Waktu FU-1 dan perhitungan margin jam kirim berlaku untuk jadwal BARU (jadwal yang sudah dibuat tidak dihitung ulang). Jam kirim diperiksa ulang tepat sebelum kirim, jadi perubahan jam kirim juga memengaruhi langkah yang sudah terjadwal.</p>
+
+      <fieldset style={{ border: 0, padding: 0, margin: ".5rem 0" }}>
+        <legend><strong>Jam kirim</strong> (D-59)</legend>
+        <div className="row">
+          <div>
+            <label htmlFor="fu-start">Jam mulai kirim (HH.MM)</label>
+            <input id="fu-start" inputMode="numeric" autoComplete="off" value={startText} aria-invalid={hoursProblem !== null} aria-describedby="fu-hours-help" onChange={(e) => { setStartText(e.target.value); setFlash(null); }} />
+          </div>
+          <div>
+            <label htmlFor="fu-end">Jam berakhir kirim (HH.MM)</label>
+            <input id="fu-end" inputMode="numeric" autoComplete="off" value={endText} aria-invalid={hoursProblem !== null} aria-describedby="fu-hours-help" onChange={(e) => { setEndText(e.target.value); setFlash(null); }} />
+          </div>
+          <div className="auto"><button type="button" className="secondary" onClick={() => { setStartText(toHM(defaults.sendStartMinute)); setEndText(toHM(defaults.sendEndMinute)); setFlash(null); }}>Kembalikan jam kirim ke bawaan ({toHM(defaults.sendStartMinute)}–{toHM(defaults.sendEndMinute)})</button></div>
+        </div>
+        <p id="fu-hours-help" className="small muted" style={{ margin: ".2rem 0" }}>Format 24 jam, mis. 08.00 dan 21.30. Batas: mulai {toHM(limits.startMin)}–{toHM(limits.startMax)}, berakhir {toHM(limits.endMin)}–{toHM(limits.endMax)}.</p>
+        {hoursProblem && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{hoursProblem}</p>}
+      </fieldset>
+
+      <fieldset style={{ border: 0, padding: 0, margin: ".5rem 0" }}>
+        <legend><strong>Waktu FU-1</strong> (D-58)</legend>
+        <div className="row">
+          <div>
+            <label htmlFor="fu-fu1">Waktu FU-1 (menit setelah pesan pelanggan)</label>
+            <input id="fu-fu1" inputMode="numeric" autoComplete="off" value={fu1Text} aria-invalid={fu1Problem !== null} aria-describedby="fu-fu1-help" onChange={(e) => { setFu1Text(e.target.value); setFlash(null); }} />
+          </div>
+          <div className="auto"><button type="button" className="secondary" onClick={() => { setFu1Text(String(defaults.fu1OffsetMinutes)); setFlash(null); }}>Kembalikan waktu FU-1 ke bawaan ({defaults.fu1OffsetMinutes} menit)</button></div>
+        </div>
+        <p id="fu-fu1-help" className="small muted" style={{ margin: ".2rem 0" }}>{fu1 !== null && !fu1Problem ? `${fu1} menit = ${fmtDuration(fu1)} sesudah pesan pelanggan yang sudah dibalas AI. ` : ""}Batas: {limits.fu1Min}–{limits.fu1Max} menit. FU-1 tetap tunduk pada jam kirim dan jendela layanan 24 jam.</p>
+        {fu1Problem && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{fu1Problem}</p>}
+      </fieldset>
+
+      <fieldset style={{ border: 0, padding: 0, margin: ".5rem 0" }}>
+        <legend><strong>Kata opt-out</strong> (D-61, D-66)</legend>
+        <p className="small muted" style={{ margin: ".2rem 0" }}>Pesan pelanggan dianggap permintaan berhenti hanya bila SELURUH pesan sama dengan satu frasa di daftar ini; pesan itu boleh diapit paling banyak 3 kata pengisi sopan (mis. tolong, ya, kak). Huruf besar/kecil, tanda baca, dan aksen tidak dibedakan. Variasi ejaan (mis. &quot;setop&quot;), kalimat panjang, dan bahasa lain TIDAK terdeteksi: pelanggan itu tetap dapat menerima follow-up sampai admin memakai &quot;Tandai berhenti (opt-out)&quot; manual dari inbox. Server menormalkan frasa dan tetap penentu.</p>
+        <ul aria-label="Frasa opt-out" style={{ listStyle: "none", margin: ".3rem 0", padding: 0, display: "flex", flexWrap: "wrap", gap: ".35rem" }}>
+          {phrases.map((p) => (
+            <li key={p} className="chip" style={{ display: "inline-flex", alignItems: "center", gap: ".35rem" }}>
+              <span>{p}</span>{defaultSet.has(p) && <Badge kind="na">bawaan</Badge>}
+              <button type="button" className="link small" aria-label={`Hapus frasa ${p}`} onClick={() => { setPhrases(phrases.filter((x) => x !== p)); setFlash(null); newPhraseRef.current?.focus(); }}>Hapus</button>
+            </li>
+          ))}
+        </ul>
+        {phrasesProblem && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{phrasesProblem}</p>}
+        <div className="row">
+          <div>
+            <label htmlFor="fu-phrase-new">Tambah frasa opt-out</label>
+            <input id="fu-phrase-new" ref={newPhraseRef} autoComplete="off" value={newPhrase} aria-describedby="fu-phrase-help" onChange={(e) => { setNewPhrase(e.target.value); setPhraseMsg(null); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPhrase(); } }} />
+          </div>
+          <div className="auto"><button type="button" className="secondary" onClick={addPhrase}>Tambah frasa</button></div>
+          <div className="auto"><button type="button" className="secondary" onClick={() => { setPhrases([...defaults.optOutPhrases]); setPhraseMsg(null); setFlash(null); }}>Kembalikan daftar frasa ke bawaan</button></div>
+        </div>
+        <p id="fu-phrase-help" className="small muted" style={{ margin: ".2rem 0" }}>{limits.phrasesMin}–{limits.phrasesMax} frasa, tiap frasa {limits.phraseLenMin}–{limits.phraseLenMax} karakter (huruf, angka, spasi). Frasa yang ditambahkan tidak berlaku sebelum disimpan.</p>
+        {phraseMsg && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{phraseMsg}</p>}
+      </fieldset>
+
+      <div aria-live="polite">
+        {flash && <Notice kind={flash.kind}>{flash.text}</Notice>}
+        {srv && <Notice kind="error">{srv.text}{srv.problems.length > 0 && <ul>{srv.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}</Notice>}
+      </div>
+      <button type="submit" disabled={busy || !valid || !dirty}>{busy ? "Menyimpan…" : "Simpan pengaturan"}</button>
+      {!dirty && valid && <span className="small muted"> Tidak ada perubahan.</span>}
+    </form>
+  );
+}
+
+function TeamCard({ team, onChanged }: { team: FollowUpTeamView; onChanged: () => Promise<void> }) {
+  const api = useApi();
+  const hid = `fu-team-${team.teamId}-h`;
+  const [draft, setDraft] = useState<Record<Step, string>>({ 1: team.texts[1]?.body ?? "", 2: team.texts[2]?.body ?? "" });
+  const [errs, setErrs] = useState<Record<Step, string | null>>({ 1: null, 2: null });
+  const [hist, setHist] = useState<Record<Step, FollowUpTextVersionView[] | null>>({ 1: null, 2: null });
+  const [histErr, setHistErr] = useState<Record<Step, string | null>>({ 1: null, 2: null });
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const [actErr, setActErr] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const busyRef = useRef(false);
+  const histOpen = useRef<Record<Step, boolean>>({ 1: false, 2: false }); // U-04: <details> tidak terkontrol; keadaan terbuka dicatat agar riwayat yang sedang dibuka dimuat ulang sesudah simpan
+  // U-06: fokus konfirmasi nonaktifkan tim. Tombol pemicu digantikan konfirmasi (dan sebaliknya), jadi fokus dipindahkan secara eksplisit.
+  const yesOffRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const refocusToggle = useRef(false);
+  useEffect(() => { if (confirmOff) yesOffRef.current?.focus(); }, [confirmOff]); // konfirmasi muncul ⇒ tombol pertamanya difokuskan
+  useEffect(() => { if (refocusToggle.current && !busy && !confirmOff) { refocusToggle.current = false; toggleRef.current?.focus(); } }); // selesai/Batal ⇒ kembali ke tombol aktivasi/nonaktifkan (dicoba lagi sesudah daftar tim dimuat ulang)
+
+  const setStepErr = (step: Step, v: string | null) => setErrs((e) => ({ ...e, [step]: v }));
+  const saveText = async (step: Step) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setStepErr(step, null); setFlash(null); setActErr(null);
+    const r = await api<{ versionNo: number; body: string }>("POST", `/api/v1/follow-up/teams/${team.teamId}/texts`, { step, body: draft[step] });
+    busyRef.current = false; setBusy(false);
+    if (r.ok) {
+      if (typeof r.data?.body === "string") setDraft((d) => ({ ...d, [step]: r.data.body }));
+      setFlash({ kind: "ok", text: `Teks FU-${step} tersimpan sebagai versi ${r.data?.versionNo ?? "baru"}.` });
+      // U-04: riwayat yang sedang terbuka dimuat ulang (daftar lama tetap tampil sampai yang baru tiba; tidak ada "Memuat riwayat…" yang macet); yang tertutup dikosongkan agar pembukaan berikutnya memuat ulang.
+      if (histOpen.current[step]) void loadHist(step); else setHist((h) => ({ ...h, [step]: null }));
+      await onChanged();
+    } else setStepErr(step, r.status === 0 ? "Koneksi terputus. Teks mungkin belum tersimpan — muat ulang daftar tim untuk memeriksa." : r.error.message);
+  };
+  const loadHist = async (step: Step) => {
+    setHistErr((e) => ({ ...e, [step]: null }));
+    const r = await api<{ items: FollowUpTextVersionView[] }>("GET", `/api/v1/follow-up/teams/${team.teamId}/texts?step=${step}`);
+    if (r.ok) setHist((h) => ({ ...h, [step]: Array.isArray(r.data?.items) ? r.data.items : [] }));
+    else setHistErr((e) => ({ ...e, [step]: r.status === 0 ? "Koneksi terputus. Riwayat belum dimuat." : describeError(r.error) }));
+  };
+  const setEnabled = async (enabled: boolean) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setFlash(null); setActErr(null); setConfirmOff(false); refocusToggle.current = true;
+    const r = await api<ActResp & { canceledSchedules?: number }>("PUT", `/api/v1/follow-up/teams/${team.teamId}/enabled`, { enabled });
+    if (r.ok) {
+      const n = typeof r.data?.canceledSchedules === "number" ? r.data.canceledSchedules : 0;
+      setFlash({ kind: "ok", text: enabled ? "Follow-up tim diaktifkan. Hanya berlaku untuk jadwal baru sesudah balasan AI berikutnya; chat lama tidak dijadwalkan ulang." : `Follow-up tim dinonaktifkan. ${n} jadwal yang menunggu dibatalkan.` });
+      await onChanged();
+    } else setActErr(r.status === 0 ? "Koneksi terputus. Perubahan mungkin belum tersimpan — muat ulang daftar tim untuk memeriksa." : describeError(r.error));
+    busyRef.current = false; setBusy(false); // U-06: tombol tetap terkunci sampai daftar tim dimuat ulang, supaya fokus dikembalikan ke tombol yang sudah final
+  };
+
+  const textsOk = team.textProblems[1] === null && team.textProblems[2] === null;
+  const canActivate = team.active && textsOk;
+  const whyNot = !team.active ? "Tim nonaktif." : (team.textProblems[1] ?? team.textProblems[2]);
+  const stepBlock = (step: Step) => {
+    const active = team.texts[step];
+    const tid = `fu-t-${team.teamId}-${step}`;
+    const draftText = draft[step];
+    const dirty = draftText.trim() !== "" && draftText.trim() !== (active?.body ?? "").trim();
+    const err = errs[step];
+    const versions = hist[step];
+    return (
+      <div key={step} role="group" aria-label={`Langkah FU-${step}`} style={{ marginTop: ".7rem" }}>
+        <h4 style={{ margin: ".2rem 0" }}>FU-{step}{active ? <span className="small muted"> · versi berlaku v{active.versionNo}</span> : null}</h4>
+        {active ? (
+          <>
+            <div className="small" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 10, padding: ".5rem .7rem" }}>{active.body}</div>
+            {team.textProblems[step] && <p className="small" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{team.textProblems[step]}</p>}
+          </>
+        ) : <p className="small muted" style={{ margin: ".2rem 0" }}>Teks belum diisi — follow-up tim ini tidak dapat diaktifkan.</p>}
+        <label htmlFor={tid}>Teks FU-{step}</label>
+        <textarea id={tid} rows={3} value={draftText} aria-invalid={err !== null} aria-describedby={`${tid}-n${err ? ` ${tid}-e` : ""}`} onChange={(e) => { setDraft((d) => ({ ...d, [step]: e.target.value })); setStepErr(step, null); setFlash(null); }} />
+        <div id={`${tid}-n`} className="small muted">{[...draftText].length} karakter · tanpa harga, tanggal jadwal, tautan, atau janji waktu (D-15); server yang menilai isinya.</div>
+        {err && <div id={`${tid}-e`} className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{err}</div>}
+        <p style={{ margin: ".4rem 0" }}><button type="button" disabled={busy || !dirty || !team.active} onClick={() => void saveText(step)}>Simpan sebagai versi baru</button></p>
+        <details onToggle={(e) => { const open = (e.currentTarget as HTMLDetailsElement).open; histOpen.current[step] = open; if (open) void loadHist(step); }}>
+          <summary className="small">Riwayat versi FU-{step}</summary>
+          {histErr[step] && <Notice kind="error">{histErr[step]}</Notice>}
+          {versions === null && !histErr[step] && <p className="small muted" role="status">Memuat riwayat…</p>}
+          {versions !== null && versions.length === 0 && <p className="small muted">Belum ada versi tersimpan.</p>}
+          {versions !== null && versions.length > 0 && (
+            <ul className="small" style={{ margin: ".3rem 0 0 1rem", padding: 0 }}>
+              {versions.map((v) => (
+                <li key={v.id}>
+                  <strong>v{v.versionNo}</strong> · {v.createdAtLabel}{v.createdByName ? ` · ${v.createdByName}` : ""}
+                  <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.body}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      </div>
+    );
+  };
+
+  return (
+    <article className="card" aria-labelledby={hid}>
+      <h3 id={hid} style={{ marginTop: 0 }}>{team.name}</h3>
+      <p style={{ margin: ".2rem 0" }}>
+        {!team.active && <><Badge kind="na">Tim nonaktif</Badge>{" "}</>}
+        {team.enabled ? <Badge kind="ok">Follow-up diaktifkan</Badge> : <Badge kind="na">Follow-up belum diaktifkan</Badge>}{" "}
+        {team.ready ? <Badge kind="ok">Siap</Badge> : <Badge kind="warn">Belum siap</Badge>}
+      </p>
+      {team.problem && <p className="small muted" style={{ margin: ".2rem 0" }}>Belum siap: {team.problem}</p>}
+      {stepBlock(1)}
+      {stepBlock(2)}
+      <div style={{ marginTop: ".8rem" }}>
+        {team.enabled ? (
+          confirmOff ? (
+            <>
+              <Notice kind="warn">Menonaktifkan follow-up tim ini membatalkan semua jadwal follow-up yang menunggu untuk tim ini. Jadwal yang sudah dibatalkan tidak dihidupkan kembali.</Notice>
+              <div className="row">
+                <button type="button" ref={yesOffRef} disabled={busy} onClick={() => void setEnabled(false)}>Ya, nonaktifkan</button>
+                <button type="button" className="secondary" onClick={() => { refocusToggle.current = true; setConfirmOff(false); }}>Batal</button>
+              </div>
+            </>
+          ) : <button type="button" ref={toggleRef} className="secondary" disabled={busy} onClick={() => setConfirmOff(true)}>Nonaktifkan follow-up tim</button>
+        ) : (
+          <>
+            <button type="button" ref={toggleRef} disabled={busy || !canActivate} aria-describedby={!canActivate ? `${hid}-why` : undefined} onClick={() => void setEnabled(true)}>Aktifkan follow-up tim</button>
+            {!canActivate && whyNot && <p id={`${hid}-why`} className="small muted" style={{ margin: ".3rem 0 0" }}>Belum dapat diaktifkan: {whyNot}</p>}
+          </>
+        )}
+      </div>
+      <div aria-live="polite">
+        {flash && <Notice kind={flash.kind}>{flash.text}</Notice>}
+        {actErr && <Notice kind="error">{actErr}</Notice>}
+      </div>
+    </article>
+  );
+}

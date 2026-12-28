@@ -284,11 +284,13 @@ describe("@tahap-6 flag terpisah (v): bukti statis pada kode — follow_up tidak
     expect(code("src/app/(app)/channel/page.tsx")).toMatch(/isFeatureEnabled\("template_whatsapp"\)/);
   });
 
-  it("tidak ada pemanggilan requireFeature/isFeatureEnabled untuk \"follow_up\" di berkas khusus template, dan pada PR A tidak di mana pun di src/ (follow_up belum dipakai kode fitur); pemanggil sah kelak = modul/UI follow-up (PR B), bukan kode template", () => {
+  it("tidak ada pemanggilan requireFeature/isFeatureEnabled untuk \"follow_up\" di berkas khusus template, dan di luar modul follow-up hanya tiga berkas tampilan PR B2 (inbox/list.ts, halaman /follow-up, menu) yang memanggilnya; pemanggil sah = modul/UI follow-up, bukan kode template", () => {
     const calls = srcFiles.filter((f) => /(?:requireFeature|isFeatureEnabled)\(\s*["'`]follow_up["'`]/.test(code(f)));
     expect(calls.filter((f) => TEMPLATE_FILES.includes(f)), "pemanggil follow_up di berkas template").toEqual([]);
-    // Keadaan PR A: belum ada pemanggil sama sekali. Bila PR B menambahkannya, ubah baris berikut menjadi daftar yang sah (modul follow-up dan UI follow-up) — BUKAN melonggarkan larangan pada berkas template di atas.
-    expect(calls.filter((f) => !f.startsWith("src/modules/follow-up/")), "pemanggil follow_up (keadaan PR A: tidak ada)").toEqual([]);
+    // Keadaan PR A: belum ada pemanggil sama sekali. DIUBAH di PR B2 (ADR-0048), sesuai petunjuk di atas: daftar yang sah = modul follow-up (di luar daftar ini) ditambah TIGA berkas tampilan — filter/detail/navigasi inbox
+    // (`inbox/list.ts`), halaman `/follow-up`, dan menu aplikasi (`(app)/layout.tsx`). Larangan pada berkas template di atas TIDAK dilonggarkan; pemanggil di luar daftar ini tetap gagal.
+    const LEGAL_VIEW_CALLERS = ["src/app/(app)/follow-up/page.tsx", "src/app/(app)/layout.tsx", "src/modules/inbox/list.ts"];
+    expect(calls.filter((f) => !f.startsWith("src/modules/follow-up/") && !LEGAL_VIEW_CALLERS.includes(f)), "pemanggil follow_up di luar modul follow-up dan tiga berkas tampilan (PR B2)").toEqual([]);
   });
 
   it("registri: flag `follow_up` dan `template_whatsapp` terdaftar sebagai dua kunci; kill switch fitur otomatisasi `follow_up`/`template_send` tetap ada; berkas khusus template tidak memuat literal follow_up (sudah dijaga tes di atas)", () => {

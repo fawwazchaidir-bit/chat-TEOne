@@ -103,7 +103,7 @@ export const REASON_LABEL: Record<CancelReason | SkipReason, string> = {
   echo_hp: "Balasan dari HP",
   ai_off: "AI dimatikan",
   ai_berubah: "Status AI berubah",
-  opt_out: "Pelanggan berhenti menerima follow-up",
+  opt_out: "Opt-out follow-up (pelanggan atau admin)", // S-2: `opt_out` juga dihasilkan opt-out MANUAL admin; label tidak boleh menyebut satu pelaku saja
   jeda_chat: "Follow-up dijeda untuk chat ini",
   kill_switch: "Kill switch menyala",
   flag_dimatikan: "Fitur follow-up dimatikan",

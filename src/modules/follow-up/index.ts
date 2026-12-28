@@ -12,3 +12,6 @@ export * from "./texts";
 export * from "./controls";
 export * from "./schedule";
 export * from "./runner";
+// PR B2 (ADR-0048): layanan baca berpagar untuk route tampilan (status percakapan, pengaturan, tim, riwayat teks) dan pembantu label murni.
+export * from "./view";
+export * from "./view-format";
