@@ -248,12 +248,24 @@ describe("@tahap-2 arsitektur statis: batas modul & jalur kritis", () => {
       expect(t, rel(f)).not.toMatch(/console\.error\([^;]*\.message\b/);
     }
   });
-  it("tidak membawa konektor tidak resmi, dan belum membangun follow-up (template sah sejak Tahap 6 PR A — ADR-0045; inbox sah sejak Tahap 3 — ADR-0007)", () => {
+  it("tidak membawa konektor tidak resmi, dan follow-up hanya pada jalur sah yang eksplisit (modul sejak Tahap 6 PR B1 — ADR-0046; tampilan sejak PR B2 — ADR-0048; template sah sejak Tahap 6 PR A — ADR-0045; inbox sah sejak Tahap 3 — ADR-0007)", () => {
     const pkg = JSON.parse(read(path.join(root, "package.json")));
     expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ")).not.toMatch(/baileys|whatsapp-web|waha|venom|wppconnect/i);
     // ADR-0014: `program-cards` kini sah (Tahap 4); ADR-0016: `knowledge`; ADR-0017: `ai-agents`. ADR-0012: label dan pipeline (Tahap 5).
-    // ADR-0045 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); hanya `follow-up` yang tetap dilarang sampai PR B Tahap 6 (penjadwal).
-    // Dipersempit di PR B1 (ADR-0046 §10): `follow-up` kini sah HANYA di `src/modules/follow-up/` (penjadwal); route/komponen/halaman follow-up (PR B2) tetap dilarang.
-    expect(src.map(rel).filter((f) => /follow-up/.test(f) && !f.startsWith("src/modules/follow-up/"))).toEqual([]);
+    // ADR-0045 (Tahap 6, PR A): `templates` TIDAK lagi dilarang (modul `templates` dan route `.../templates/...` sah); `follow-up` tetap dilarang di luar daftar jalur sah di bawah.
+    // Dipersempit di PR B1 (ADR-0046 §10): `follow-up` sah di `src/modules/follow-up/` (penjadwal).
+    // Dilonggarkan SEKALI LAGI, secara sempit, di PR B2 (ADR-0048 §11): ditambah route API, halaman, dan komponen tampilan (empat jalur di bawah). Semua jalur lain yang memuat `follow-up` TETAP dilarang;
+    // pemeriksa yang sama diuji terhadap jalur yang harus tetap ditolak, supaya daftar sah tidak melebar diam-diam.
+    const legalFollowUp = [
+      /^src\/modules\/follow-up\//,
+      /^src\/app\/api\/v1\/follow-up\//,
+      /^src\/app\/api\/v1\/conversations\/\[id\]\/follow-up\//,
+      /^src\/app\/\(app\)\/follow-up\//,
+      /^src\/components\/follow-up-[^/]+\.tsx$/,
+    ];
+    const isLegalFollowUp = (f: string) => legalFollowUp.some((re) => re.test(f));
+    expect(src.map(rel).filter((f) => /follow-up/.test(f) && !isLegalFollowUp(f))).toEqual([]);
+    for (const f of ["src/lib/follow-up.ts", "src/modules/inbox/follow-up-filter.ts", "src/components/follow-up/panel.tsx", "src/components/follow-up-panel.ts", "src/app/(app)/inbox/follow-up/page.tsx", "src/app/api/v1/follow-up-x/route.ts", "src/app/api/v1/conversations/follow-up/route.ts", "src/app/follow-up/page.tsx"]) expect(isLegalFollowUp(f), f).toBe(false);
+    for (const f of ["src/modules/follow-up/runner.ts", "src/app/api/v1/follow-up/settings/route.ts", "src/app/api/v1/conversations/[id]/follow-up/opt-out/route.ts", "src/app/(app)/follow-up/page.tsx", "src/components/follow-up-settings.tsx"]) expect(isLegalFollowUp(f), f).toBe(true);
   });
 });

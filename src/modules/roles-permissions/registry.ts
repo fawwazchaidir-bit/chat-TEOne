@@ -2,6 +2,8 @@ import type { FeatureKey } from "@/modules/feature-flags";
 
 /** Feature flag yang membungkus seluruh fitur Tahap 5 (label, aturan label, pipeline, laporan, ekspor; ADR-0012). */
 const FLAG_TAHAP_5 = "labels_pipelines" as const satisfies FeatureKey;
+/** Feature flag follow-up otomatis FU-1/FU-2 (Tahap 6; ADR-0046). Dipakai penanda `feature` pada izin follow-up sejak PR B2 (P108-6; ADR-0048). */
+const FLAG_FOLLOW_UP = "follow_up" as const satisfies FeatureKey;
 
 /**
  * Registri izin. Izin = AKSI + CAKUPAN. `channelScoped` menentukan apakah izin dapat dibatasi ke channel tertentu.
@@ -26,16 +28,18 @@ export const PERMISSIONS = [
   { key: "pipeline.manage", label: "Kelola definisi pipeline, status, alasan gagal & kategori keluhan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "template_followup.manage", label: "Kelola template & follow-up", channelScoped: true, available: false },
   // Tahap 6 PR A (ADR-0045): izin template yang lebih halus; registri hanya bertambah dan `template_followup.manage` TETAP sebagai izin cadangan (tidak diubah).
-  // Semuanya di balik flag `template_whatsapp` (bukan `follow_up`; server menjawab 404 FEATURE_DISABLED selama mati). Penanda `feature` ("Fitur belum menyala" di UI peran) ditambahkan di PR C bersama izin follow-up.
+  // Semuanya di balik flag `template_whatsapp` (bukan `follow_up`; server menjawab 404 FEATURE_DISABLED selama mati). Penanda `feature` ("Fitur belum menyala" di UI peran) untuk izin TEMPLATE ditambahkan di PR C;
+  // izin FOLLOW-UP sudah bertanda sejak PR B2 (di bawah).
   { key: "template.view", label: "Lihat daftar template WhatsApp", channelScoped: true, available: true },
   { key: "template.sync", label: "Sinkronkan daftar template dari Meta", channelScoped: true, available: true },
   { key: "template.send", label: "Kirim template WhatsApp dari inbox", channelScoped: true, available: true },
   // Tahap 6 PR B1 (ADR-0047): izin follow-up otomatis FU-1/FU-2; registri hanya bertambah dan `template_followup.manage` TETAP sebagai izin cadangan (tidak diubah).
   // `followup.manage` = pengaturan GLOBAL (jam kirim, FU-1, kata opt-out), teks FU-1/FU-2 per tim, dan aktivasi tim → tidak bercakupan channel (perlu cakupan semua channel).
   // `followup.control` = jeda dan opt-out PER CHAT → bercakupan channel dan diperiksa lewat akses percakapan (kontrak inti #1, termasuk percakapan yang dialihkan).
-  // Keduanya di balik flag `follow_up` (server menjawab 404 FEATURE_DISABLED selama mati, SEBELUM pemeriksaan izin). Penanda `feature` ("Fitur belum menyala" di UI peran) ditambahkan di PR C.
-  { key: "followup.manage", label: "Kelola follow-up otomatis (pengaturan, teks FU-1/FU-2, aktivasi tim)", channelScoped: false, available: true },
-  { key: "followup.control", label: "Jeda dan opt-out follow-up per chat", channelScoped: true, available: true },
+  // Keduanya di balik flag `follow_up` (server menjawab 404 FEATURE_DISABLED selama mati, SEBELUM pemeriksaan izin). Sejak PR B2 (P108-6; ADR-0048) keduanya bertanda `feature: follow_up`: UI peran menandai
+  // "Fitur belum menyala" selama flag mati (metadata UI saja; `available`, siapa boleh diberi izin, dan penegakan server tidak berubah).
+  { key: "followup.manage", label: "Kelola follow-up otomatis (pengaturan, teks FU-1/FU-2, aktivasi tim)", channelScoped: false, available: true, feature: FLAG_FOLLOW_UP },
+  { key: "followup.control", label: "Jeda dan opt-out follow-up per chat", channelScoped: true, available: true, feature: FLAG_FOLLOW_UP },
   { key: "report.view", label: "Lihat laporan", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "data.export", label: "Ekspor data (CSV)", channelScoped: true, available: true, feature: FLAG_TAHAP_5 },
   { key: "audit.view", label: "Lihat audit", channelScoped: false, available: true },

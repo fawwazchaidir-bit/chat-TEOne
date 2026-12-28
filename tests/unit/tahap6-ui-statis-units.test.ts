@@ -32,7 +32,8 @@ describe("@tahap-6 UI statis: berkas ada, 'use client', dan tidak memuat modul s
   });
 
   it("impor berkas klien: hanya react, berkas komponen sebelah, dan modul MURNI yang diizinkan (template-spec, inbox/ai-status) — tanpa DB, env, http server, barrel modul", () => {
-    const ALLOWED_ALIAS = new Set(["@/modules/whatsapp-adapter/template-spec", "@/modules/inbox/ai-status"]);
+    // PR B2 (ADR-0048): `inbox-app.tsx` kini mengimpor `FOLLOW_UP_INBOX_FILTERS` + tipe dari `follow-up/view-types` (berkas MURNI tanpa impor lain; dijaga tahap6-followup-ui-statis-units.test.ts). Hanya berkas itu yang ditambahkan; daftar lain tidak berubah.
+    const ALLOWED_ALIAS = new Set(["@/modules/whatsapp-adapter/template-spec", "@/modules/inbox/ai-status", "@/modules/follow-up/view-types"]);
     for (const f of FILES) {
       for (const imp of importsOf(code[f]!)) {
         if (imp === "react") continue;

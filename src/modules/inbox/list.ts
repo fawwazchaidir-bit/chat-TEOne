@@ -4,13 +4,14 @@
  * (CCP 3.1). Nomor telepon tidak pernah tampil lengkap di daftar (disamarkan); lengkap hanya di panel kontak untuk yang berhak.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { conversationNotes, conversationPins, conversationReads, conversations } from "@/db/schema";
+import { conversationNotes, conversationPins, conversationReads, conversations, followUpChatControls, followUpSchedules } from "@/db/schema";
 import { getDb } from "@/db/client";
 import { badRequest, notFound } from "@/lib/errors";
 import { isFeatureEnabled, requireFeature } from "@/modules/feature-flags";
 import { canAccessConversation, conversationAccessSql, permittedChannelIds, evaluateWindow, getConversationForAction, maskIdentity, AI_OFF_LABEL, type AiOffReason } from "@/modules/conversations-messages";
 import { getEngagedKillSwitches } from "@/modules/kill-switch";
 import { labelChipsFor, labelFilterSql, type LabelChip } from "@/modules/labels";
+import type { FollowUpInboxFilter } from "@/modules/follow-up/view-types"; // hanya TIPE: modul inbox tidak mengimpor barrel follow-up (struktur Tahap 6); tabelnya dibaca langsung dari skema, seperti `ai_escalations`/`lead_sources`
 import type { Ctx } from "@/modules/shared/context";
 import { AI_LABEL_BELUM_TERHUBUNG, type AiOrigin } from "./ai-status";
 import { loadAiOrigins, loadAiServingContext, servingForChannel, type AiServingContext } from "./ai-serving";
@@ -19,6 +20,8 @@ export type ListFilters = {
   channelId?: string; teamId?: string; assignee?: "me" | "none" | string; unread?: boolean; aiStatus?: "aktif" | "off"; escalated?: boolean; strayLead?: boolean; review?: boolean; q?: string;
   /** Tahap 5: hanya percakapan yang memakai label ini (dan yang labelnya boleh dilihat pengguna). */
   labelId?: string;
+  /** Tahap 6 PR B2 (ADR-0048): `terjadwal` = ada jadwal follow-up aktif; `optout` = opt-out follow-up tercatat. Flag `follow_up` mati ⇒ 404 FEATURE_DISABLED (diperiksa di `listConversations`). */
+  followUp?: FollowUpInboxFilter;
 };
 export type ListItem = {
   id: string; channelId: string; channelName: string; contactName: string | null; identity: string | null; lastMessageAt: string | null;
@@ -78,6 +81,9 @@ function filterSql(ctx: Ctx, f: ListFilters): SQL[] {
   if (f.escalated) w.push(sql`${conversations.escalatedAt} IS NOT NULL`);
   if (f.strayLead) w.push(sql`${conversations.strayLead}`);
   if (f.review) w.push(sql`${conversations.reviewFlag} IS NOT NULL`);
+  // Tahap 6 PR B2 (ADR-0048): subkueri EXISTS di dalam kueri yang SAMA dengan fragmen akses (ikut daftar, jumlah `total`, dan kursor); tidak ada jalur terpisah yang dapat membocorkan percakapan di luar akses.
+  if (f.followUp === "terjadwal") w.push(sql`EXISTS (SELECT 1 FROM ${followUpSchedules} WHERE ${followUpSchedules.conversationId} = ${conversations.id} AND ${followUpSchedules.status} = 'aktif')`);
+  else if (f.followUp === "optout") w.push(sql`EXISTS (SELECT 1 FROM ${followUpChatControls} WHERE ${followUpChatControls.conversationId} = ${conversations.id} AND ${followUpChatControls.optedOutAt} IS NOT NULL)`);
   const q = f.q?.trim().slice(0, 100);
   if (q) {
     const digits = q.replace(/\D/g, "");
@@ -143,6 +149,7 @@ const needInbox = async (ctx: Ctx) => { await requireFeature("inbox"); void ctx;
 /** Daftar percakapan (kursor keyset: yang disematkan pengguna dulu, lalu terbaru dulu). Jumlah `total` memakai akses + filter yang sama. */
 export async function listConversations(ctx: Ctx, f: ListFilters = {}, o: { cursor?: string | null; limit?: number } = {}) {
   await needInbox(ctx);
+  if (f.followUp) await requireFeature("follow_up"); // filter follow-up saat flag mati ⇒ 404 FEATURE_DISABLED; daftar tanpa parameter itu tidak berubah
   const db = getDb();
   const limit = Math.min(Math.max(o.limit ?? 30, 1), 100);
   const where = [await conversationAccessSql(ctx, "view"), ...filterSql(ctx, f), ...(f.labelId ? [await labelFilterSql(ctx, f.labelId)] : [])];
@@ -188,6 +195,8 @@ export async function inboxNav(ctx: Ctx) {
     channels: perChannel.map((c) => ({ id: c.id as string, name: c.name as string, count: Number(c.n), unread: Number(c.unread), connection: { status: (c.verification_status as string | null) ?? "belum_dikonfigurasi", mode: (c.verification_mode as string | null) ?? null } })),
     teams: perTeam.map((t) => ({ id: t.id as string, name: t.name as string, count: Number(t.n) })),
     killSwitches: await getEngagedKillSwitches(channelIds),
+    /** Tahap 6 PR B2 (ADR-0048): keadaan flag `follow_up` dihitung server; UI memakainya hanya untuk menampilkan filter follow-up ("Belum tersedia" saat mati) dan tidak mengirim parameter bila mati. */
+    followUpEnabled: await isFeatureEnabled("follow_up"),
   };
 }
 
@@ -278,6 +287,8 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     label: await canAccessConversation(ctx, id, "label"), labelView: await canAccessConversation(ctx, id, "label_view"), pipeline: await canAccessConversation(ctx, id, "pipeline"),
     // Tahap 6 (ADR-0045): kirim template manual. Hanya bermakna bila `templatesEnabled` (flag `template_whatsapp`); selama mati UI menandai "Belum tersedia".
     template: await canAccessConversation(ctx, id, "template"),
+    // Tahap 6 PR B2 (ADR-0048): jeda/opt-out follow-up per chat (`followup.control` + akses percakapan, termasuk percakapan yang dialihkan). Hanya bermakna bila `followUpEnabled`; selama mati UI menandai "Belum tersedia".
+    followup: await canAccessConversation(ctx, id, "followup"),
   };
   // ADR-0043: status AI mengikuti BUKTI server (flag ai_answers, penempatan agent aktif di channel, keadaan provider). Nama agent hanya untuk yang berhak mengelola AI pada percakapan ini.
   const aiCtx = await loadAiServingContext([conv.channelId, ...others.map((r) => r.channel_id as string)]);
@@ -315,6 +326,8 @@ export async function getConversationDetail(ctx: Ctx, id: string) {
     escalations: escalations.map((e) => ({ id: e.id, kind: e.kind, reason: e.reason, routed: e.routed, failure: e.failure_reason, team: e.team_name, summary: e.summary, intro: { status: e.intro_status, skipReason: e.intro_skip_reason }, notify: notifs.filter((n) => n.escalation_id === e.id).map((n) => ({ status: n.status, skipReason: n.skip_reason, n: Number(n.n) })), at: iso(e.created_at) })),
     jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, reason: j.status_reason, aiVersion: j.ai_version, at: iso(j.updated_at) })),
     can, routing, labelsEnabled: await isFeatureEnabled("labels_pipelines"), templatesEnabled: await isFeatureEnabled("template_whatsapp"),
+    // Tahap 6 PR B2 (ADR-0048): flag follow-up DITULIS DI BARIS TERSENDIRI (tes tahap6-ui-statis menjaga bahwa `follow_up` tidak ikut menentukan `templatesEnabled`).
+    followUpEnabled: await isFeatureEnabled("follow_up"),
     aiEvents: aiEvents.map((e) => ({ from: e.from_status, to: e.to_status, reason: e.reason, version: e.version, actor: e.actor_label, at: iso(e.created_at) })),
     activity: activity.map((a) => ({ action: a.action, actor: a.actor_label, result: a.result, at: iso(a.created_at) })),
   };
