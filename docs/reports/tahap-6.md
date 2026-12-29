@@ -22,7 +22,7 @@ Jumlah tes dan hasil ringkas: pada kepala kerja PR C (sebelum commit, 29 Des 202
 
 - Repository: `fawwazchaidir-bit/chat-TEOne`. Branch lokal PR C: **`tahap-6-c-izin-laporan`**, dari kepala PR B2 `d65bf29` (`tahap-6-b2-tampilan`, PR #115, **belum di-merge**). PR C **tidak dipush dan tidak dibuka** sampai #115 masuk (prompt §17: PR berikutnya setelah yang sebelumnya masuk).
 - Riwayat Tahap 6 pada `main`: PR A #105 (template), PR B1 #108 (penjadwal), PR kecil #113 (P108-3 frasa berhenti, P108-4 tombol template, P110-1 kode batch angka; dikerjakan sebelum B2). Dasar `main` saat B2 dibuat: `48800e2`.
-- Commit awal–akhir PR C: `d65bf29` → `‹ISI-ORKESTRATOR: commit›`. Commit PR B2 (`d65bf29`) bukan bagian PR C.
+- Commit PR C: dasar `main` `ae2d7cf` (sudah memuat PR B2 `d65bf29` lewat #115); commit isi `0a7b4cf`, lalu satu commit susulan yang hanya mengisi hasil CI di bagian 14 (hash kepala cabang = PR [#118](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/118); tidak dapat ditulis di dalam berkas yang dicommit).
 - **Tag yang diusulkan: `tahap-6-diterima`** — **hanya** setelah audit independen dan keputusan gate tercatat di `docs/gates/gate-6.md` (berkas itu belum ada). Laporan ini bukan penerimaan.
 - Gate masuk (prompt §1): Gate 5 **LANJUT TERBATAS** (24 Des 2026); **D-31** go-live tanpa follow-up; **D-50 butir (2)** (uji keselamatan nyata sebelum `follow_up` menyala di staging).
 
@@ -393,15 +393,15 @@ Bukan butir prompt §15 tersendiri, tetapi mengunci keputusan izin (prompt §11)
 
 ## 14. Hasil CI (GitHub Actions)
 
-Diisi orkestrator setelah PR dibuka dan CI selesai (PR C belum dibuka; menunggu #115). **Lulus di CI tidak berarti terbukti dengan Meta asli** (CI memakai Meta tiruan dan database uji).
+PR C = [#118](https://github.com/fawwazchaidir-bit/chat-TEOne/pull/118); hasil di bawah untuk commit isi `0a7b4cf` (29 Des 2026). Workflow berjalan dua kali pada commit itu (push dan pull_request): **8 dari 8 job sukses**. **Lulus di CI tidak berarti terbukti dengan Meta asli** (CI memakai Meta tiruan dan database uji).
 
 | Item | Isi |
 |---|---|
-| Run, commit, tautan | `‹ISI-ORKESTRATOR: nomor run, commit, tautan, waktu selesai›` |
-| Lint · Typecheck · Guard nomor operasional (G4/G5 aktif di CI) · Secret scan | `‹ISI-ORKESTRATOR: hasil›` |
-| Build · Test regresi `@tahap-1`…`@tahap-6` · Golden E2E · penjaga baseline | `‹ISI-ORKESTRATOR: hasil›` |
-| Drill backup dan restore | `‹ISI-ORKESTRATOR: hasil›` |
-| Image Docker (build, migrasi 0000–0025, jalan, provenance) | `‹ISI-ORKESTRATOR: hasil›` |
+| Run, commit, tautan | commit `0a7b4cf`; run [52415065928](https://github.com/fawwazchaidir-bit/chat-TEOne/actions/runs/52415065928) dan [52415139393](https://github.com/fawwazchaidir-bit/chat-TEOne/actions/runs/52415139393); selesai 29 Des 2026 pukul 00.15–00.39 UTC |
+| Lint · Typecheck · Guard nomor operasional (G4/G5 aktif di CI) · Secret scan | success (kedua run) |
+| Build · Test regresi `@tahap-1`…`@tahap-6` · Golden E2E · penjaga baseline | success (kedua run) |
+| Drill backup dan restore | success (kedua run) |
+| Image Docker (build, migrasi 0000–0025, jalan, provenance) | success (kedua run) |
 
 ### Rencana kembali bila Tahap 6 dibatalkan (GATE-CHECKLIST B8)
 Prinsip: **matikan fitur, jangan hapus data, jangan tulis ulang riwayat.** Status: perilaku "flag mati" **Terbukti simulasi**; langkah operasional di staging/production **belum pernah dijalankan** (Tahap 6 belum di-deploy ke sana); backup titik-kembali belum ada.
