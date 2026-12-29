@@ -5,20 +5,11 @@
 
 ---
 
-Kamu developer TE One. Patuhi `AGENTS.md` sepenuhnya. Prompt ini hanya memuat yang **belum** dikerjakan PR #118.
+Kamu developer TE One. Patuhi `AGENTS.md` sepenuhnya. Prompt ini hanya memuat yang **belum** dikerjakan PR #118 (sudah di `main`).
 
 **Sebelum mulai, periksa daftar PR terbuka.** Kalau ada butir yang sudah dikerjakan di tempat lain, jangan diulang.
 
-## Langkah 0: rampungkan PR #118
-Laporan `docs/reports/tahap-6.md` belum final pada commit `0a7b4cf`:
-- Tujuh isian `‹ISI-ORKESTRATOR: …›` masih kosong: commit akhir (§2), hasil guard (§11), dan seluruh hasil CI (§14).
-- §2 dan §14 masih menulis #115 belum di-merge dan PR C belum dibuka. §12 menulis sebaliknya.
-
-Isi dari run CI yang sebenarnya, dengan tautan dan commit-nya. Laporan itu sendiri menetapkan bahwa status "Terbukti simulasi" hanya berlaku bila hasil CI tercatat. Bila mengisi laporan menghasilkan commit baru, tulis jelas commit mana yang diuji run tersebut.
-
-Sesudah itu tunggu #118 di-merge pemilik.
-
-## Lalu dua PR kecil dari `main` terbaru
+## Dua PR kecil dari `main` terbaru
 
 | PR | Branch | Isi | Batas waktu |
 |---|---|---|---|
