@@ -52,6 +52,12 @@ export const E2E_T6_CUSTOMER_B = "15550007007";
 // Spec itu menyalakan flag `follow_up` (bersama `inbox`) sementara dan mematikannya lagi di `afterAll`; tidak ada pengiriman ke Meta (tidak ada worker follow-up di lingkungan E2E, dan semua jatuh tempo ada di masa depan).
 export const E2E_FU_CUSTOMER_A = "15550007008";
 export const E2E_FU_CUSTOMER_B = "15550007009";
+// Tahap 6 PR C (Golden G7 versi SIMULASI): tiga peserta uji sintetis khusus spec tahap6-g7-followup.spec.ts, masing-masing dengan percakapan sendiri (A = kontrol positif: follow-up terkirim; B = pelanggan membalas;
+// C = AI dimatikan admin), supaya jadwal/pesan follow-up mereka tidak memengaruhi spec lain. Ketiganya terdaftar di daftar penerima uji (prepare-db.ts). Spec itu menyalakan flag `follow_up` (bersama `inbox`)
+// sementara dan mematikannya lagi di `afterAll`; pengiriman hanya ke mock Graph lokal lewat pembantu `run-followups.ts` dengan JAM SIMULASI (bukan worker/jam dinding).
+export const E2E_G7_CUSTOMER_A = "15550007010";
+export const E2E_G7_CUSTOMER_B = "15550007011";
+export const E2E_G7_CUSTOMER_C = "15550007012";
 
 // S-12: channel khusus uji sinkronisasi (coexistence, mode uji) — terpisah dari channel G1/G2/G3 agar tidak saling memengaruhi.
 export const E2E_SYNC_CHANNEL = "Kemitraan Sinkron — contoh";

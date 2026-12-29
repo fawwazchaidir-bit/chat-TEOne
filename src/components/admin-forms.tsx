@@ -1,6 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Feedback, useAction } from "./client";
+import { featureOffState } from "./feature-off-state";
 import { featureOff, initialGrantState, isUsableGrant, type GrantIn } from "./grant-initial";
 
 /** `feature`/`featureEnabled` (G5-06) berasal dari SERVER (`roles-permissions/feature-state.ts`); klien tidak membaca atau menebak feature flag. */
@@ -100,13 +101,13 @@ export function UserRolesForm({ userId, roles, current, disabled }: { userId: st
 
 // ───────────── Editor izin (peran & per pengguna) ─────────────
 /**
- * Keadaan fitur di server selama feature flag-nya mati, PER PERMUKAAN (jangan diringkas menjadi "server menolak (404)": hanya API yang menjawab 404). API fitur: 404; halaman fitur (label, pipeline, laporan):
- * keterangan "Fitur ini mati", bukan 404; inbox: chip label dan filter label kosong (200). Dipakai oleh penanda dan keterangan di bawah agar redaksinya satu dan sama.
+ * Penanda TEKS (bukan hanya warna) bahwa fitur izin ini masih mati (feature flag). Hanya penanda: izin tetap dapat diberikan atau ditolak; fiturnya belum menyala di server sampai flag menyala.
+ * Keadaan fitur di server selama flag mati dijelaskan PER FITUR dan PER PERMUKAAN (S-6: satu kalimat untuk semua fitur salah untuk template dan follow-up, yang tidak punya "tampilan inbox kosong"; jangan
+ * diringkas menjadi "server menolak (404)": hanya API yang menjawab 404). Kamus redaksinya (kunci = key feature flag dari server) ada di `feature-off-state.ts` agar murni dan dapat diuji unit; penanda dan
+ * keterangan di `GrantEditor` memakai kamus yang sama. Fitur tak dikenal ⇒ redaksi generik yang aman.
  */
-const FEATURE_OFF_STATE = 'API fiturnya menjawab 404, halaman fiturnya menampilkan "Fitur ini mati", dan tampilan terkait di inbox kosong';
-/** Penanda TEKS (bukan hanya warna) bahwa fitur izin ini masih mati (feature flag). Hanya penanda: izin tetap dapat diberikan atau ditolak; fiturnya belum menyala di server sampai flag menyala. */
 export function FeatureOffBadge({ feature }: { feature?: string }) {
-  return <span className="badge na" title={feature ? `Feature flag ${feature} masih mati, jadi fitur ini belum menyala di server: ${FEATURE_OFF_STATE}. Izin tetap dapat diberikan.` : undefined}>Fitur belum menyala</span>;
+  return <span className="badge na" title={feature ? `Feature flag ${feature} masih mati, jadi fitur ini belum menyala di server: ${featureOffState(feature)}. Izin tetap dapat diberikan.` : undefined}>Fitur belum menyala</span>;
 }
 type GS = { effect: "none" | "allow" | "deny"; scopeAll: boolean; channelIds: string[] };
 export function GrantEditor({ mode, permissions, channels, initial, saveUrl, canGrantSuperAdminOnly, disabled }: { mode: "role" | "user"; permissions: PermMeta[]; channels: ChannelLite[]; initial: GrantIn[]; saveUrl: string; canGrantSuperAdminOnly: boolean; disabled?: boolean }) {
@@ -129,7 +130,13 @@ export function GrantEditor({ mode, permissions, channels, initial, saveUrl, can
   const offFeatures = [...new Set(permissions.filter(featureOff).map((p) => p.feature!))];
   return (
     <div>
-      {offFeatures.length > 0 && <p className="notice info" role="note">Izin bertanda <strong>Fitur belum menyala</strong> tetap dapat diberikan atau ditolak. Selama feature flag <code className="mono">{offFeatures.join(", ")}</code> belum dinyalakan Super Admin, fitur ini belum menyala di server: {FEATURE_OFF_STATE}. Penanda hilang sendiri saat fitur menyala.</p>}
+      {/* S-6: keadaan fitur dijelaskan PER fitur (satu baris per feature flag yang masih mati), jadi catatan tetap benar bila beberapa fitur mati sekaligus dan tidak meminjam redaksi fitur lain. */}
+      {offFeatures.length > 0 && (
+        <div className="notice info" role="note">
+          <p style={{ margin: 0 }}>Izin bertanda <strong>Fitur belum menyala</strong> tetap dapat diberikan atau ditolak. Selama feature flag di bawah belum dinyalakan Super Admin, fiturnya belum menyala di server. Penanda hilang sendiri saat fitur menyala.</p>
+          <ul>{offFeatures.map((f) => <li key={f}>Feature flag <code className="mono">{f}</code>: {featureOffState(f)}.</li>)}</ul>
+        </div>
+      )}
       <div className="tablewrap">
         <table>
           <thead><tr><th>Izin (aksi)</th><th>{mode === "user" ? "Efek" : "Diberikan"}</th><th>Cakupan channel</th></tr></thead>

@@ -382,14 +382,16 @@ describe("@tahap-6 struktur follow-up (statis): label sumber/tanda tinjau di UI,
     for (const v of values) expect(ui, `inbox-app.tsx: teks untuk tanda "${v}"`).toContain(`flag === "${v}"`);
   });
 
-  it("izin follow-up (`followup.manage`, `followup.control`) tersedia DAN bertanda `feature: follow_up` sejak PR B2 (P108-6; \"Fitur belum menyala\" di UI peran); jumlah izin berpenanda fitur = 13 (Tahap 5) + 2 (follow-up); izin template belum bertanda (PR C)", () => {
+  it("izin follow-up (`followup.manage`, `followup.control`) tersedia DAN bertanda `feature: follow_up` sejak PR B2 (P108-6; \"Fitur belum menyala\" di UI peran); izin template bertanda `feature: template_whatsapp` sejak PR C (S-6); jumlah izin berpenanda fitur = 13 (Tahap 5) + 2 (follow-up) + 3 (template)", () => {
     for (const k of ["followup.manage", "followup.control"]) {
       expect(PERMISSION_META[k], k).toMatchObject({ available: true });
       expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda feature ditambahkan di PR B2 (P108-6)`).toBe("follow_up");
     }
-    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature !== undefined)).toHaveLength(15);
+    // Asersi lama: 15 izin berpenanda (13 + 2) dan izin template tanpa penanda (menunggu PR C). Diubah di PR C (S-6): izin template kini bertanda flag template_whatsapp ⇒ 18 (13 + 2 + 3).
+    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature !== undefined)).toHaveLength(18);
     expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature === "labels_pipelines")).toHaveLength(13); // tes G5-06 tidak bergeser
-    for (const k of ["template.view", "template.sync", "template.send"]) expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda izin template = PR C`).toBeUndefined();
+    expect(PERMISSIONS.filter((p) => (p as { feature?: string }).feature === "follow_up")).toHaveLength(2);
+    for (const k of ["template.view", "template.sync", "template.send"]) expect((PERMISSION_META[k] as { feature?: string }).feature, `${k}: penanda izin template = PR C (flag template_whatsapp, bukan follow_up)`).toBe("template_whatsapp");
     expect(PERMISSION_META["template_followup.manage"], "izin cadangan lama tidak diubah").toBeTruthy();
   });
 

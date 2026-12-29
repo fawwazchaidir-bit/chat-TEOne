@@ -37,6 +37,7 @@ export const GATE_DECISIONS: { gate: number; decision: GateDecision | null; date
  * Tahap yang sedang dibangun (di balik feature flag, default mati — AGENTS §10.4).
  * Dinaikkan ke 6 pada Tahap 6 PR A (ADR-0045): baris "Template WhatsApp (kirim manual)" kini "dibuat" (flag template_whatsapp) dan "Follow-up otomatis (FU-1/FU-2)" tetap "belum" (flag follow_up, terpisah), dan test Beranda mewajibkan
  * tahap di atas CURRENT_STAGE berstatus "belum". Gate 6 belum diputuskan; kenaikan ini TIDAK menyatakan Tahap 5 atau Tahap 6 diterima.
+ * Pembaruan Tahap 6 PR C: kedua baris Tahap 6 kini "simulasi" (laporan Tahap 6 ada; Meta TIRUAN), bukan "nyata"; kedua flag tetap mati.
  */
 export const CURRENT_STAGE = 6;
 
@@ -144,20 +145,28 @@ export const MODULE_STATUS: ModuleStatusRow[] = [
     module: "Template WhatsApp (kirim manual)",
     stage: 6,
     flag: "template_whatsapp",
-    status: "dibuat",
-    evidence: ["src/modules/templates/service.ts", "src/modules/whatsapp-adapter/template-spec.ts", "drizzle/0023_tahap6_template_whatsapp.sql"],
-    note: "Sinkron daftar template per WABA dan kirim template manual dari inbox sudah ada kodenya (Tahap 6 PR A), di balik flag template_whatsapp yang mati; flag ini terpisah dari follow_up, sehingga template dapat diuji di staging tanpa menyalakan follow-up otomatis. Belum ada laporan Tahap 6 sebagai bukti: tes simulasi ditulis tetapi hasilnya belum dilaporkan, dan belum ada uji dengan Meta sungguhan. Gate 6 belum diputuskan.",
+    status: "simulasi",
+    // PR C: naik dari "dibuat" karena laporan Tahap 6 kini ada dan hasil uji simulasi (database nyata, browser, Meta TIRUAN) dilaporkan di sana. Bukan bukti nyata: tidak ada uji dengan Meta sungguhan.
+    evidence: [
+      "docs/reports/tahap-6.md", "src/modules/templates/service.ts", "src/modules/whatsapp-adapter/template-spec.ts", "drizzle/0023_tahap6_template_whatsapp.sql",
+      "tests/integration/tahap6-sinkron-template.test.ts", "tests/integration/tahap6-kirim-template.test.ts", "tests/e2e/tahap6-template.spec.ts",
+    ],
+    note: "Terbukti simulasi (Meta tiruan); belum terbukti nyata. Sinkron daftar template per WABA dan kirim template manual dari inbox (Tahap 6 PR A) diuji dengan database nyata, browser (Playwright), dan Meta TIRUAN; hasilnya ada di laporan Tahap 6. Semuanya di balik flag template_whatsapp yang mati; flag ini terpisah dari follow_up, sehingga template dapat diuji di staging tanpa menyalakan follow-up otomatis. Belum ada uji dengan Meta sungguhan maupun dengan penerima uji nyata: prasyarat ADR-0045 §9.7 dijalankan pemilik/operator. Gate 6 belum diputuskan.",
   },
   {
     module: "Follow-up otomatis (FU-1/FU-2)",
     stage: 6,
     flag: "follow_up",
-    status: "dibuat",
+    status: "simulasi",
+    // PR C: naik dari "dibuat" karena laporan Tahap 6 kini ada dan hasil uji simulasi (database nyata, browser, Meta TIRUAN) dilaporkan di sana. Bukan bukti nyata; flag tetap mati.
     evidence: [
+      "docs/reports/tahap-6.md",
       "src/modules/follow-up/schedule.ts", "src/modules/follow-up/runner.ts", "src/modules/follow-up/timing.ts", "drizzle/0024_tahap6_followup_penjadwal.sql",
       "src/components/follow-up-panel.tsx", "src/components/follow-up-settings.tsx", "src/app/(app)/follow-up/page.tsx",
+      "tests/unit/tahap6-followup-timing-units.test.ts", "tests/integration/tahap6-followup-runner.test.ts", "tests/integration/tahap6-followup-jadwal.test.ts",
+      "tests/integration/tahap6-followup-batal-percakapan.test.ts", "tests/e2e/tahap6-followup-ui.spec.ts", "tests/e2e/tahap6-g7-followup.spec.ts",
     ],
-    note: "Penjadwal FU-1/FU-2, aturan waktu, pembatalan, opt-out, jeda per chat, dan pemeriksaan ulang tepat sebelum kirim sudah dibuat (Tahap 6 PR B1), begitu pula tampilannya (PR B2): panel di percakapan inbox, halaman pengaturan /follow-up, dan filter inbox; semuanya di balik flag follow_up yang mati. Laporan Tahap 6 belum dibuat (PR C). Status: Dibuat, belum diuji; hasil uji simulasi belum dilaporkan; belum terbukti nyata dengan Meta sungguhan (tes simulasi sudah ditulis, tetapi laporan Tahap 6 belum ada). Menyalakan flag follow_up di staging menunggu uji keselamatan nyata (D-50 butir 2); di production butuh keputusan pemilik tertulis (D-31).",
+    note: "Terbukti simulasi (Meta tiruan); belum terbukti nyata. Penjadwal FU-1/FU-2, aturan waktu, pembatalan, opt-out, jeda per chat, dan pemeriksaan ulang tepat sebelum kirim (Tahap 6 PR B1), serta tampilannya (PR B2): panel di percakapan inbox, halaman pengaturan /follow-up, dan filter inbox, diuji dengan database nyata, browser (Playwright, termasuk Golden G7 versi simulasi dengan jam simulasi), dan Meta TIRUAN; hasilnya ada di laporan Tahap 6. Semuanya di balik flag follow_up yang mati. Yang belum terbukti: kiriman ke Meta sungguhan, tombol balasan cepat \"Berhenti\" dengan payload nyata dari Meta, dan uji dengan nomor uji nyata (skrip uji nyata belum dibuat). Uji keselamatan nyata D-50 butir (2) dijalankan pemilik/operator dan menjadi syarat menyalakan flag follow_up di staging; di production butuh keputusan pemilik tertulis (D-31).",
   },
 ];
 

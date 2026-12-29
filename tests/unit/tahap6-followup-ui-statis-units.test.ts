@@ -380,7 +380,7 @@ describe("@tahap-6 UI follow-up statis: menu dan filter inbox", () => {
 });
 
 describe("@tahap-6 UI follow-up statis: teks halaman 'Belum tersedia' dan status modul tidak basi (asersi lama dijaga)", () => {
-  it("entri template-followup menyebut kedua flag, UI follow-up (/follow-up) yang sudah dibuat, tetap 'belum terbukti nyata' dan 'belum dibuat' (laporan), tanpa 'lulus'/'aktif'", () => {
+  it("entri template-followup menyebut kedua flag, UI follow-up (/follow-up) yang sudah dibuat, tetap 'belum terbukti nyata' dan 'belum dibuat' (skrip uji nyata; PR C: dulu 'laporan'), tanpa 'lulus'/'aktif'", () => {
     const page = read("src/app/(app)/belum-tersedia/[modul]/page.tsx");
     const i = page.indexOf('"template-followup":');
     expect(i).toBeGreaterThan(-1);
@@ -389,10 +389,14 @@ describe("@tahap-6 UI follow-up statis: teks halaman 'Belum tersedia' dan status
     expect(entry).not.toMatch(/\b(lulus|aktif|terhubung)\b/i);
   });
 
-  it("baris status 'Follow-up otomatis' tetap 'dibuat' (bukan simulasi/nyata tanpa laporan), bukti menunjuk berkas UI yang ada, keterangan menyebut tampilan dan D-50", () => {
+  it("baris status 'Follow-up otomatis' = 'simulasi' sejak PR C (laporan Tahap 6 ada dan menjadi bukti; BUKAN nyata), bukti menunjuk laporan dan berkas UI yang ada, keterangan menyebut tampilan dan D-50", () => {
     const row = MODULE_STATUS.find((m) => m.flag === "follow_up");
     expect(row).toBeDefined();
-    expect(row!.status).toBe("dibuat");
+    // Diubah di PR C: dulu `toBe("dibuat")` (laporan Tahap 6 belum ada). Kini "simulasi" dan wajib menunjuk laporan yang benar-benar ada; "nyata"/"nyata_sebagian" tetap terlarang (tidak ada uji dengan Meta sungguhan).
+    expect(row!.status).toBe("simulasi");
+    expect(["nyata", "nyata_sebagian"]).not.toContain(row!.status);
+    expect(row!.evidence).toContain("docs/reports/tahap-6.md");
+    expect(existsSync(path.join(root, "docs/reports/tahap-6.md"))).toBe(true);
     for (const f of [PANEL, SETTINGS, PAGE]) {
       expect(row!.evidence, f).toContain(f);
       expect(existsSync(path.join(root, f)), f).toBe(true);
@@ -403,8 +407,10 @@ describe("@tahap-6 UI follow-up statis: teks halaman 'Belum tersedia' dan status
     expect(row!.note).not.toMatch(/\b(terhubung|lulus|aktif)\b/i);
   });
 
-  it("U-02: status follow-up otomatis = SATU kalimat yang sama di halaman /follow-up, entri 'Belum tersedia', dan baris Beranda; tanpa klaim 'diuji'/'baru simulasi' (belum ada hasil uji yang dilaporkan)", () => {
-    const STATUS_SENTENCE = /dibuat, belum diuji; hasil uji simulasi belum dilaporkan; belum terbukti nyata dengan Meta sungguhan/i;
+  it("U-02: status follow-up otomatis = SATU kalimat yang sama di halaman /follow-up, entri 'Belum tersedia', dan baris Beranda; tanpa variasi ad hoc ('diuji secara simulasi', 'hanya simulasi') dan tanpa sisa rumusan lama 'hasil uji simulasi belum dilaporkan' (PR C: laporan Tahap 6 kini mencatat hasil uji simulasi)", () => {
+    // Diubah di PR C: rumusan lama "dibuat, belum diuji; hasil uji simulasi belum dilaporkan; belum terbukti nyata dengan Meta sungguhan" diganti satu rumusan baru yang sama di semua permukaan (laporan Tahap 6 kini mencatat hasil uji simulasi).
+    const STATUS_SENTENCE = /Terbukti simulasi \(Meta tiruan\); belum terbukti nyata/;
+    const STALE = /dibuat, belum diuji; hasil uji simulasi belum dilaporkan|hasil uji simulasi belum dilaporkan|laporan Tahap 6 belum dibuat|tes simulasi (?:sudah )?ditulis/i;
     const entryPage = read("src/app/(app)/belum-tersedia/[modul]/page.tsx");
     const i = entryPage.indexOf('"template-followup":');
     const entry = entryPage.slice(i, entryPage.indexOf("\n", i));
@@ -412,9 +418,19 @@ describe("@tahap-6 UI follow-up statis: teks halaman 'Belum tersedia' dan status
     const surfaces: Record<string, string> = { "halaman /follow-up": code[PAGE]!, "entri belum-tersedia": entry, "baris Beranda": row.note };
     for (const [name, text] of Object.entries(surfaces)) {
       expect(text, name).toMatch(STATUS_SENTENCE);
+      // Asersi lama dipertahankan apa adanya: tidak ada variasi ad hoc ("diuji secara simulasi", "hanya simulasi", ...) di samping rumusan tunggal; ditambah larangan sisa rumusan lama yang kini keliru (hasil uji sudah dilaporkan).
       expect(text, name).not.toMatch(/diuji secara simulasi|dan diuji|pengujiannya baru simulasi|hanya simulasi|tes simulasi ditulis/i);
+      expect(text, name).not.toMatch(STALE);
+      // Pelindung kejujuran: tidak ada klaim "terbukti nyata" selain bentuk "belum terbukti nyata", dan tidak ada "lulus"/"terhubung"/"aktif".
+      expect(text.replace(/belum terbukti nyata/gi, ""), name).not.toMatch(/terbukti nyata/i);
+      expect(text, name).not.toMatch(/\b(?:lulus|terhubung|aktif)\b/i);
     }
-    expect(row.status).toBe("dibuat"); // label Beranda = "Dibuat, belum diuji" (EVIDENCE_LABEL); naik ke 'simulasi' hanya sesudah laporan Tahap 6 ada
+    expect(row.status).toBe("simulasi"); // label Beranda = "Terbukti simulasi" (EVIDENCE_LABEL); naik dari 'dibuat' di PR C karena laporan Tahap 6 ada. Bukan 'nyata'.
+    // Baris template memakai rumusan yang SAMA (satu rumusan di semua permukaan: Beranda template + follow-up, /follow-up, entri "Belum tersedia").
+    const tplRow = MODULE_STATUS.find((m) => m.flag === "template_whatsapp")!;
+    expect(tplRow.status).toBe("simulasi");
+    expect(tplRow.note).toMatch(STATUS_SENTENCE);
+    expect(tplRow.note).not.toMatch(STALE);
   });
 
   it("menu dan entri 'Belum tersedia' konsisten: entri menyebut bahwa ia hanya tampil selama flag follow_up mati dan halaman /follow-up muncul di menu bagi pengguna berizin kelola", () => {

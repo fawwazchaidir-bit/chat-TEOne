@@ -38,6 +38,8 @@ beforeEach(resetDb);
 const T5 = ["label.view", "label.apply", "label.manage", "labelrule.view", "labelrule.manage", "labelrule.simulate", "pipeline.view", "pipeline.create", "pipeline.update", "pipeline.archive", "pipeline.manage", "report.view", "data.export"];
 /** Tahap 6 PR B2 (P108-6; ADR-0048): dua izin follow-up bertanda flag `follow_up` (terpisah dari flag Tahap 5). Penanda Tahap 5 dihitung dengan `t5Marked` supaya tidak bergantung pada flag follow_up. */
 const FU = ["followup.manage", "followup.control"];
+/** Tahap 6 PR C (S-6): tiga izin template bertanda flag `template_whatsapp` (terpisah dari flag Tahap 5 dan follow_up). Penanda Tahap 5 tetap dihitung dengan `t5Marked`. */
+const TPL = ["template.view", "template.sync", "template.send"];
 const sorted = (a: string[]) => [...a].sort();
 type PermItem = { key: string; label: string; channelScoped: boolean; available: boolean; superAdminOnlyGrant?: boolean; feature?: string; featureEnabled?: boolean };
 
@@ -106,22 +108,23 @@ async function expectHeldPermissionsDisabled(c: Client, who: string): Promise<st
 }
 
 describe("@tahap-5 G5-06 (a) flag labels_pipelines MATI: data UI peran menandai semua izin Tahap 5, dan hanya itu, sebagai fitur belum menyala", () => {
-  it("GET /api/v1/permissions: tepat 13 izin Tahap 5 berpenanda (feature + featureEnabled:false) ditambah dua izin follow-up (flag follow_up, P108-6); izin lain tidak berubah bentuk; sama dengan permissionsForUi() yang dibaca halaman peran", async () => {
+  it("GET /api/v1/permissions: tepat 13 izin Tahap 5 berpenanda (feature + featureEnabled:false) ditambah dua izin follow-up (flag follow_up, P108-6) dan tiga izin template (flag template_whatsapp, S-6); izin lain tidak berubah bentuk; sama dengan permissionsForUi() yang dibaca halaman peran", async () => {
     const m = await roleManager();
     const items = await fetchPerms(m);
     expect(items.map((i) => i.key)).toEqual(PERMISSIONS.map((p) => p.key)); // daftar dan urutan izin tidak berubah
     expect(sorted(t5Marked(items).map((i) => i.key))).toEqual(sorted(T5));
     expect(t5Marked(items)).toHaveLength(13);
-    expect(sorted(items.filter(featureOff).map((i) => i.key))).toEqual(sorted([...T5, ...FU])); // flag follow_up mati (bawaan) ⇒ dua izin follow-up ikut ditandai
-    expect(items.filter(featureOff)).toHaveLength(15);
+    expect(sorted(items.filter(featureOff).map((i) => i.key))).toEqual(sorted([...T5, ...FU, ...TPL])); // flag follow_up dan template_whatsapp mati (bawaan) ⇒ dua izin follow-up dan tiga izin template ikut ditandai
+    expect(items.filter(featureOff)).toHaveLength(18);
     for (const i of items) {
       const meta = PERMISSION_META[i.key]!;
       expect(i, i.key).toMatchObject({ label: meta.label, channelScoped: meta.channelScoped, available: meta.available }); // field lama utuh
       if (T5.includes(i.key)) expect(i, i.key).toMatchObject({ feature: "labels_pipelines", featureEnabled: false });
       else if (FU.includes(i.key)) expect(i, i.key).toMatchObject({ feature: "follow_up", featureEnabled: false });
+      else if (TPL.includes(i.key)) expect(i, i.key).toMatchObject({ feature: "template_whatsapp", featureEnabled: false });
       else { expect(i.feature, i.key).toBeUndefined(); expect("featureEnabled" in i, i.key).toBe(false); }
     }
-    // izin yang BUKAN Tahap 5 tidak ikut ditandai: Tahap 1, Tahap 4 (flag lain), dan izin 'Belum tersedia' Tahap 6
+    // izin yang BUKAN Tahap 5 tidak ikut ditandai: Tahap 1, Tahap 4 (flag lain), dan izin 'Belum tersedia' Tahap 6 (izin template/follow-up bertanda flag-nya sendiri, di atas)
     for (const k of ["user.manage", "role.manage", "chat.view", "agent.view", "programcard.manage", "template_followup.manage", "killswitch.manage"]) expect(featureOff(items.find((i) => i.key === k)!), k).toBe(false);
     expect(items.find((i) => i.key === "template_followup.manage")).toMatchObject({ available: false }); // 'Belum tersedia' (fitur belum dibuat) tetap bermakna lain daripada 'fitur belum menyala'
     expect(items.find((i) => i.key === "label.view")).toMatchObject({ available: true }); // Tahap 5 tetap available:true (tidak ada perubahan izin)
@@ -133,11 +136,14 @@ describe("@tahap-5 G5-06 (a) flag labels_pipelines MATI: data UI peran menandai 
     const c = sa.client;
     const marked = async () => t5Marked(await fetchPerms(c)).length;
     const fuMarked = async () => (await fetchPerms(c)).filter(featureOff).filter((i) => i.feature === "follow_up").length;
+    const tplMarked = async () => (await fetchPerms(c)).filter(featureOff).filter((i) => i.feature === "template_whatsapp").length;
     expect(await marked()).toBe(13);
     expect(await fuMarked()).toBe(2);
+    expect(await tplMarked()).toBe(3);
     for (const key of ["follow_up", "template_whatsapp", "ai_agents", "inbox", "history_sync"]) expect((await c.put("/api/v1/feature-flags", { key, enabled: true })).status, key).toBe(200);
     expect(await marked()).toBe(13);
     expect(await fuMarked()).toBe(0); // P108-6: izin follow-up mengikuti flag follow_up, bukan labels_pipelines
+    expect(await tplMarked()).toBe(0); // S-6: izin template mengikuti flag template_whatsapp (ikut dinyalakan di atas), bukan labels_pipelines
   });
 });
 
@@ -236,11 +242,16 @@ describe("@tahap-5 G5-06 (d) statis: penanda memakai data server; klien tidak me
     expect(read("src/components/grant-initial.ts")).toContain("p.featureEnabled === false");
 
     // redaksi (R3C-04): tidak mengklaim 404 untuk semua permukaan — API fitur menjawab 404, halaman fitur menampilkan 'Fitur ini mati' (bukan 404), tampilan terkait di inbox kosong.
-    // Redaksi lama ('server menolak operasi fiturnya (404)') tidak boleh kembali; redaksi baru menyebut tiap permukaan
+    // Redaksi lama ('server menolak operasi fiturnya (404)') tidak boleh kembali; redaksi baru menyebut tiap permukaan.
+    // S-6 (PR C): kalimat Tahap 5 dipindahkan PERSIS ke kamus per fitur `src/components/feature-off-state.ts` (kunci labels_pipelines; template dan follow-up punya kalimat sendiri), dan admin-forms.tsx memakainya
+    // lewat `featureOffState(...)`; asersi isi kalimat membaca kamus itu (kalimatnya tidak berubah).
     expect(f).not.toMatch(/server menolak operasi/);
-    expect(f).toContain("API fiturnya menjawab 404");
-    expect(f).toContain('halaman fiturnya menampilkan "Fitur ini mati"');
-    expect(f).toContain("tampilan terkait di inbox kosong");
+    expect(f).toContain("featureOffState(feature)"); // penanda
+    expect(f).toContain("featureOffState(f)"); // keterangan di editor izin (satu baris per fitur yang mati)
+    const dict = read("src/components/feature-off-state.ts");
+    expect(dict).toContain("API fiturnya menjawab 404");
+    expect(dict).toContain('halaman fiturnya menampilkan "Fitur ini mati"');
+    expect(dict).toContain("tampilan terkait di inbox kosong");
     // klaim tentang halaman benar menurut kode: flag mati ⇒ keterangan 'Fitur ini mati', bukan notFound()
     for (const page of ["label", "pipeline", "pipeline/definisi", "laporan"]) {
       const t = read(`src/app/(app)/${page}/page.tsx`);
