@@ -15,7 +15,7 @@ Cara mengisi: ubah *Status*, tulis keputusan akhir di kolom *Keputusan akhir*, l
 | D-01 | Kebutuhan grup WhatsApp lama | Opsi A (lihat rincian) | Tahap 3 dimulai (±22 Des 2026) | **Diputuskan** | Usulan default diterima | Pemilik proyek / 26 Nov 2026 |
 | D-02 | Jalur akses Meta untuk coexistence | Ajukan Tech Provider sendiri; jika belum disetujui per 15 Des 2026, pakai BSP resmi untuk uji | Tahap 2 (±1 Des 2026) | **Diputuskan** | Aplikasi Meta milik sendiri "Trilogika Edutama TE-One" (dinyatakan pemilik: sudah terkoneksi dan berhasil). Kebutuhan Tech Provider/Embedded Signup untuk Admisi tetap diverifikasi ke dokumentasi Meta sebelum perpindahan | Pemilik proyek / 26 Nov 2026 |
 | D-03 | Nomor uji coexistence | Kemitraan, **tidak dipublikasikan** sampai GO; pesan dari pengirim di luar daftar uji tidak diproses otomatisasi dan dilaporkan | Tahap 2 (±1 Des 2026) | **Diputuskan** | Nomor uji = …6319 (channel Kemitraan Uji), satu-satunya nomor siap; pemilik menyatakan tidak ada chat masuk ke nomor ini. M-12 (history) hanya bila tidak ada chat pelanggan 180 hari terakhir — lihat `gates/keputusan-pemilik-fase-0-2026-11-26.md` §2 | Pemilik proyek / 26 Nov 2026 |
-| D-04 | Cakupan go-live dan jadwal | Lihat rincian | Gate 1 (±2 Des 2026) | **Diubah** | **Jadwal:** nomor Admisi live **15 Jan 2027**; freeze **7–14 Jan 2027**. **[DIUBAH 26 Nov 2026: pemilik — "go live sudah dengan AI"; mode & cakupan AI belum ditetapkan, lihat keputusan-pemilik-fase-0 §11]** Cakupan sebelumnya (tanpa AI): inbox multi-channel + tim + routing + balasan cepat + catatan internal + template manual + izin per channel/audit/kill switch. **Menyusul setelah lulus gate-nya, di balik flag mati:** AI agent/Kartu Program/simulator, label otomatis, pipeline & laporan, follow-up FU-1/FU-2. Halo AI tetap dipakai untuk fungsi yang belum tersedia (D-24). Berdampak ke D-14 (tetap Terbuka) | Pemilik proyek / 26 Nov 2026 |
+| D-04 | Cakupan go-live dan jadwal | Lihat rincian | Gate 1 (±2 Des 2026) | **Diubah** | **Jadwal:** nomor Admisi live **15 Jan 2027**; freeze **7–14 Jan 2027**. **[DIUBAH 26 Nov 2026: pemilik — "go live sudah dengan AI"; mode & cakupan AI belum ditetapkan, lihat keputusan-pemilik-fase-0 §11]** Cakupan sebelumnya (tanpa AI): inbox multi-channel + tim + routing + balasan cepat + catatan internal + template manual + izin per channel/audit/kill switch. **Menyusul setelah lulus gate-nya, di balik flag mati:** AI agent/Kartu Program/simulator, label otomatis, pipeline & laporan, follow-up FU-1/FU-2. Halo AI tetap dipakai untuk fungsi yang belum tersedia (D-24). Berdampak ke D-14 (tetap Terbuka) **[JADWAL DIUBAH 29 Des 2026: lihat D-68]** | Pemilik proyek / 26 Nov 2026 |
 | D-05 | Pesan keluar dari HP (WhatsApp Business App) mematikan AI | **Ya**, AI Off pada chat terkait | Tahap 3 | **Diputuskan** | Usulan default diterima | Pemilik proyek / 26 Nov 2026 |
 | D-06 | Waktu kirim FU-2 | Target T+23 jam; jika di luar jam kirim, kirim pada slot jam kirim terakhir sebelum (T+24 jam − 30 menit) | Tahap 6 | **Diputuskan** | Usulan default diterima | Pemilik proyek / 26 Des 2026 |
 | D-07 | FU-1 yang tertunda dan jarak FU-1 → FU-2 | Jarak minimum 3 jam; jika lebih dekat, FU-1 dilewati | Tahap 6 | **Diputuskan** | Usulan default diterima | Pemilik proyek / 26 Des 2026 |
@@ -25,7 +25,7 @@ Cara mengisi: ubah *Status*, tulis keputusan akhir di kolom *Keputusan akhir*, l
 | D-11 | Pipeline, status, dan kolom tambahan | Lihat rincian | Tahap 5 | **Terbuka — ASUMSI disetujui pemilik untuk Tahap 5** | Usulan default (rincian D-11 di bawah) dipakai sebagai ASUMSI; pemakaiannya disetujui pemilik pada keputusan Gate 5 LANJUT TERBATAS (`docs/gates/gate-5.md`). Belum keputusan final | Pemilik proyek / 24 Des 2026 |
 | D-12 | Target RPO / RTO | Usulan awal: RPO ≤ 1 jam, RTO ≤ 4 jam kerja (perlu dinilai biayanya) | Tahap 7 (desain sejak Tahap 1) | **Diputuskan** | Staging: RPO ≤ 24 jam, RTO ≤ 1 hari kerja, backup harian terenkripsi (DB+media), simpan 7 hari, salinan di luar VPS, uji restore bulanan + tiap migrasi. Production: RPO ≤ 1 jam (harian + arsip WAL), RTO ≤ 4 jam kerja, diuji sebelum go-live. Pembuat ≠ pemeriksa; kunci terpisah dari VPS | Pemilik proyek / 26 Nov 2026 |
 | D-13 | Target performa | p95 buka inbox/chat < 1 detik pada 10 pengguna bersamaan | Tahap 7 | Terbuka | | |
-| D-14 | Urutan & jadwal perpindahan nomor | Kemitraan → Admisi → Hotline; tidak ada perpindahan 4–15 Mar 2027; observasi ≥ 5 hari kerja antar nomor | Tahap 8 | **Diputuskan** | Opsi A: **Kemitraan (…6319) live dulu paling lambat ±6 Jan 2027**, observasi ≥ 5 hari kerja, lalu **Admisi 15 Jan 2027**; freeze 7–14 Jan 2027 (tidak ada rilis baru; observasi Kemitraan berjalan). Hotline menyusul setelah D-01 dan J0-04. GO tertulis per nomor tetap wajib (Gate 9) | Pemilik proyek / 26 Nov 2026 |
+| D-14 | Urutan & jadwal perpindahan nomor | Kemitraan → Admisi → Hotline; tidak ada perpindahan 4–15 Mar 2027; observasi ≥ 5 hari kerja antar nomor | Tahap 8 | **Diubah** | Opsi A: **Kemitraan (…6319) live dulu paling lambat ±6 Jan 2027**, observasi ≥ 5 hari kerja, lalu **Admisi 15 Jan 2027**; freeze 7–14 Jan 2027 (tidak ada rilis baru; observasi Kemitraan berjalan). Hotline menyusul setelah D-01 dan J0-04. GO tertulis per nomor tetap wajib (Gate 9) **[TANGGAL DIUBAH 29 Des 2026: lihat D-68]** | Pemilik proyek / 26 Nov 2026 |
 | D-15 | Janji waktu respons eskalasi & jam kerja tim | Pesan eskalasi **tanpa** janji waktu sampai disetujui | Tahap 4 | **Diputuskan** | **Opsi A (tanpa janji waktu).** Pesan pengantar: "Baik Bapak/Ibu, pertanyaan ini akan dibantu langsung oleh rekan kami di tim {tim}. Mohon kesediaannya menunggu" ({tim} = tim tujuan eskalasi; teks dapat diubah tanpa kode). Pesan **hanya** dikirim setelah eskalasi **tercatat berhasil** (AI Off + tim tujuan + notifikasi); eskalasi gagal → pesan tidak dikirim + peringatan ke admin | Pemilik proyek / 28 Nov 2026 |
 | D-16 | Status belum dibaca | Per pengguna | Tahap 3 | **Diputuskan** | Usulan default diterima | Pemilik proyek / 26 Nov 2026 |
 | D-17 | Label otomatis saat AI Off | Mati | Tahap 5 | **Terbuka — ASUMSI disetujui pemilik untuk Tahap 5** | Usulan default (**Mati**; aturan dapat diatur per aturan) dipakai sebagai ASUMSI; pemakaiannya disetujui pemilik pada keputusan Gate 5 LANJUT TERBATAS (`docs/gates/gate-5.md`). Belum keputusan final | Pemilik proyek / 24 Des 2026 |
@@ -79,6 +79,7 @@ Cara mengisi: ubah *Status*, tulis keputusan akhir di kolom *Keputusan akhir*, l
 | D-65 | Follow-up terjadwal saat balasan AI dimatikan lewat pengaturan ([pemeriksaan PR #108 dan #110](gates/audit-pr108-110-2026-12-27.md) §6 butir 3) | Tetap jalan | Tahap 6 | **Diputuskan** | **Mematikan flag `ai_answers` atau menyalakan kill switch fitur `ai_reply` tidak membatalkan follow-up yang sudah terjadwal.** Untuk menghentikan follow-up secara menyeluruh, operator memakai kill switch **`follow_up`** atau **global**. Kill switch per channel/per chat, AI Off pada percakapan, jeda per chat, dan opt-out tetap menghentikan follow-up sesuai cakupannya (AGENTS §6 butir 7 tidak berubah). **Wajib tertulis di panduan operator**, termasuk akibatnya: pelanggan yang membalas follow-up saat balasan AI mati harus dijawab admin | Pemilik proyek / 27 Des 2026 |
 | D-66 | Perluasan frasa opt-out (**melengkapi D-61**; temuan **P108-3**; [pemeriksaan PR #108 dan #110](gates/audit-pr108-110-2026-12-27.md) §6 butir 4) | Delapan frasa pada P108-3 | Tahap 6 | **Diputuskan** | **Delapan permintaan berhenti berikut wajib dikenali sebagai opt-out secara bawaan**, selain daftar D-61: (1) "stop kirim pesan"; (2) "jangan hubungi saya lagi"; (3) "jangan chat saya lagi ya"; (4) "tolong berhenti menghubungi saya"; (5) "jgn kirim lagi"; (6) "unsubscribe"; (7) "stop promosi"; (8) "berhenti kirim wa". Huruf besar/kecil tidak membedakan. Wajib disertai **tes negatif** supaya kalimat biasa yang memuat kata "stop"/"berhenti" tidak dianggap opt-out. Aturan D-61 lainnya tidak berubah. **Harus selesai sebelum flag `follow_up` menyala** di lingkungan mana pun | Pemilik proyek / 27 Des 2026 |
 | D-67 | Tombol "Berhenti" pada template: hubungan **D-51** dan **D-61** (temuan **P108-4**; [pemeriksaan PR #108 dan #110](gates/audit-pr108-110-2026-12-27.md) §4) | AI diam saja: opt-out dicatat, tanpa pesan, AI tetap aktif | Tahap 6 | **Diputuskan** | Pelanggan yang menekan tombol balasan cepat berisi permintaan berhenti: **(1)** opt-out follow-up **dicatat** (D-61, D-66) dan jadwal follow-up batal; **(2)** percakapan **tetap diteruskan ke admin sesuai D-51** (eskalasi alasan `lampiran`, AI Off pada percakapan itu, satu pesan pengantar). Pesan pengantar itu berasal dari eskalasi D-51, **bukan** konfirmasi opt-out; tidak ada pesan konfirmasi tambahan. Ini **pengecualian D-61** ("opt-out tidak mematikan AI") khusus untuk **tombol**. Permintaan berhenti yang **diketik** sebagai teks tetap mengikuti D-61: AI tidak dimatikan | Pemilik proyek / 28 Des 2026 |
+| D-68 | Jadwal uji staging, gate, dan go-live (**mengubah tanggal pada D-04 dan D-14**) | Kemitraan ±6 Jan 2027, Admisi 15 Jan 2027 (D-04, D-14) | Uji staging → Tahap 9 | **Diputuskan** | **Uji staging 31 Des 2026 – 13 Jan 2027 · perbaikan dan audit Gate 6 14–17 Jan · Tahap 7 18–23 Jan (5 hari) · Tahap 8 24–26 Jan (3 hari) · Kemitraan live 28 Jan · Admisi live 1 Feb 2027.** **Observasi Kemitraan → Admisi 4 hari, 28–31 Jan** (pengecualian D-14; tim Admisi bekerja Senin–Minggu bergiliran). **Pilot 3 hari** (pengecualian CCP 8.1). **Freeze 7–14 Jan dicabut.** Rincian: §D-68. Tanggal adalah target, bukan izin: keputusan gate dan GO tertulis per nomor tetap wajib (AGENTS §2.3, §3.1; Gate 9) | Pemilik proyek / 29 Des 2026 |
 
 ---
 
@@ -112,7 +113,7 @@ Kebutuhan awal: membaca dan membalas grup WhatsApp yang sudah ada dari dashboard
 - Asisten internal
 - Laporan lanjutan
 
-**Jadwal target**
+**Jadwal target** (jadwal awal; dari uji staging sampai Admisi live **digantikan §D-68**)
 
 | Pekerjaan | Target |
 |---|---|
@@ -124,6 +125,29 @@ Kebutuhan awal: membaca dan membalas grup WhatsApp yang sudah ada dari dashboard
 | Tahap 8 (pilot) + keputusan GO | 24 Feb – 3 Mar 2027 |
 | **Freeze** (tidak ada perpindahan nomor / rilis baru) | 4 – 15 Mar 2027 |
 | Tahap 9, nomor pertama | mulai 16 Mar 2027 |
+
+### D-68 — Jadwal uji staging sampai Admisi live (29 Des 2026)
+
+| Pekerjaan | Tanggal (keputusan pemilik) | Hari kerja* |
+|---|---|---|
+| Uji staging Tahap 4–6 (nomor uji …186319) | 31 Des 2026 – 13 Jan 2027 | 8 |
+| Perbaikan dan audit Gate 6 | 14 – 17 Jan 2027 | 2 (+ Sabtu, Minggu) |
+| Tahap 7 (audit terpadu dan UAT) | 18 – 23 Jan 2027 | 5 (+ Sabtu) |
+| Tahap 8 (pilot dan persiapan perpindahan) | 24 – 26 Jan 2027 | 2 (+ Minggu) |
+| Kemitraan live | 28 Jan 2027 | |
+| Admisi live | 1 Feb 2027 | |
+
+\* Senin–Jumat, tidak termasuk 1 Jan (Tahun Baru) dan 5 Jan (Isra Mikraj). Tanggal libur dari pemberitaan, belum dicocokkan dengan SKB resmi.
+
+**Tidak berubah:** urutan Kemitraan → Admisi → Hotline; D-50 butir (2) dan (3); syarat setiap gate selain pengecualian di bawah; larangan menyentuh Admisi, Hotline, dan Halo AI sebelum Tahap 9 dan GO tertulis (AGENTS §3.1).
+
+**Pengecualian yang diputuskan pemilik (29 Des 2026):** Admisi tetap live 1 Feb 2027 dengan masa observasi Kemitraan **4 hari: 28–31 Jan (Kamis–Minggu)**. Dasar pemilik: tim Admisi bekerja Senin–Minggu bergiliran (shift), jadi 30 dan 31 Jan tetap ada petugas. Pemilik memutuskan ini sesudah diberi tahu bahwa D-14 mensyaratkan ≥ 5 hari kerja dan diusulkan geser ke 8 Feb. Berlaku hanya untuk Kemitraan → Admisi; syarat ≥ 5 hari kerja tetap untuk nomor berikutnya. Kriteria penghentian selama observasi (CCP 9.4) dan laporan observasi sebelum Admisi pindah (CCP 9.5) tidak berubah.
+
+**Pilot Tahap 8 (disahkan pemilik, 29 Des 2026):** pilot role-play **3 hari, 24–26 Jan 2027**, sebagai pengecualian CCP 8.1 (5 hari kerja) untuk perpindahan Kemitraan dan Admisi. Syaratnya tetap: **0 temuan kritis/tinggi terbuka**.
+
+**Freeze 7–14 Jan 2027 (D-04, D-14) dicabut** (disahkan pemilik, 29 Des 2026), supaya perbaikan hasil uji staging dapat dipasang. Setiap perubahan tetap lewat PR dan CI.
+
+27 Jan 2027 tidak disebut dalam keputusan.
 
 ### D-11 — Pipeline
 
