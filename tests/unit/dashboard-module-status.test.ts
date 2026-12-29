@@ -153,6 +153,21 @@ describe("@tahap-6 Beranda — baris Template WhatsApp dan baris Follow-up otoma
     expect(fuRow()!.note).toMatch(/D-50/);
     expect(fuRow()!.note).toMatch(/belum dibuat/i);
   });
+  it("(PR C, baru) status 'simulasi' pada kedua baris jujur: bukti menunjuk laporan Tahap 6; keterangan memakai SATU rumusan 'Terbukti simulasi (Meta tiruan); belum terbukti nyata', menyebut flag tetap mati dan belum adanya uji Meta sungguhan, tanpa 'lulus'/'terhubung'/'aktif' dan tanpa 'terbukti nyata' tak berkualifikasi; tidak ada baris Tahap 6 'nyata'", () => {
+    // Asersi baru (PR C). Asersi lama pada baris-baris ini ('tanpa laporan tidak pernah naik', bukti berkas ada, penjaga kata) tetap berlaku di atas; yang ditambah hanya penjaga isi keterangan begitu baris naik ke 'simulasi'.
+    for (const r of [row()!, fuRow()!]) {
+      expect(["nyata", "nyata_sebagian"], r.module).not.toContain(r.status);
+      if (r.status !== "simulasi") continue; // tanpa laporan baris tetap 'dibuat' (asersi di atas); aturan di bawah berlaku begitu baris naik
+      expect(r.evidence, r.module).toContain(REPORT);
+      expect(r.note, r.module).toMatch(/Terbukti simulasi \(Meta tiruan\); belum terbukti nyata/);
+      expect(r.note, r.module).toMatch(/Meta sungguhan/); // yang belum nyata disebut terang-terangan
+      expect(r.note, r.module).toMatch(new RegExp(`flag ${r.flag} yang mati`)); // kedua flag tetap mati: simulasi bukan izin menyalakan
+      expect(r.note.replace(/belum terbukti nyata/gi, ""), r.module).not.toMatch(/terbukti nyata/i);
+      expect(r.note, r.module).not.toMatch(/\b(terhubung|lulus|aktif)\b/i);
+      expect(r.note, r.module).not.toMatch(/hasil uji simulasi belum dilaporkan|laporan Tahap 6 belum dibuat|tes simulasi (?:sudah )?ditulis/i); // sisa rumusan 'dibuat' yang kini keliru
+    }
+    expect(MODULE_STATUS.filter((m) => m.stage === 6 && (m.status === "nyata" || m.status === "nyata_sebagian"))).toEqual([]);
+  });
   it("kedua flag bawaan MATI: tidak ada migrasi, seed, skrip, atau konfigurasi deploy yang menyalakan `follow_up` maupun `template_whatsapp` (menyalakan = keputusan operator per lingkungan, D-31/D-50)", () => {
     // Asersi lama hanya memeriksa `follow_up`; diperluas ke `template_whatsapp` (flag baru hasil pemisahan). Pemeriksaan per flag agar pesan galat menyebut flag yang bocor.
     const dirs = ["drizzle", "db", "scripts", "deploy"];

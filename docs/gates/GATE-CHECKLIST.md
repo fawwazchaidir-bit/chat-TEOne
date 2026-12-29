@@ -61,7 +61,7 @@ Simbol pengisian: ✅ lulus · ❌ gagal · ⏳ tertunda (sebutkan alasan) · N/
 | G4 | AI menjawab dari Kartu Program; peserta minta manusia → eskalasi ke tim yang benar; AI Off | Tahap 4 |
 | G5 | Admin mengaktifkan AI kembali; pesan lama tidak dijawab; pesan baru dijawab | Tahap 3/4 |
 | G6 | Label kata kunci diterapkan **tanpa** mengirim pesan; data pipeline dibuat dari chat dan terhubung benar | Tahap 5 |
-| G7 | FU-1 terjadwal; peserta membalas → jadwal lama dibatalkan; AI Off → tidak ada follow-up terkirim | Tahap 6 |
+| G7 | FU-1 terjadwal; peserta membalas → jadwal lama dibatalkan; AI Off → tidak ada follow-up terkirim | Tahap 6 — versi **SIMULASI** ada sejak Tahap 6 (`tests/e2e/tahap6-g7-followup.spec.ts`: Meta tiruan + jam simulasi; **bukan** bukti nyata); versi **NYATA** (Meta asli, nomor uji, staging) **menunggu pemilik/operator** dan syarat D-50 butir (2) — tetap placeholder "BELUM TERSEDIA" di `tests/e2e/golden-placeholders.spec.ts` |
 | G8 | Kill switch global menghentikan semua pengiriman otomatis dalam < 1 menit dan tidak menyala sendiri | Tahap 3 |
 
 ---
