@@ -371,11 +371,17 @@ describe("@tahap-6 B2 statis: layanan baca (`view.ts`) berpagar, hanya membaca, 
     expect((list.match(/followUpEnabled: await isFeatureEnabled\("follow_up"\)/g) ?? []).length).toBe(2); // detail + navigasi
   });
 
-  it("registri izin: followup.manage dan followup.control bertanda `feature: FLAG_FOLLOW_UP` (= follow_up); izin template TIDAK bertanda di PR ini", () => {
+  it("registri izin: followup.manage dan followup.control bertanda `feature: FLAG_FOLLOW_UP` (= follow_up); izin template bertanda `feature: FLAG_TEMPLATE_WHATSAPP` (= template_whatsapp, flag TERPISAH) sejak PR C (S-6)", () => {
     const reg = read("src/modules/roles-permissions/registry.ts");
     expect(reg).toMatch(/const FLAG_FOLLOW_UP = "follow_up" as const satisfies FeatureKey/);
     expect(reg).toMatch(/key: "followup\.manage"[^\n]*feature: FLAG_FOLLOW_UP/);
     expect(reg).toMatch(/key: "followup\.control"[^\n]*feature: FLAG_FOLLOW_UP/);
-    for (const k of ["template.view", "template.sync", "template.send"]) expect(reg.match(new RegExp(`key: "${k.replace(".", "\\.")}"[^\\n]*`))?.[0] ?? "", k).not.toContain("feature:");
+    // Asersi lama: izin template TIDAK bertanda (PR B2). Diubah di PR C (S-6) karena perilakunya memang berubah: ketiga izin template kini bertanda flag template_whatsapp-nya sendiri, BUKAN flag follow-up.
+    expect(reg).toMatch(/const FLAG_TEMPLATE_WHATSAPP = "template_whatsapp" as const satisfies FeatureKey/);
+    for (const k of ["template.view", "template.sync", "template.send"]) {
+      const line = reg.match(new RegExp(`key: "${k.replace(".", "\\.")}"[^\\n]*`))?.[0] ?? "";
+      expect(line, k).toContain("feature: FLAG_TEMPLATE_WHATSAPP");
+      expect(line, `${k}: tidak memakai flag follow-up`).not.toContain("FLAG_FOLLOW_UP");
+    }
   });
 });

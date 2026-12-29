@@ -1,7 +1,7 @@
 /**
  * E2E Tahap 6 PR B2 (ADR-0048) — TAMPILAN follow-up otomatis: menu, halaman pengaturan `/follow-up`, panel di percakapan inbox, dan filter inbox. SIMULASI: server produksi sungguhan (`next start`) + browser sungguhan +
  * webhook bertanda tangan sungguhan + database sungguhan; Meta = mock lokal yang TIDAK dipanggil sama sekali di spec ini (tidak ada pengiriman follow-up: tidak ada worker follow-up di lingkungan E2E dan semua jatuh tempo
- * yang disisipkan ada di masa depan). Hasil di sini TIDAK membuktikan perilaku Meta nyata maupun pengiriman follow-up nyata (status: dibuat, belum diuji; sesudah dijalankan pun hanya bukti simulasi; uji nyata dijalankan pemilik/operator, bukan developer).
+ * yang disisipkan ada di masa depan). Hasil di sini TIDAK membuktikan perilaku Meta nyata maupun pengiriman follow-up nyata (status: Terbukti simulasi (Meta tiruan); belum terbukti nyata, sejak laporan Tahap 6 ada (PR C); uji nyata dijalankan pemilik/operator, bukan developer).
  * Semua data = karangan sintetis "CONTOH"/"E2E"; tanpa data pelanggan sungguhan.
  *
  * Yang dicakup (satu berkas, serial): (1) flag `follow_up` MATI (bawaan): menu "Template & Follow-up" bertanda "Belum tersedia", `/follow-up` "Belum tersedia" tanpa komponen pengelola, panel di inbox "Belum tersedia",
@@ -235,6 +235,8 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     const p = a.page;
     const main = p.getByRole("main");
     await expect(main.getByRole("heading", { level: 1, name: "Follow-up otomatis" })).toBeVisible();
+    // status modul (AGENTS §4) tampil dengan satu rumusan yang sama dengan Beranda dan entri "Belum tersedia" (PR C): simulasi, BUKAN nyata
+    await expect(main).toContainText("Terbukti simulasi (Meta tiruan); belum terbukti nyata");
     // menu: tautan nyata "Follow-up otomatis" (halaman aktif); entri "Template & Follow-up" tidak lagi ada
     await expect(p.getByRole("navigation", { name: "Navigasi utama" }).getByRole("link", { name: "Follow-up otomatis" })).toHaveAttribute("aria-current", "page");
     await expect(p.getByRole("link", { name: /Template & Follow-up/ })).toHaveCount(0);

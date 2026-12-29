@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
-import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_FU_CUSTOMER_A, E2E_FU_CUSTOMER_B, E2E_G4_CUSTOMER, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_T6_CUSTOMER_A, E2E_T6_CUSTOMER_B, E2E_WABA, FIXTURE_FILE } from "./env";
+import { E2E_ADMIN_URL, E2E_CUSTOMER, E2E_DB, E2E_FU_CUSTOMER_A, E2E_FU_CUSTOMER_B, E2E_G4_CUSTOMER, E2E_G7_CUSTOMER_A, E2E_G7_CUSTOMER_B, E2E_G7_CUSTOMER_C, E2E_ENV, E2E_OWNER_URL, E2E_PHONE_ID, E2E_SYNC_CHANNEL, E2E_SYNC_CUSTOMER, E2E_SYNC_PHONE_ID, E2E_SYNC_WABA, E2E_T6_CUSTOMER_A, E2E_T6_CUSTOMER_B, E2E_WABA, FIXTURE_FILE } from "./env";
 
 export const E2E_SA = { email: "superadmin@e2e.contoh.test", name: "Super Admin E2E", password: "Sandi-E2E-Super-Admin-1" };
 export const E2E_KEMITRAAN = { email: "kemitraan@e2e.contoh.test", name: "Penguji Kemitraan E2E", password: "Sandi-E2E-Kemitraan-Uji-1" };
@@ -128,6 +128,13 @@ export async function prepareE2eDatabase() {
   ]);
   const [fuu] = await d.insert(users).values({ email: E2E_FOLLOWUP.email, name: E2E_FOLLOWUP.name, passwordHash: await hashPassword(E2E_FOLLOWUP.password), mustChangePassword: false }).returning({ id: users.id });
   await d.insert(userRoles).values({ userId: fuu!.id, roleId: fur!.id });
+  // ── Tahap 6 PR C (Golden G7 versi SIMULASI): tiga peserta uji khusus spec tahap6-g7-followup (kontrol positif, pelanggan membalas, AI dimatikan). Hanya penerima uji: TIDAK ada pengguna/peran/tim baru (spec memakai
+  //    `inbox1` dan tim bawaan channel Kemitraan) dan flag `follow_up` tetap tidak dinyalakan di sini (default MATI; spec menyalakan lalu mematikannya lagi, juga bila gagal). ──
+  await d.insert(testRecipients).values([
+    { label: "Peserta uji G7 A E2E", identityValue: E2E_G7_CUSTOMER_A },
+    { label: "Peserta uji G7 B E2E", identityValue: E2E_G7_CUSTOMER_B },
+    { label: "Peserta uji G7 C E2E", identityValue: E2E_G7_CUSTOMER_C },
+  ]);
   await closeDb();
 
   mkdirSync(path.dirname(FIXTURE_FILE), { recursive: true });
