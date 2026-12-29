@@ -65,7 +65,7 @@ Berlaku untuk dua izin yang diperiksa lewat akses percakapan: **`template.send`*
 ## 4. Default menolak; peran bawaan
 
 - **Default menolak.** Pengguna tanpa hak eksplisit tidak dapat melakukan satu pun aksi di bagian 2.
-- **Peran bawaan tidak diberi izin Tahap 6** (Manajer, Admin Admisi/Hotline/Kemitraan; `seed-roles` tidak diubah). Satu tes unit mengunci definisi bawaan `DEFAULT_ROLES` (T6-O12; **Dibuat, belum diuji** sampai hasil diisi orkestrator di laporan); peran yang sudah ada di database tidak diperiksa tes itu dan tidak berubah. Super Admin selalu lolos mesin izin (tetapi tetap mendapat 404 selama flag mati).
+- **Peran bawaan tidak diberi izin Tahap 6** (Manajer, Admin Admisi/Hotline/Kemitraan; `seed-roles` tidak diubah). Satu tes unit mengunci definisi bawaan `DEFAULT_ROLES` (T6-O12; **Terbukti simulasi** (lulus pada eksekusi lokal 29 Des 2026; laporan bagian 4 dan 14)); peran yang sudah ada di database tidak diperiksa tes itu dan tidak berubah. Super Admin selalu lolos mesin izin (tetapi tetap mendapat 404 selama flag mati).
 - Tidak ada izin Tahap 6 yang khusus Super Admin; Super Admin memberikannya eksplisit per peran, per pengguna, dan per channel (Tahap 1).
 - Memberikan izin **tidak** menyalakan fitur; menyalakan flag **tidak** memberi izin. Flag dinyalakan pemilik/operator lewat halaman Feature flag (bukan developer; `follow_up` di staging hanya setelah D-50 butir 2).
 
