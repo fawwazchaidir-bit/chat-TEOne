@@ -6,11 +6,16 @@
  * "lulus"/"terhubung"; menu nyata hanya bila flag menyala DAN izin ada; filter inbox memakai `FOLLOW_UP_INBOX_FILTERS`; teks halaman "Belum tersedia" dan baris status modul tidak basi.
  * Putaran perbaikan (peninjauan PR B2): U-01 teks penerapan pengaturan, U-02 status satu kalimat di tiga permukaan, U-03 `refreshKey` + "Dimuat pukul", U-04 riwayat versi dimuat ulang sesudah simpan, U-05 filter inbox mengikuti nav server,
  * U-06 pengelolaan fokus, U-07 bantuan frasa opt-out, dan menu tanpa entri "Belum tersedia" yang sesat saat flag menyala.
+ * PR P115-1/P115-2 (ADR-0050): token versi `expectedVersion` + muat ulang saat 409 `FOLLOW_UP_SETTINGS_STALE`, dan konfirmasi inline sebelum frasa BAWAAN dihapus (+ `acknowledgeRemovedDefaults` dan "Pulihkan frasa bawaan (N)").
+ * Putaran 2 (peninjauan PR P115-1/2): U-R1 teks konfirmasi/catatan tetap/butir D-67 jujur soal tombol balasan cepat template dan pemindaian pesan lama, U-R2 `version` diperbarui dari jawaban PATCH (simpan kedua tidak stale palsu),
+ * U-R3 "Pulihkan frasa bawaan (N)" mengembalikan frasa ke POSISINYA (fungsi murni `restoreMissingDefaults` diuji PERILAKUNYA: sumber fungsi diambil dari komponen lalu dijalankan, bukan salinan).
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { MODULE_STATUS } from "@/modules/feature-flags/module-status";
+import { DEFAULT_SETTINGS } from "@/modules/follow-up/constants";
 import { FOLLOW_UP_INBOX_FILTERS } from "@/modules/follow-up/view-types";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -212,7 +217,9 @@ describe("@tahap-6 UI follow-up statis: endpoint yang dipanggil UI adalah route 
     const s = code[SETTINGS]!;
     expect(s).toMatch(/follow-up\/teams\/\$\{team\.teamId\}\/texts`, \{ step, body: draft\[step\] \}\)/);
     expect(s).toMatch(/follow-up\/teams\/\$\{team\.teamId\}\/enabled`, \{ enabled \}\)/);
-    expect(s).toMatch(/api<Settings>\("PATCH", "\/api\/v1\/follow-up\/settings", patch\)/);
+    // Diubah di PR P115-1/2 (dulu `..., patch)`): PATCH kini juga membawa `expectedVersion` (dan `acknowledgeRemovedDefaults` bila ada frasa bawaan dihapus), jadi isi kirimannya `body` = { ...patch, expectedVersion, ... }; `patch` tetap hanya field yang BERUBAH.
+    expect(s).toMatch(/api<Settings>\("PATCH", "\/api\/v1\/follow-up\/settings", body\)/);
+    expect(s).toMatch(/const body = \{ \.\.\.patch, expectedVersion: cur\.version, /);
     for (const k of ["sendStartMinute", "sendEndMinute", "fu1OffsetMinutes", "optOutPhrases"]) expect(s, k).toMatch(new RegExp(`patch\\.${k} = `));
     expect(s).toMatch(/if \(startMin !== cur\.sendStartMinute\) patch\.sendStartMinute = startMin;/);
     expect(s).toMatch(/if \(endMin !== cur\.sendEndMinute\) patch\.sendEndMinute = endMin;/);
@@ -506,5 +513,269 @@ describe("@tahap-6 UI follow-up statis: perbaikan peninjauan (U-01, U-03, U-04, 
     expect(s).toMatch(/Variasi ejaan \(mis\. &quot;setop&quot;\), kalimat panjang, dan bahasa lain TIDAK terdeteksi/);
     expect(s).toMatch(/Tandai berhenti \(opt-out\)&quot; manual dari inbox/);
     expect(s).not.toMatch(/Pencocokan memakai seluruh pesan \(bukan potongan kalimat\)/); // kalimat lama yang kurang tepat
+  });
+});
+
+describe("@tahap-6 UI follow-up statis: PR P115-1 (token versi dan muat ulang saat pengaturan sudah diubah pengguna lain; ADR-0050)", () => {
+  it("tipe tampilan memuat `version: string` pada settings; PATCH mengirim `expectedVersion` = versi yang dimuat bersama draf (`cur.version`), bukan nilai tetap atau hasil tebakan klien", () => {
+    expect(strip(read(TYPES))).toMatch(/settings: \{[^}]*\bversion: string \}/);
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const body = \{ \.\.\.patch, expectedVersion: cur\.version, /);
+    expect(count(s, /expectedVersion/g)).toBe(1); // hanya satu tempat yang mengisinya
+    expect(s).not.toMatch(/expectedVersion: ["'`]/); // bukan literal
+    // `dirty` tetap dihitung dari `patch` (field yang berubah): `expectedVersion` tidak membuat form "berubah"
+    expect(s).toMatch(/const dirty = Object\.keys\(patch\)\.length > 0;/);
+    expect(s).not.toMatch(/patch\.expectedVersion|patch\.version/);
+  });
+
+  it("jawaban simpan dan jawaban GET dianggap sah hanya bila memuat `version` bertipe string (server lama/rusak ⇒ 'tidak terbaca', bukan menyimpan versi kosong)", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/if \(r\.ok && r\.data && Array\.isArray\(r\.data\.optOutPhrases\) && typeof r\.data\.version === "string"\) \{/);
+    expect(s).toMatch(/r\.data\.settings && typeof r\.data\.settings\.version === "string" && r\.data\.limits && r\.data\.defaults && r\.data\.fixed/);
+    expect(s).toMatch(/\} else if \(r\.ok\) setSrv\(\{ text: "Jawaban server tidak terbaca\./);
+    // sesudah simpan, `onSaved(s)` memperbarui `view.settings` (termasuk `version` baru) dan draf dibangun dari jawaban yang sama
+    expect(s).toMatch(/onSaved=\{\(s\) => setData\(\(d\) => \(d \? \{ \.\.\.d, settings: s \} : d\)\)\}/);
+  });
+
+  it("409 FOLLOW_UP_SETTINGS_STALE ⇒ `stale` (tidak jatuh ke galat umum): peringatan role=alert (Notice error) yang menyatakan perubahan TIDAK disimpan, perubahan lokal DIBUANG saat muat ulang, dan tombol 'Muat ulang pengaturan'; kode galat lain tetap lewat `serverMessage`", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/else if \(r\.status === 409 && r\.error\.code === "FOLLOW_UP_SETTINGS_STALE"\) setStale\(true\);/);
+    expect(count(s, /r\.error\.code === "FOLLOW_UP_/g)).toBe(1); // satu-satunya penanganan khusus; 409 FOLLOW_UP_DEFAULT_PHRASES_REMOVAL_UNCONFIRMED (seharusnya tidak terjadi) tampil sebagai galat biasa
+    expect(s).toMatch(/else setSrv\(r\.status === 0 \? \{ text: "Koneksi terputus\.[^"]*", problems: \[\] \} : serverMessage\(r\.error\)\);/);
+    const i = s.indexOf("{stale && (");
+    expect(i).toBeGreaterThan(-1);
+    const block = s.slice(i, s.indexOf("{srv && <Notice", i)); // sampai blok galat server berikutnya
+    expect(block).toMatch(/<Notice kind="error">/); // Notice galat = role="alert"
+    expect(block).toMatch(/Pengaturan sudah diubah pengguna lain sejak halaman ini dibuka, jadi perubahan Anda TIDAK disimpan\./);
+    expect(block).toMatch(/perubahan yang belum tersimpan di form ini akan DIBUANG dan perlu Anda ulangi/);
+    expect(block).toMatch(/<button type="button" className="secondary" disabled=\{reloading\} onClick=\{\(\) => void reload\(\)\}>\{reloading \? "Memuat ulang…" : "Muat ulang pengaturan"\}<\/button>/);
+    expect(block).not.toMatch(/\bnama\b|oleh [A-Z]/); // tanpa nama pengguna lain (server pun tidak mengirimnya)
+    // peringatan berada di wilayah aria-live yang sama dengan hasil simpan lain
+    const live = s.indexOf('<div aria-live="polite">\n        {flash && ');
+    expect(live).toBeGreaterThan(-1);
+    expect(i).toBeGreaterThan(live);
+    // klik simpan lagi tidak menyisakan peringatan lama; simpan sukses tidak menampilkannya
+    expect(s).toMatch(/busyRef\.current = true; setBusy\(true\); setFlash\(null\); setSrv\(null\); setStale\(false\); setPendingRemove\(null\);/);
+  });
+
+  it("'Muat ulang pengaturan' memakai SATU-SATUNYA GET pengaturan (`loadSettings`; tidak ada pemanggilan kedua) dan membangun ulang form dari nilai server lewat `key`: setiap GET sukses menaikkan `formKey`, jadi `expectedVersion` selalu berpasangan dengan draf yang dibangun dari versi yang sama", () => {
+    const s = code[SETTINGS]!;
+    expect(count(s, /"GET", "\/api\/v1\/follow-up\/settings"/g)).toBe(1);
+    expect(s).toMatch(/const loadSettings = useCallback\(async \(isReload = false, lost = ""\): Promise<boolean> => \{/);
+    expect(s).toMatch(/setData\(r\.data\); setDataErr\(null\); setReloadNote\(isReload \? lost : null\); setFormKey\(\(k\) => k \+ 1\); return true;/);
+    expect(count(s, /setFormKey\(/g)).toBe(1); // satu-satunya tempat kunci naik: sesudah GET sukses
+    expect(s).toMatch(/<SettingsForm key=\{formKey\} view=\{data\} reloaded=\{reloadNote\} onReload=\{\(lost\) => loadSettings\(true, lost\)\} onSaved=/);
+    // "Coba lagi" sesudah pemuatan gagal juga lewat jalur yang sama (form dibangun ulang, catatan dibuang-draf tampil bila form sudah ada)
+    expect(s).toMatch(/onClick=\{\(\) => void loadSettings\(data !== null\)\}>Coba lagi/);
+    // efek pemuatan awal tidak berubah
+    expect(s).toMatch(/useEffect\(\(\) => \{ void loadSettings\(\); void loadTeams\(\); \}, \[loadSettings, loadTeams\]\);/);
+    // pemuatan ulang gagal ⇒ peringatan tetap dan tombol dapat dicoba lagi; berhasil ⇒ komponen dipasang ulang
+    expect(s).toMatch(/const ok = await onReload\(pending\.join\("; "\)\);/);
+    expect(s).toMatch(/if \(!ok\) setReloading\(false\);/);
+    expect(s).toMatch(/if \(reloadingRef\.current\) return;/); // klik ganda terkunci
+  });
+
+  it("P115-1 (ketikan tidak hilang tanpa jejak): peringatan 'sudah diubah' mencantumkan RINGKASAN perubahan yang belum tersimpan (jam, FU-1, frasa tambah/hapus; dari isian di layar, termasuk yang belum sah) dan ringkasan yang sama dibawa ke catatan sesudah muat ulang; draf tetap di layar sampai pengelola memutuskan memuat ulang", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const pending: string\[\] = \[\];/);
+    expect(s).toMatch(/pending\.push\(`jam mulai kirim /);
+    expect(s).toMatch(/pending\.push\(`jam berakhir kirim /);
+    expect(s).toMatch(/pending\.push\(`waktu FU-1 /);
+    expect(s).toMatch(/pending\.push\(`tambah frasa /);
+    expect(s).toMatch(/pending\.push\(`hapus frasa /);
+    expect(s).toMatch(/\{pending\.length > 0 && <span> Perubahan Anda yang belum tersimpan: \{pending\.join\("; "\)\}\.<\/span>\}/);
+    expect(s).toMatch(/Perubahan Anda yang belum tersimpan sebelumnya \(untuk diulang bila perlu\): \$\{reloaded\}/);
+    // 409 basi TIDAK membangun ulang form dan tidak menyentuh isian: hanya menaikkan penanda `stale`
+    expect(s).toMatch(/else if \(r\.status === 409 && r\.error\.code === "FOLLOW_UP_SETTINGS_STALE"\) setStale\(true\);/);
+  });
+
+  it("sesudah muat ulang form menampilkan catatan jujur (draf lama sudah DIBUANG) dan memindahkan fokus ke kolom 'Tambah frasa opt-out' (tombol pemicu hilang bersama form lama; pola U-06)", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const RELOADED_TEXT = "Pengaturan dimuat ulang dari server\. Perubahan yang belum disimpan di form sebelumnya sudah DIBUANG; /);
+    expect(s).toMatch(/useState<Flash \| null>\(reloaded !== null \? \{ kind: "info", text: RELOADED_TEXT \+ /);
+    expect(s).toMatch(/useEffect\(\(\) => \{ if \(reloaded !== null\) newPhraseRef\.current\?\.focus\(\); \}, \[reloaded\]\);/);
+  });
+
+  it("teks UI tidak lagi menyiratkan 'yang terakhir menang' (penimpaan diam-diam) dan tidak menjanjikan penggabungan otomatis", () => {
+    const s = code[SETTINGS]!;
+    expect(s).not.toMatch(/yang terakhir menang|terakhir menang|last write wins/i);
+    expect(s).not.toMatch(/digabung(?:kan)? otomatis|menggabungkan perubahan Anda/i);
+  });
+
+  it("U-R2: sesudah simpan SUKSES, `version` diperbarui dari JAWABAN PATCH tanpa membangun ulang form, jadi simpan kedua pada muatan halaman yang sama memakai token baru (bukan stale palsu): satu-satunya sumber token adalah `cur.version` ← `view.settings` ← `onSaved(r.data)`", () => {
+    const s = code[SETTINGS]!;
+    // token berasal dari `view.settings` (props), bukan dari state lokal yang bisa tertinggal
+    expect(s).toMatch(/const \{ settings: cur, defaults, limits, fixed \} = view;/);
+    expect(s).not.toMatch(/useState[^\n]*\bversion\b/i);
+    expect(s).not.toMatch(/\bsetVersion\b|\[version, /);
+    // jawaban PATCH (yang memuat `version` baru) dikirim ke induk SEBELUM pesan sukses dan menggantikan `view.settings`
+    expect(s).toMatch(/const s = r\.data;\s*onSaved\(s\);/);
+    expect(s).toMatch(/onSaved=\{\(s\) => setData\(\(d\) => \(d \? \{ \.\.\.d, settings: s \} : d\)\)\}/);
+    expect(count(s, /setData\(/g)).toBe(2); // hanya GET sukses dan onSaved yang menulis `data` (tidak ada jalur lain yang menyisakan versi lama)
+    // form TIDAK dibangun ulang oleh simpan sukses (draf dan fokus bertahan); `key` hanya naik pada GET (sudah dijaga di tes 'Muat ulang pengaturan')
+    expect(count(s, /setFormKey\(/g)).toBe(1);
+    expect(s).toMatch(/setStartText\(toHM\(s\.sendStartMinute\)\); setEndText\(toHM\(s\.sendEndMinute\)\); setFu1Text\(String\(s\.fu1OffsetMinutes\)\); setPhrases\(\[\.\.\.s\.optOutPhrases\]\);/);
+    // `expectedVersion` dihitung ulang pada SETIAP simpan dari `cur.version` yang kini sudah versi baru (bukan konstanta yang ditangkap sekali)
+    expect(s).toMatch(/const body = \{ \.\.\.patch, expectedVersion: cur\.version, /);
+    // simpan kedua tanpa muat ulang dijaga di E2E (tests/e2e/tahap6-followup-ui.spec.ts, skenario 2b dan 2c)
+  });
+});
+
+describe("@tahap-6 UI follow-up statis: PR P115-2 (konfirmasi inline sebelum frasa BAWAAN dihapus; acknowledgeRemovedDefaults; pulihkan; ADR-0050)", () => {
+  const confirmBlock = () => {
+    const s = code[SETTINGS]!;
+    const i = s.indexOf("pendingRemove !== null && phrases.includes(pendingRemove)");
+    expect(i).toBeGreaterThan(-1);
+    return s.slice(i, s.indexOf("missingDefaults.length > 0 && <p", i));
+  };
+
+  it("tombol 'Hapus': frasa BAWAAN (`defaultSet.has(p)`, daftar `defaults.optOutPhrases` dari server) membuka konfirmasi; frasa non-bawaan dihapus langsung; SATU-SATUNYA jalan frasa keluar dari draf adalah `removeFrom` (dipanggil dari cabang non-bawaan dan dari 'Ya, hapus frasa bawaan')", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/onClick=\{\(\) => \{ if \(defaultSet\.has\(p\)\) setPendingRemove\(p\); else removeFrom\(p\); \}\}>Hapus<\/button>/);
+    expect(s).toMatch(/const defaultSet = new Set\(defaults\.optOutPhrases\);/);
+    expect(count(s, /setPhrases\(phrases\.filter\(/g)).toBe(1); // hanya di dalam removeFrom
+    expect(s).toMatch(/const removeFrom = \(p: string\) => \{ setPhrases\(phrases\.filter\(\(x\) => x !== p\)\); /);
+    expect(count(s, /\bremoveFrom\(/g)).toBe(2); // dua pemanggil: cabang non-bawaan dan konfirmasi (definisi berbentuk `removeFrom = (`)
+    expect(s).toMatch(/onClick=\{\(\) => \{ const p = pendingRemove; setPendingRemove\(null\); removeFrom\(p\); \}\}>Ya, hapus frasa bawaan<\/button>/);
+    // tidak ada window.confirm (konfirmasi di dalam aplikasi)
+    expect(s).not.toMatch(/window\.confirm|\bconfirm\(/);
+  });
+
+  it("konfirmasi INLINE: satu pada satu waktu (`pendingRemove` bernilai satu frasa), grup bernama, wilayah aria-live, penjelasan terhubung ke tombol konfirmasi (aria-describedby), tombol 'Ya, hapus frasa bawaan' dan 'Batal' bertipe button", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const \[pendingRemove, setPendingRemove\] = useState<string \| null>\(null\);/);
+    const b = confirmBlock();
+    expect(b).toMatch(/<div role="group" aria-label="Konfirmasi hapus frasa bawaan">/);
+    expect(b).toMatch(/<Notice kind="warn"><span id="fu-del-default-note">/);
+    expect(b).toMatch(/<button type="button" ref=\{yesRemoveRef\} aria-describedby="fu-del-default-note" onClick=/);
+    expect(b).toMatch(/<button type="button" className="secondary" onClick=\{\(\) => \{ refocusPhrase\.current = pendingRemove; setPendingRemove\(null\); \}\}>Batal<\/button>/);
+    // wilayah aria-live berada di luar kondisi (sudah ada sebelum konfirmasi muncul) sehingga pengumuman terbaca
+    expect(s).toMatch(/<div aria-live="polite">\s*\{pendingRemove !== null && phrases\.includes\(pendingRemove\) && \(/);
+    // dibatalkan oleh aksi yang mengganti seluruh daftar atau menyimpan
+    expect(s).toMatch(/setPhrases\(\[\.\.\.defaults\.optOutPhrases\]\); setPendingRemove\(null\);/);
+    // Diubah di putaran 2 (U-R3; dulu `setPhrases([...phrases, ...missingDefaults])` = frasa dipulihkan ke AKHIR daftar): kini ke posisinya lewat `restoreMissingDefaults`.
+    expect(s).toMatch(/setPhrases\(restoreMissingDefaults\(phrases, missingDefaults, cur\.optOutPhrases, defaults\.optOutPhrases\)\); setPendingRemove\(null\);/);
+  });
+
+  it("teks konfirmasi jujur terhadap `optout.ts`: menyebut frasa itu, D-61/D-66, bahwa pelanggan yang menulisnya TIDAK lagi tercatat berhenti secara otomatis dan tetap dapat menerima follow-up, jalur manual 'Tandai berhenti (opt-out)', dan bahwa perubahan baru berlaku setelah disimpan; tanpa klaim keamanan berlebihan", () => {
+    const b = confirmBlock();
+    expect(b).toMatch(/Frasa &quot;\{pendingRemove\}&quot; termasuk permintaan berhenti yang wajib dikenali secara bawaan \(D-61, D-66\)\./);
+    expect(b).toMatch(/pelanggan yang menulisnya TIDAK lagi tercatat berhenti secara otomatis dan tetap dapat menerima follow-up/);
+    expect(b).toMatch(/FU-1 dan FU-2, juga sesudah balasan AI berikutnya/);
+    expect(b).toMatch(/admin menandai opt-out manual dari inbox \(&quot;Tandai berhenti \(opt-out\)&quot;\)/);
+    expect(b).toMatch(/Penghapusan baru berlaku setelah Anda menekan &quot;Simpan pengaturan&quot;\./);
+    expect(b).not.toMatch(/\b(?:aman|terlindungi|dijamin)\b/i);
+  });
+
+  it("fokus dikelola (pola U-06): konfirmasi muncul ⇒ 'Ya, hapus frasa bawaan' difokuskan; Batal ⇒ kembali ke tombol 'Hapus' frasa itu (ref per frasa); sesudah menghapus ⇒ kolom 'Tambah frasa'", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/if \(pendingRemove !== null\) yesRemoveRef\.current\?\.focus\(\);/);
+    expect(s).toMatch(/else if \(refocusPhrase\.current !== null\) \{ removeBtnRefs\.current\.get\(refocusPhrase\.current\)\?\.focus\(\); refocusPhrase\.current = null; \}/);
+    expect(s).toMatch(/\}, \[pendingRemove\]\);/);
+    expect(s).toMatch(/aria-label=\{`Hapus frasa \$\{p\}`\} ref=\{\(el\) => \{ if \(el\) removeBtnRefs\.current\.set\(p, el\); else removeBtnRefs\.current\.delete\(p\); \}\}/);
+    expect(s).toMatch(/const removeFrom = \(p: string\) => \{[^}]*newPhraseRef\.current\?\.focus\(\); \};/);
+  });
+
+  it("`acknowledgeRemovedDefaults` = frasa bawaan yang ada di daftar TERSIMPAN tetapi tidak di draf; dikirim hanya bila daftar frasa ikut berubah DAN ada yang terhapus; tidak pernah dikirim berisi frasa yang tidak ada di `defaults` dari server", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const removedSaved = cur\.optOutPhrases\.filter\(\(p\) => defaultSet\.has\(p\) && !phrases\.includes\(p\)\);/);
+    expect(s).toMatch(/\.\.\.\(patch\.optOutPhrases && removedSaved\.length > 0 \? \{ acknowledgeRemovedDefaults: removedSaved \} : \{\}\)/);
+    expect(count(s, /acknowledgeRemovedDefaults/g)).toBe(1);
+  });
+
+  it("'Pulihkan frasa bawaan (N)': muncul hanya bila ada frasa bawaan yang tidak ada di draf, N = jumlahnya, menambahkannya kembali ke DRAF (tanpa menyimpan) dengan pemeriksaan batas daftar; catatan tetap menyebut frasa bawaan yang hilang dan akibatnya", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/const missingDefaults = defaults\.optOutPhrases\.filter\(\(p\) => !phrases\.includes\(p\)\);/);
+    expect(s).toMatch(/\{missingDefaults\.length > 0 && <div className="auto"><button type="button" className="secondary" onClick=\{restoreDefaults\}>Pulihkan frasa bawaan \(\{missingDefaults\.length\}\)<\/button><\/div>\}/);
+    expect(s).toMatch(/if \(phrases\.length \+ missingDefaults\.length > limits\.phrasesMax\) \{ setPhraseMsg\(/);
+    expect(s).toMatch(/Frasa bawaan yang TIDAK ada di daftar ini: \{missingDefaults\.join\(", "\)\}\. Pelanggan yang menulis frasa itu tidak tercatat berhenti secara otomatis dan tetap dapat menerima follow-up\./);
+    // memulihkan tidak memanggil server (hanya draf) — `restoreDefaults` tidak berisi api<…>
+    const r = s.slice(s.indexOf("const restoreDefaults = () => {"), s.indexOf("const addPhrase = () => {"));
+    expect(r).not.toMatch(/\bapi</);
+  });
+
+  it("tombol Simpan tetap mengikuti `valid` dan `dirty` (tanpa kondisi baru yang membuat penghapusan frasa bawaan 'tersimpan' tanpa konfirmasi); tidak ada daftar frasa bawaan yang ditulis ulang di klien", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/<button type="submit" disabled=\{busy \|\| !valid \|\| !dirty\}>/);
+    expect(s).not.toMatch(/"stop"|"berhenti"|jangan kirim lagi|unsubscribe/i);
+    expect(s).not.toMatch(/jgn kirim|stop promosi|berhenti kirim wa|hubungi saya lagi/i);
+  });
+
+  it("kosakata kejujuran dijaga pada teks baru: tanpa 'lulus', 'terhubung', atau 'aktif' di teks tampilan (AGENTS §4), dan semua <button> bertipe eksplisit", () => {
+    const s = code[SETTINGS]!;
+    expect(visibleCode(SETTINGS)).not.toMatch(/\b(?:lulus|terhubung|aktif)\b/i);
+    expect(s).not.toMatch(/<button\b(?! type=")/);
+    expect(count(s, /<button type="submit"/g)).toBe(1);
+  });
+
+  it("U-R1: teks konfirmasi, catatan tetap, dan butir D-67 jujur bahwa daftar yang SAMA dipakai untuk teks tombol balasan cepat/interaktif template (D-67) dan untuk memindai pesan lama saat jadwal baru dibuat: menghapus frasa juga membuat tombol bertuliskan frasa itu TIDAK lagi dicatat opt-out; butir D-67 bersyarat", () => {
+    const s = code[SETTINGS]!;
+    const b = confirmBlock();
+    expect(b).toMatch(/Akibat yang sama berlaku bagi pelanggan yang menekan tombol balasan cepat atau tombol interaktif pada template yang bertuliskan frasa itu \(D-67\)/);
+    expect(b).toMatch(/daftar ini juga dipakai untuk teks tombol dan untuk memindai pesan lama saat jadwal baru dibuat, jadi tombol itu tidak lagi dicatat opt-out secara otomatis/);
+    expect(b.indexOf("Akibat yang sama berlaku")).toBeGreaterThan(b.indexOf("Tandai berhenti"));
+    expect(b.indexOf("Akibat yang sama berlaku")).toBeLessThan(b.indexOf("Penghapusan baru berlaku"));
+    // catatan tetap (frasa bawaan yang hilang dari daftar)
+    expect(s).toMatch(/Frasa bawaan yang TIDAK ada di daftar ini: \{missingDefaults\.join\(", "\)\}\. Pelanggan yang menulis frasa itu tidak tercatat berhenti secara otomatis dan tetap dapat menerima follow-up\. Hal yang sama berlaku bagi pelanggan yang menekan tombol balasan cepat atau tombol interaktif pada template yang bertuliskan frasa itu \(D-67\): tombol itu tidak dicatat opt-out secara otomatis\.<\/p>\}/);
+    // butir D-67 pada "Keputusan yang berlaku": opt-out dari tombol BERSYARAT pada isi daftar; penerusan D-51 tidak diubah
+    const at = s.indexOf("<li><strong>D-67</strong>");
+    expect(at).toBeGreaterThan(-1);
+    const li = s.slice(at, s.indexOf("</li>", at));
+    expect(li).toMatch(/dicatat opt-out selama teks tombolnya ada di daftar frasa opt-out di bawah/);
+    expect(li).toMatch(/daftar yang sama dipakai untuk pesan yang diketik dan untuk teks tombol balasan cepat atau interaktif/);
+    expect(li).toMatch(/tetap diteruskan ke admin \(D-51\); itu pengecualian dari D-61\./);
+    expect(li).toMatch(/Bila frasa itu dihapus dari daftar, tombol bertuliskan frasa itu tidak lagi dicatat opt-out secara otomatis\./);
+    // tanpa klaim berlebihan (bentuk payload tombol nyata belum terbukti: ADR-0047 §3b)
+    expect(li).not.toMatch(/\b(?:dijamin|pasti|selalu)\b/i);
+    expect(b).not.toMatch(/\b(?:dijamin|pasti|selalu)\b/i);
+  });
+
+  it("U-R3: 'Pulihkan frasa bawaan (N)' mengembalikan frasa ke POSISINYA (daftar tersimpan dulu, lalu urutan bawaan), bukan ke akhir daftar: struktur + PERILAKU fungsi murni `restoreMissingDefaults` (hapus lalu pulihkan sebelum menyimpan ⇒ daftar IDENTIK dengan yang tersimpan, jadi `dirty` salah)", () => {
+    const s = code[SETTINGS]!;
+    expect(s).toMatch(/setPhrases\(restoreMissingDefaults\(phrases, missingDefaults, cur\.optOutPhrases, defaults\.optOutPhrases\)\); setPendingRemove\(null\);/);
+    expect(s).not.toMatch(/setPhrases\(\[\.\.\.phrases, \.\.\.missingDefaults\]\)/); // perilaku lama: ke akhir daftar
+    expect(count(s, /\brestoreMissingDefaults\(/g)).toBe(2); // definisi + satu pemanggil
+    // `dirty` membandingkan menurut URUTAN (itulah sebabnya urutan pulihan penting)
+    expect(s).toMatch(/phrases\.join\("\\u0000"\) !== cur\.optOutPhrases\.join\("\\u0000"\)/);
+    // fungsi murni: tanpa pemanggilan jaringan/state di dalamnya
+    const raw = /^function restoreMissingDefaults\([\s\S]*?^\}$/m.exec(read(SETTINGS));
+    expect(raw, "fungsi `restoreMissingDefaults` ada di komponen").not.toBeNull();
+    expect(strip(raw![0])).not.toMatch(/\bapi<|\bset[A-Z]\w*\(|\buse[A-Z]\w*\(|\bfetch\(/);
+
+    // PERILAKU: sumber fungsi diambil dari komponen yang sama lalu dijalankan (bukan salinan di tes)
+    const js = ts.transpileModule(raw![0], { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+    const restore = new Function(`${js}\nreturn restoreMissingDefaults;`)() as (draft: readonly string[], missing: readonly string[], saved: readonly string[], defaults: readonly string[]) => string[];
+    const D = [...DEFAULT_SETTINGS.optOutPhrases];
+    expect(D.length).toBe(11);
+    const missingOf = (draft: readonly string[]) => D.filter((p) => !draft.includes(p));
+    const same = (a: readonly string[], b: readonly string[]) => a.join("\u0000") === b.join("\u0000");
+
+    // (1) tersimpan = bawaan + frasa tambahan; SEMUA himpunan bagian frasa bawaan dihapus (konfirmasi) lalu dipulihkan SEBELUM menyimpan ⇒ identik dengan yang tersimpan
+    const saved1 = [...D, "cukup sekian", "tutup chat"];
+    let cases = 0;
+    for (let mask = 1; mask < 1 << D.length; mask++) {
+      const draft = saved1.filter((p) => { const i = D.indexOf(p); return i < 0 || !(mask & (1 << i)); });
+      const out = restore(draft, missingOf(draft), saved1, D);
+      if (!same(out, saved1)) throw new Error(`pulihan tidak identik untuk mask ${mask}: ${JSON.stringify(out)}`);
+      cases++;
+    }
+    expect(cases).toBe((1 << D.length) - 1);
+    // saksi bug lama: menambahkan ke AKHIR membuat urutan berbeda (itulah `dirty` palsu); fungsi baru tidak
+    const draftStop = saved1.filter((p) => p !== "stop");
+    expect(same([...draftStop, ...missingOf(draftStop)], saved1)).toBe(false);
+    expect(same(restore(draftStop, ["stop"], saved1, D), saved1)).toBe(true);
+
+    // (2) urutan tersimpan yang BUKAN urutan bawaan (mis. hasil pemulihan gaya lama di akhir) dan frasa tambahan di tengah: posisi tersimpan yang dipakai
+    const saved2 = ["jangan kirim lagi", "stop", "tambahan satu", "unsubscribe", "berhenti", "stop promosi", "tambahan dua", "jgn kirim lagi"];
+    const draft2 = saved2.filter((p) => p !== "stop" && p !== "unsubscribe" && p !== "tambahan satu");
+    expect(restore(draft2, ["stop", "unsubscribe"], saved2, D)).toEqual(saved2.filter((p) => p !== "tambahan satu")); // frasa tambahan yang dihapus tetap terhapus; yang dipulihkan kembali ke tempatnya
+
+    // (3) frasa bawaan yang TIDAK ada di daftar tersimpan (dihapus dan disimpan lebih dulu): urutan bawaan; frasa tambahan tidak bergeser dan tetap di akhir
+    const saved3 = ["berhenti", "unsubscribe", "cukup sekian"];
+    expect(restore(saved3, missingOf(saved3), saved3, D)).toEqual([...D, "cukup sekian"]);
+    // (4) murni: masukan tidak diubah; tidak ada yang hilang ⇒ daftar sama
+    const inDraft = [...D]; const inMissing = ["stop"];
+    expect(restore(inDraft, inMissing, D, D)).toEqual(D);
+    expect(inDraft).toEqual(D); expect(inMissing).toEqual(["stop"]);
   });
 });

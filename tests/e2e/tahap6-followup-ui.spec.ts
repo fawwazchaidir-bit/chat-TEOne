@@ -12,6 +12,15 @@
  * ditolak server (403); (4) audit tanpa isi chat maupun isi teks follow-up.
  * Putaran perbaikan: menu tanpa entri "Belum tersedia" sesat saat flag menyala tanpa izin kelola; fokus keyboard pada konfirmasi (U-06); riwayat versi yang terbuka dimuat ulang sesudah simpan (U-04); penanda "Dimuat pukul" dan muat ulang panel
  * saat pelanggan membalas (U-03).
+ * PR P115-1/P115-2 (ADR-0050): skenario 2b = REPRODUKSI P115-1 (dua sesi pengelola membuka pengaturan bersamaan; sesi kedua menyimpan dari tampilan basi ⇒ ditolak 409 dengan peringatan "sudah diubah" dan tombol "Muat ulang pengaturan";
+ * frasa pengelola pertama TIDAK tertimpa; sesudah muat ulang kedua frasa tersimpan) dan skenario 2c = P115-2 (menghapus frasa BAWAAN meminta konfirmasi inline: "Batal" membiarkannya, "Ya, hapus frasa bawaan" menghapusnya dari draf; simpan ⇒ hilang di
+ * server; "Pulihkan frasa bawaan (N)" mengembalikannya; frasa non-bawaan dihapus tanpa konfirmasi; server menolak 409 tanpa pengakuan). Asumsi selector (tidak dapat dijalankan oleh penulis): nama aksesibel tombol "Hapus frasa <frasa>" (aria-label),
+ * grup "Konfirmasi hapus frasa bawaan", tombol "Ya, hapus frasa bawaan"/"Batal", "Pulihkan frasa bawaan (N)", "Muat ulang pengaturan", dan peringatan basi = role alert yang memuat "sudah diubah". Nilai pengaturan umum dipulihkan ke bawaan lewat SQL
+ * (`set ... = default`) di akhir tiap skenario itu (finally) dan di `afterAll`, supaya spec lain tidak terpengaruh.
+ * Putaran 2 (peninjauan PR P115-1/2): U-R2 = simpan SUKSES berturut-turut pada muatan halaman yang SAMA tanpa muat ulang (2b: simpan kedua pengelola B sesudah "Muat ulang pengaturan"; 2c: tiga simpan sesudah satu kali muat ulang halaman,
+ * dengan penanda DOM `data-e2e-satu-muatan` pada form untuk membuktikan form tidak dibangun ulang), kegagalannya akan tampak sebagai peringatan "sudah diubah" palsu dan Simpan yang tetap aktif; U-R3 = "Pulihkan frasa bawaan (N)" sebelum menyimpan
+ * mengembalikan draf IDENTIK (isi dan urutan; "stop" kembali ke posisi pertama, bukan ke akhir) sehingga Simpan nonaktif dan token versi sama dengan awal; U-R1 = teks konfirmasi menyebut tombol balasan cepat/interaktif template (D-67).
+ * Asumsi selector tambahan: `form` bernama "Form pengaturan umum follow-up", daftar frasa memuat `<span>` pertama tiap `<li>` sebagai teks frasa (`li > span:first-child`), dan "Tidak ada perubahan." tampil bila draf sama dengan yang tersimpan.
  *
  * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; berkas berjalan menurut urutan alfabet): berkas ini ("tahap6-followup-ui") berjalan SESUDAH golden-g4-ai.spec.ts dan golden-placeholders.spec.ts dan SEBELUM
  * tahap6-template.spec.ts. Spec ini memakai dua peserta uji sendiri (env.ts) dan pengguna fixture `followup` (prepare-db.ts; izin followup.manage + followup.control/chat.view pada Kemitraan) serta `inbox1` (tanpa izin follow-up);
@@ -21,7 +30,7 @@
  */
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { E2E_BASE_URL, E2E_ENV, E2E_FU_CUSTOMER_A, E2E_FU_CUSTOMER_B, E2E_OWNER_URL, E2E_PHONE_ID, E2E_WABA, FIXTURE_FILE } from "./env";
 
@@ -44,6 +53,10 @@ const FU_TEXT_1_V2 = "Halo, kami ingin memastikan pertanyaan Anda sudah terjawab
 const FU_TEXT_2 = "Jika masih ada yang ingin ditanyakan, silakan balas pesan ini. (CONTOH FU-2)";
 const FU_TEXT_LINK = "Silakan lihat daftar lengkap di https://contoh.example/info"; // ditolak server: tautan
 const NEW_PHRASE = "cukup sekian";
+const PHRASE_A = "cukup dari pengelola a"; // P115-1: frasa tambahan pengelola pertama (bukan frasa bawaan; huruf dan spasi saja)
+const PHRASE_B = "sudahi pesan dari b"; // P115-1: frasa tambahan pengelola kedua
+const PHRASE_C = "tutup sesi dari c"; // U-R2: frasa ketiga yang disimpan pengelola kedua pada muatan halaman yang sama (simpan kedua tanpa muat ulang)
+const STOP = "stop"; // frasa BAWAAN (D-61) yang dihapus/dipulihkan di skenario 2c; sengaja bukan literal di komponen (UI mengambil daftar bawaan dari server)
 /** Jatuh tempo yang disisipkan: SELALU di masa depan (hari ini UTC + 2/3 hari), pada jam yang pasti menurut Asia/Jakarta (UTC+7 tetap): 05.00Z = 12.00 WIB, 02.00Z = 09.00 WIB. */
 const utcDay = (plus: number, h: number, m = 0) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + plus, h, m)); };
 const FU1_DUE = utcDay(2, 5);
@@ -79,6 +92,10 @@ const scheduleState = async (id: string) => {
   const steps = (await q("select step, status, reason from follow_up_steps where schedule_id = $1 order by step", [id])) as { step: number; status: string; reason: string | null }[];
   return { status: s.status, cancelReason: s.cancel_reason, steps };
 };
+/** Pengaturan umum kembali ke nilai bawaan KOLOM (jam kirim, FU-1, 11 frasa; `default` memakai bawaan skema, jadi tidak ada daftar frasa yang ditulis ulang di spec). Tanpa baris ⇒ tidak berbuat apa-apa. Pembersihan uji, bukan jalur aplikasi. */
+const resetSettings = () => q("update follow_up_settings set send_start_minute = default, send_end_minute = default, fu1_offset_minutes = default, optout_phrases = default, updated_at = now() where id = 1");
+/** Pengaturan berlaku menurut SERVER (API GET), bukan menurut tampilan: dipakai untuk memastikan apa yang benar-benar tersimpan. */
+const readSettings = async (p: Page) => ((await (await p.request.get("/api/v1/follow-up/settings")).json()) as { settings: { optOutPhrases: string[]; fu1OffsetMinutes: number; version: string } }).settings;
 const controlsOf = async (convId: string) => (await q("select paused_at, opted_out_at, opt_out_source from follow_up_chat_controls where conversation_id = $1", [convId]))[0] as { paused_at: Date | null; opted_out_at: Date | null; opt_out_source: string | null } | undefined;
 
 // ── Webhook bertanda tangan (pola tahap6-template/g3) ──
@@ -101,8 +118,17 @@ async function login(page: Page, u: Cred) {
   await page.getByRole("button", { name: "Masuk" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }
+/** Bukti visual OPSIONAL (data CONTOH/E2E, tanpa data asli): hanya bila `E2E_SHOT_DIR` diisi; lebar lewat `E2E_SHOT_VIEWPORT` (mis. `1440x900` atau `390x844`). Tidak memengaruhi asersi. */
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.E2E_SHOT_DIR;
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+}
+function shotViewport(): { viewport: { width: number; height: number } } | Record<string, never> {
+  const m = /^(\d{3,4})x(\d{3,4})$/.exec(process.env.E2E_SHOT_VIEWPORT ?? "");
+  return m ? { viewport: { width: Number(m[1]), height: Number(m[2]) } } : {};
+}
 async function openAs(browser: Browser, u: Cred, path: string): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext(shotViewport());
   const page = await ctx.newPage();
   await login(page, u);
   await page.goto(path);
@@ -114,6 +140,11 @@ const send = async (p: Page, method: "PUT" | "PATCH" | "POST", path: string, dat
   p.request.fetch(path, { method, data, headers: { origin: new URL(E2E_BASE_URL).origin, "x-csrf-token": await csrfOf(p) } });
 const errCode = async (r: { json: () => Promise<unknown> }) => ((await r.json()) as { error?: { code?: string } }).error?.code;
 
+/** Menambah satu frasa lewat kolom "Tambah frasa opt-out" pada wilayah "Pengaturan umum" `g` (belum menyimpan). */
+async function addPhraseUi(g: Locator, text: string) {
+  await g.getByLabel("Tambah frasa opt-out").fill(text);
+  await g.getByRole("button", { name: "Tambah frasa", exact: true }).click();
+}
 const convItem = (p: Page, name: string) => p.locator(".conv", { hasText: name });
 /** Membuka percakapan dari daftar inbox (menunggu muncul; pesan masuk diproses asinkron) dan mengembalikan id-nya. */
 async function openConversation(p: Page, name: string, text: string): Promise<string> {
@@ -142,6 +173,7 @@ test.afterAll(async () => {
   try {
     await owner(async (c) => {
       await c.query("update follow_up_team_settings set enabled = false"); // tim yang diaktifkan spec ini dimatikan lagi
+      await c.query("update follow_up_settings set send_start_minute = default, send_end_minute = default, fu1_offset_minutes = default, optout_phrases = default, updated_at = now() where id = 1"); // pengaturan umum kembali ke bawaan (juga bila skenario 2b/2c berhenti di tengah)
       if (touched.length) {
         await c.query("update follow_up_steps set status = 'batal', reason = 'flag_dimatikan', updated_at = now() where status = 'terjadwal' and conversation_id = any($1::uuid[])", [touched]);
         await c.query("update follow_up_schedules set status = 'batal', cancel_reason = 'flag_dimatikan', canceled_at = now(), updated_at = now() where status = 'aktif' and conversation_id = any($1::uuid[])", [touched]);
@@ -368,10 +400,291 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     await expect(b.page.getByRole("link", { name: /Template & Follow-up/ })).toHaveCount(0);
     await expect(b.page.getByRole("link", { name: "Follow-up otomatis" })).toHaveCount(0);
     expect((await b.page.request.get("/api/v1/follow-up/settings")).status()).toBe(403);
-    expect((await send(b.page, "PATCH", "/api/v1/follow-up/settings", { fu1OffsetMinutes: 130 })).status()).toBe(403);
+    // PR P115-1/2: body PATCH kini WAJIB memuat `expectedVersion` (validasi tipe dasar mendahului izin; ADR-0048 §2). Token sembarang dipakai agar permintaan sampai ke pemeriksaan izin: yang diuji tetap penolakan 403 (bukan 400).
+    expect((await send(b.page, "PATCH", "/api/v1/follow-up/settings", { expectedVersion: "token-basi-e2e", fu1OffsetMinutes: 130 })).status()).toBe(403);
     expect((await send(b.page, "POST", `/api/v1/follow-up/teams/${teamId}/texts`, { step: 1, body: FU_TEXT_1 })).status()).toBe(403);
     expect(await q("select 1 from follow_up_text_versions where team_id = $1", [teamId])).toHaveLength(3); // tepat tiga versi yang disimpan skenario ini (FU-1 v1, FU-2 v1, FU-1 v2)
     await b.ctx.close();
+  });
+
+  test("2b) P115-1 (reproduksi): dua sesi pengelola membuka pengaturan bersamaan; sesi kedua menyimpan dari tampilan basi ⇒ ditolak dengan peringatan 'sudah diubah' dan tombol 'Muat ulang pengaturan'; frasa pengelola pertama TIDAK tertimpa; sesudah muat ulang kedua frasa tersimpan", async ({ browser }) => {
+    test.setTimeout(240_000);
+    await setFlags({ follow_up: true });
+    await resetSettings(); // mulai dari bawaan: 11 frasa, FU-1 120 menit
+    const a = await openAs(browser, fx.followup, "/follow-up");
+    const b = await openAs(browser, fx.followup, "/follow-up");
+    try {
+      const genA = a.page.getByRole("region", { name: "Pengaturan umum" });
+      const genB = b.page.getByRole("region", { name: "Pengaturan umum" });
+      const listB = genB.getByRole("list", { name: "Frasa opt-out" });
+      const saveA = genA.getByRole("button", { name: "Simpan pengaturan" });
+      const saveB = genB.getByRole("button", { name: "Simpan pengaturan" });
+      const staleB = genB.getByRole("alert").filter({ hasText: "sudah diubah" });
+      const savedFlash = (g: Locator) => g.getByRole("status").filter({ hasText: "Pengaturan disimpan." });
+      const updatedAudits = async () => Number((await q("select count(*)::int as n from audit_log where action = 'follow_up_settings.updated'"))[0]?.n);
+
+      // KEDUA sesi sudah memuat versi awal yang SAMA (11 frasa) sebelum ada yang menyimpan
+      for (const g of [genA, genB]) {
+        await expect(g.getByLabel("Jam mulai kirim (HH.MM)")).toHaveValue("08.00", { timeout: 20_000 });
+        await expect(g.getByRole("list", { name: "Frasa opt-out" }).getByRole("listitem")).toHaveCount(11);
+      }
+      const v0 = (await readSettings(a.page)).version;
+
+      // kontrak HTTP: tanpa expectedVersion ⇒ 400 VALIDATION_ERROR; token yang tidak cocok ⇒ 409 FOLLOW_UP_SETTINGS_STALE; keduanya tanpa perubahan
+      const noToken = await send(a.page, "PATCH", "/api/v1/follow-up/settings", { fu1OffsetMinutes: 130 });
+      expect(noToken.status()).toBe(400);
+      expect(await errCode(noToken)).toBe("VALIDATION_ERROR");
+      const badToken = await send(a.page, "PATCH", "/api/v1/follow-up/settings", { expectedVersion: "token-basi-e2e", fu1OffsetMinutes: 130 });
+      expect(badToken.status()).toBe(409);
+      expect(await errCode(badToken)).toBe("FOLLOW_UP_SETTINGS_STALE");
+      expect((await readSettings(a.page)).version).toBe(v0);
+
+      // pengelola A menambah frasa lalu menyimpan ⇒ berhasil
+      await addPhraseUi(genA, PHRASE_A);
+      await expect(saveA).toBeEnabled();
+      await saveA.click();
+      await expect(savedFlash(genA)).toBeVisible({ timeout: 15_000 });
+      const afterA = await readSettings(a.page);
+      expect(afterA.optOutPhrases).toContain(PHRASE_A);
+      expect(afterA.version).not.toBe(v0);
+
+      // pengelola B (tampilan basi: tanpa frasa A) menambah frasa lain lalu menyimpan ⇒ DITOLAK: peringatan role=alert, tidak ada pesan sukses, tidak ada yang tertulis di server
+      const auditsBefore = await updatedAudits();
+      await addPhraseUi(genB, PHRASE_B);
+      await expect(saveB).toBeEnabled();
+      await saveB.click();
+      await expect(staleB).toBeVisible({ timeout: 15_000 });
+      await expect(staleB).toContainText("TIDAK disimpan");
+      await expect(staleB).toContainText("DIBUANG");
+      await shot(b.page, "p115-1-simpan-ditolak-basi");
+      await expect(staleB).toContainText(`tambah frasa "${PHRASE_B}"`); // P115-1: ketikan pengelola kedua tidak hilang tanpa jejak (ringkasan di peringatan)
+      await expect(savedFlash(genB)).toHaveCount(0);
+      const afterStale = await readSettings(b.page);
+      expect(afterStale.optOutPhrases).toContain(PHRASE_A); // frasa pengelola pertama tidak tertimpa
+      expect(afterStale.optOutPhrases).not.toContain(PHRASE_B); // frasa B tidak tersimpan diam-diam
+      expect(afterStale.version).toBe(afterA.version);
+      expect(await updatedAudits()).toBe(auditsBefore); // penolakan tidak menulis audit perubahan
+      await expect(listB.getByRole("listitem").filter({ hasText: PHRASE_B })).toHaveCount(1); // draf B tetap tampak sampai pengelola memutuskan memuat ulang
+
+      // "Muat ulang pengaturan" ⇒ form dibangun ulang dari nilai server: frasa A muncul, draf B dibuang (dengan catatan jujur), fokus di kolom "Tambah frasa"
+      await genB.getByRole("button", { name: "Muat ulang pengaturan", exact: true }).click();
+      await expect(staleB).toHaveCount(0, { timeout: 15_000 });
+      await expect(listB.getByRole("listitem").filter({ hasText: PHRASE_A })).toHaveCount(1, { timeout: 15_000 });
+      await expect(listB.getByRole("listitem").filter({ hasText: PHRASE_B })).toHaveCount(0);
+      await expect(listB.getByRole("listitem")).toHaveCount(12);
+      await expect(genB.getByRole("status").filter({ hasText: "sudah DIBUANG" })).toBeVisible();
+      await expect(genB.getByRole("status").filter({ hasText: "sudah DIBUANG" })).toContainText(`tambah frasa "${PHRASE_B}"`); // ringkasan perubahan yang dibuang dibawa ke catatan sesudah muat ulang
+      await expect(genB.getByLabel("Tambah frasa opt-out")).toBeFocused();
+      await shot(b.page, "p115-1-sesudah-muat-ulang");
+      await expect(saveB).toBeDisabled(); // tidak ada perubahan lokal sesudah muat ulang
+
+      // B mengulang perubahannya dari tampilan yang segar ⇒ berhasil, dan server memuat KEDUA frasa
+      await addPhraseUi(genB, PHRASE_B);
+      await saveB.click();
+      await expect(savedFlash(genB)).toBeVisible({ timeout: 15_000 });
+      const finalS = await readSettings(b.page);
+      expect(finalS.optOutPhrases).toHaveLength(13);
+      expect(finalS.optOutPhrases).toEqual(expect.arrayContaining([PHRASE_A, PHRASE_B]));
+      expect(finalS.version).not.toBe(afterA.version);
+
+      // U-R2: simpan SUKSES KEDUA pada muatan halaman yang SAMA (form B hanya dibangun ulang oleh "Muat ulang pengaturan", bukan oleh simpan): `version` diperbarui dari jawaban PATCH, jadi simpan kedua memakai
+      // token baru. Bila tidak, simpan kedua ditolak 409 palsu ("sudah diubah") padahal tidak ada pengelola lain yang menyimpan. Sukses = Simpan kembali nonaktif ("Tidak ada perubahan.") tanpa peringatan apa pun.
+      const auditsBeforeC = await updatedAudits();
+      await addPhraseUi(genB, PHRASE_C);
+      await expect(saveB).toBeEnabled();
+      await saveB.click();
+      await expect(saveB).toBeDisabled({ timeout: 15_000 });
+      await expect(genB.getByText("Tidak ada perubahan.")).toBeVisible();
+      await expect(savedFlash(genB)).toBeVisible();
+      await expect(staleB).toHaveCount(0);
+      await expect(genB.getByRole("alert")).toHaveCount(0);
+      const afterC = await readSettings(b.page);
+      expect(afterC.optOutPhrases).toHaveLength(14);
+      expect(afterC.optOutPhrases).toEqual(expect.arrayContaining([PHRASE_A, PHRASE_B, PHRASE_C]));
+      expect(afterC.version).not.toBe(finalS.version);
+      expect(await updatedAudits()).toBe(auditsBeforeC + 1); // tepat satu audit untuk simpan kedua (tanpa penolakan yang menulis, tanpa simpan ganda)
+
+      // sesi A kini yang basi (B sudah menyimpan): perubahan non-frasa pun ditolak (tidak ada jalan pintas "tidak menyentuh daftar")
+      await genA.getByLabel("Waktu FU-1 (menit setelah pesan pelanggan)").fill("130");
+      await saveA.click();
+      await expect(genA.getByRole("alert").filter({ hasText: "sudah diubah" })).toBeVisible({ timeout: 15_000 });
+      expect((await readSettings(a.page)).fu1OffsetMinutes).toBe(120);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+      await resetSettings();
+    }
+  });
+
+  test("2c) P115-2: menghapus frasa BAWAAN meminta konfirmasi inline (Batal = tetap; Ya = hilang dari draf; simpan = hilang di server dan tercatat di audit); 'Pulihkan frasa bawaan (N)' mengembalikannya ke POSISINYA (sebelum simpan: draf identik, Simpan nonaktif); frasa non-bawaan dihapus tanpa konfirmasi; tiga simpan sukses berturut-turut pada satu muatan halaman tidak stale; server menolak tanpa pengakuan", async ({ browser }) => {
+    test.setTimeout(240_000);
+    await setFlags({ follow_up: true });
+    await resetSettings();
+    const a = await openAs(browser, fx.followup, "/follow-up");
+    try {
+      const p = a.page;
+      const gen = p.getByRole("region", { name: "Pengaturan umum" });
+      const phrases = gen.getByRole("list", { name: "Frasa opt-out" });
+      const save = gen.getByRole("button", { name: "Simpan pengaturan" });
+      const confirm = gen.getByRole("group", { name: "Konfirmasi hapus frasa bawaan" });
+      const yes = confirm.getByRole("button", { name: "Ya, hapus frasa bawaan", exact: true });
+      const cancel = confirm.getByRole("button", { name: "Batal", exact: true });
+      const del = (phrase: string) => gen.getByRole("button", { name: `Hapus frasa ${phrase}`, exact: true });
+      const restore = (n: number) => gen.getByRole("button", { name: `Pulihkan frasa bawaan (${n})`, exact: true });
+      const missingNote = gen.getByText(/Frasa bawaan yang TIDAK ada di daftar ini: stop\./);
+      const savedFlash = gen.getByRole("status").filter({ hasText: "Pengaturan disimpan." });
+      const form = gen.getByRole("form", { name: "Form pengaturan umum follow-up" });
+      const noChange = gen.getByText("Tidak ada perubahan.");
+      const stale = gen.getByRole("alert").filter({ hasText: "sudah diubah" });
+      /** Urutan frasa MENURUT TAMPILAN (teks `<span>` pertama tiap butir), untuk dibandingkan dengan urutan di server. */
+      const orderOf = () => phrases.locator("li > span:first-child").allTextContents();
+
+      await expect(phrases.getByRole("listitem")).toHaveCount(11, { timeout: 20_000 });
+      const v0 = (await readSettings(p)).version; // token keadaan awal (bawaan): kembali ke nilai ini bila daftar dikembalikan persis (isi dan urutan)
+      await expect(phrases.getByText(STOP, { exact: true })).toHaveCount(1);
+      await expect(gen.getByRole("button", { name: /^Pulihkan frasa bawaan/ })).toHaveCount(0); // tidak ada frasa bawaan yang hilang ⇒ tidak ada tombol
+      await expect(confirm).toHaveCount(0);
+
+      // Hapus frasa bawaan ⇒ konfirmasi (fokus ke "Ya", akibat disebut jujur, belum ada yang dihapus); Batal ⇒ frasa tetap, fokus kembali ke tombol "Hapus" frasa itu
+      await del(STOP).click();
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText(`Frasa "${STOP}" termasuk permintaan berhenti yang wajib dikenali secara bawaan`);
+      await expect(confirm).toContainText("TIDAK lagi tercatat berhenti secara otomatis");
+      await expect(confirm).toContainText("tetap dapat menerima follow-up");
+      await expect(yes).toBeFocused();
+      await shot(p, "p115-2-konfirmasi-hapus-frasa-bawaan");
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      await expect(save).toBeDisabled();
+      await cancel.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      await expect(phrases.getByText(STOP, { exact: true })).toHaveCount(1);
+      await expect(del(STOP)).toBeFocused();
+      await expect(save).toBeDisabled();
+      expect((await readSettings(p)).optOutPhrases).toContain(STOP);
+
+      // satu konfirmasi pada satu waktu: memilih frasa bawaan lain mengganti konfirmasi, bukan menambah
+      await del(STOP).click();
+      await del("berhenti").click();
+      await expect(confirm).toHaveCount(1);
+      await expect(confirm).toContainText('Frasa "berhenti" termasuk');
+      await cancel.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(del("berhenti")).toBeFocused();
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+
+      // U-R3: hapus (dikonfirmasi) DUA frasa bawaan lalu "Pulihkan frasa bawaan (2)" SEBELUM menyimpan ⇒ draf kembali IDENTIK dengan yang tersimpan, isi DAN urutan ("stop" kembali ke posisi pertama, bukan ke akhir):
+      // Simpan nonaktif dan "Tidak ada perubahan." (dulu: himpunan sama, urutan beda ⇒ "dirty" palsu; simpan menulis ulang urutan, membuat audit, dan menaikkan token versi)
+      const auditsBeforeR3 = Number((await q("select count(*)::int as n from audit_log where action = 'follow_up_settings.updated'"))[0]?.n);
+      await del("berhenti").click();
+      await yes.click();
+      await del(STOP).click();
+      await yes.click();
+      await expect(phrases.getByRole("listitem")).toHaveCount(9);
+      await expect(save).toBeEnabled();
+      await expect(restore(2)).toBeVisible();
+      await restore(2).click();
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      expect(await orderOf()).toEqual((await readSettings(p)).optOutPhrases); // urutan di layar = urutan di server
+      await expect(save).toBeDisabled();
+      await expect(noChange).toBeVisible();
+      await expect(gen.getByRole("button", { name: /^Pulihkan frasa bawaan/ })).toHaveCount(0);
+      await expect(missingNote).toHaveCount(0);
+      expect(Number((await q("select count(*)::int as n from audit_log where action = 'follow_up_settings.updated'"))[0]?.n)).toBe(auditsBeforeR3); // tidak ada simpan, tidak ada audit
+      expect((await readSettings(p)).version).toBe(v0);
+
+      // ulangi dan konfirmasi ⇒ frasa hilang dari DRAF (server belum berubah), catatan tetap dan tombol "Pulihkan frasa bawaan (1)" muncul, fokus ke kolom "Tambah frasa"
+      await del(STOP).click();
+      await yes.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(phrases.getByRole("listitem")).toHaveCount(10);
+      await expect(phrases.getByText(STOP, { exact: true })).toHaveCount(0);
+      await expect(gen.getByLabel("Tambah frasa opt-out")).toBeFocused();
+      await expect(missingNote).toBeVisible();
+      await expect(restore(1)).toBeVisible();
+      await expect(save).toBeEnabled();
+      expect((await readSettings(p)).optOutPhrases).toContain(STOP);
+
+      // simpan ⇒ hilang di server (pengakuan dikirim UI); audit mencatat penghapusan sadar; catatan bertahan sesudah muat ulang halaman
+      await save.click();
+      await expect(savedFlash).toBeVisible({ timeout: 15_000 });
+      const saved = await readSettings(p);
+      expect(saved.optOutPhrases).not.toContain(STOP);
+      expect(saved.optOutPhrases).toHaveLength(10);
+      const audits = (await q("select to_jsonb(a) as r from audit_log a where action = 'follow_up_settings.updated'")) as { r: { metadata: Record<string, unknown> } }[];
+      expect(audits.some((x) => Array.isArray(x.r.metadata.removedDefaults) && (x.r.metadata.removedDefaults as string[]).includes(STOP) && x.r.metadata.acknowledged === true)).toBe(true);
+      await p.reload();
+      await expect(phrases.getByRole("listitem")).toHaveCount(10, { timeout: 20_000 });
+      await expect(missingNote).toBeVisible();
+      await expect(missingNote).toContainText("tombol balasan cepat atau tombol interaktif"); // U-R1: catatan tetap jujur soal tombol template (D-67)
+      // penanda DOM pada form: bila sesudah ini halaman dimuat ulang atau form dibangun ulang, penanda hilang (U-R2: semua simpan di bawah memakai SATU muatan halaman dan SATU form)
+      await form.evaluate((el) => el.setAttribute("data-e2e-satu-muatan", "ya"));
+
+      // "Pulihkan frasa bawaan (1)" ⇒ kembali ke DRAF (tanpa menyimpan; tanpa konfirmasi); simpan ⇒ server memuat frasa itu lagi
+      await restore(1).click();
+      await expect(phrases.getByText(STOP, { exact: true })).toHaveCount(1);
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      expect((await orderOf())[0]).toBe(STOP); // U-R3: kembali ke posisi bawaannya (paling depan), bukan ke akhir daftar
+      await expect(gen.getByRole("button", { name: /^Pulihkan frasa bawaan/ })).toHaveCount(0);
+      await expect(gen.getByText(/Frasa bawaan yang TIDAK ada di daftar ini/)).toHaveCount(0);
+      expect((await readSettings(p)).optOutPhrases).not.toContain(STOP);
+      await expect(save).toBeEnabled();
+      await save.click();
+      await expect(savedFlash).toBeVisible({ timeout: 15_000 });
+      const restored = await readSettings(p);
+      expect(restored.optOutPhrases).toContain(STOP);
+      expect(restored.optOutPhrases).toHaveLength(11);
+      expect(restored.optOutPhrases[0]).toBe(STOP);
+      expect(restored.version).toBe(v0); // daftar kembali PERSIS ke keadaan awal (isi dan urutan) ⇒ token sama dengan awal
+
+      // frasa NON-bawaan dihapus TANPA konfirmasi
+      await addPhraseUi(gen, NEW_PHRASE);
+      await expect(phrases.getByRole("listitem")).toHaveCount(12);
+      await del(NEW_PHRASE).click();
+      await expect(confirm).toHaveCount(0);
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      await expect(save).toBeDisabled(); // draf kembali sama dengan yang tersimpan
+
+      // U-R2: simpan SUKSES KEDUA dan KETIGA pada muatan halaman yang SAMA (halaman hanya dimuat ulang sekali, sebelum "Pulihkan"; simpan "Pulihkan" di atas adalah yang pertama). `version` diperbarui dari jawaban
+      // PATCH tiap kali, jadi simpan berikutnya tidak ditolak 409 palsu ("sudah diubah"). Sukses = Simpan kembali nonaktif ("Tidak ada perubahan.") dan tidak ada peringatan sama sekali.
+      const saveOk = async () => {
+        await expect(save).toBeEnabled();
+        await save.click();
+        await expect(save).toBeDisabled({ timeout: 15_000 });
+        await expect(noChange).toBeVisible();
+        await expect(stale).toHaveCount(0);
+        await expect(gen.getByRole("alert")).toHaveCount(0);
+        await expect(savedFlash).toBeVisible();
+      };
+      await addPhraseUi(gen, NEW_PHRASE);
+      await expect(phrases.getByRole("listitem")).toHaveCount(12);
+      await saveOk();
+      const second = await readSettings(p);
+      expect(second.optOutPhrases).toContain(NEW_PHRASE);
+      expect(second.optOutPhrases).toHaveLength(12);
+      expect(second.version).not.toBe(restored.version);
+      await del(NEW_PHRASE).click(); // frasa non-bawaan ⇒ tanpa konfirmasi, lalu disimpan
+      await expect(confirm).toHaveCount(0);
+      await expect(phrases.getByRole("listitem")).toHaveCount(11);
+      await saveOk();
+      const third = await readSettings(p);
+      expect(third.optOutPhrases).not.toContain(NEW_PHRASE);
+      expect(third.optOutPhrases).toHaveLength(11);
+      expect(third.version).toBe(v0); // kembali ke keadaan awal lagi ⇒ token awal
+      await expect(form).toHaveAttribute("data-e2e-satu-muatan", "ya"); // form yang sama sejak muat ulang (tidak dibangun ulang oleh simpan)
+
+      // pagar di SERVER: permintaan langsung yang menghapus frasa bawaan tanpa pengakuan ⇒ 409, tanpa perubahan
+      const cur = await readSettings(p);
+      const noAck = await send(p, "PATCH", "/api/v1/follow-up/settings", { expectedVersion: cur.version, optOutPhrases: cur.optOutPhrases.filter((x) => x !== "berhenti") });
+      expect(noAck.status()).toBe(409);
+      expect(await errCode(noAck)).toBe("FOLLOW_UP_DEFAULT_PHRASES_REMOVAL_UNCONFIRMED");
+      const unchanged = await readSettings(p);
+      expect(unchanged.optOutPhrases).toContain("berhenti");
+      expect(unchanged.version).toBe(cur.version);
+    } finally {
+      await a.ctx.close();
+      await resetSettings();
+    }
   });
 
   test("3) panel percakapan: jadwal FU-1/FU-2 + jam WIB, filter inbox, jeda (jadwal batal) dan lanjutkan, opt-out dengan konfirmasi dan cabut; pengguna tanpa followup.control tidak melihat tombol dan ditolak server (403); balasan pelanggan memuat ulang panel", async ({ browser, request }) => {

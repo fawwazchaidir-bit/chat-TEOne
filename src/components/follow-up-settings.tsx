@@ -4,6 +4,12 @@
  * (3) tim dan teks FU-1/FU-2 (D-60). Komponen ini hanya DIRENDER oleh halaman `/follow-up` setelah SERVER memeriksa flag `follow_up` dan izin `followup.manage`; di sini tidak ada keputusan flag/izin
  * (server menolak ulang tiap permintaan: flag mati ⇒ 404 FEATURE_DISABLED sebelum izin). Angka, batas, dan nilai bawaan datang dari server (`limits`, `defaults`, `fixed`); klien hanya memberi umpan balik
  * dini (format HH.MM, rentang) dan server tetap penentu. `PATCH` hanya mengirim field yang BERUBAH. Tidak ada teks contoh bawaan: teks FU diisi pemilik (D-60). Teks dirender sebagai teks React (tanpa innerHTML).
+ *
+ * PR P115-1/P115-2 (temuan pemeriksaan PR #115, `docs/gates/audit-pr115-2026-12-28.md` §4): (P115-1) form menyimpan `version` (token konkurensi opak dari server) dan mengirimnya sebagai `expectedVersion`; bila pengelola lain sudah menyimpan sejak halaman
+ * dibuka, server menolak dengan 409 `FOLLOW_UP_SETTINGS_STALE` dan UI meminta "Muat ulang pengaturan" (draf lokal dibuang dengan peringatan eksplisit; form dibangun ulang dari nilai server lewat `key`), supaya daftar frasa pengelola lain tidak tertimpa diam-diam.
+ * (P115-2) menghapus frasa BAWAAN (D-61/D-66) meminta konfirmasi inline; frasa bawaan yang hilang dari draf dapat dipulihkan satu klik (ke POSISINYA di daftar tersimpan, bukan ke akhir daftar: U-R3), dan daftar tersimpan yang sudah tidak memuat
+ * frasa bawaan diberi catatan tetap. Frasa non-bawaan dihapus tanpa konfirmasi. Teks konfirmasi, catatan tetap, dan butir D-67 menyebut jujur bahwa daftar yang SAMA dipakai untuk teks tombol balasan cepat/interaktif template dan untuk
+ * pemindaian pesan lama saat jadwal baru dibuat (U-R1; hooks.ts `isOptOutCandidate`, schedule.ts, ADR-0047 §3b), jadi menghapus frasa juga berakibat pada tombol bertuliskan frasa itu.
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, NotAvailable } from "./ui";
@@ -31,6 +37,27 @@ const parseHM = (s: string): number | null => {
 const fmtDuration = (min: number) => { const h = Math.floor(min / 60); const m = min % 60; return h && m ? `${h} jam ${m} menit` : h ? `${h} jam` : `${m} menit`; };
 /** Normalisasi kecil (huruf kecil, spasi tunggal). Server menormalkan lebih lanjut (tanda baca) dan tetap penentu. */
 const normPhrase = (p: string) => p.toLowerCase().replace(/\s+/g, " ").trim();
+/**
+ * U-R3 (putaran 2 P115-2): menyisipkan kembali frasa bawaan yang hilang dari draf pada POSISINYA, bukan di akhir daftar. Posisi dirujuk ke daftar TERSIMPAN (`saved`) bila frasa itu ada di sana, sehingga
+ * "hapus (dikonfirmasi) lalu pulihkan SEBELUM menyimpan" menghasilkan draf IDENTIK (isi dan URUTAN) dengan yang tersimpan: `dirty` tidak palsu, tombol Simpan tetap nonaktif, dan tidak ada tulis ulang urutan,
+ * audit, atau kenaikan token versi (urutan frasa ikut menentukan token). Frasa yang tidak ada di daftar tersimpan (dihapus dan disimpan lebih dulu) dirujuk ke urutan bawaan `defaults`.
+ * Cara: tiap frasa disisipkan tepat sesudah pendahulunya yang terdekat di rujukan dan masih ada di draf (tanpa pendahulu ⇒ paling depan); yang ada di daftar tersimpan diproses menurut urutan tersimpan,
+ * sisanya menurut urutan bawaan. Frasa tambahan (non-bawaan) tidak diubah dan tidak dipindahkan. Murni (diuji sebagai fungsi di tests/unit/tahap6-followup-ui-statis-units.test.ts).
+ */
+function restoreMissingDefaults(draft: readonly string[], missing: readonly string[], saved: readonly string[], defaults: readonly string[]): string[] {
+  const inSaved = missing.filter((p) => saved.includes(p)).sort((a, b) => saved.indexOf(a) - saved.indexOf(b));
+  const others = missing.filter((p) => !saved.includes(p)).sort((a, b) => defaults.indexOf(a) - defaults.indexOf(b));
+  const out = [...draft];
+  for (const p of [...inSaved, ...others]) {
+    if (out.includes(p)) continue;
+    const ref = saved.includes(p) ? saved : defaults;
+    const at = ref.indexOf(p);
+    let idx = at < 0 ? out.length : 0; // tidak ada di rujukan (seharusnya tidak terjadi) ⇒ akhir; tanpa pendahulu yang masih ada di draf ⇒ paling depan
+    for (let j = at - 1; j >= 0; j--) { const k = out.indexOf(ref[j]!); if (k >= 0) { idx = k + 1; break; } }
+    out.splice(idx, 0, p);
+  }
+  return out;
+}
 /** Pesan galat server: pesan utama + daftar masalah bila ada (`details.problems`). Tanpa kode teknis. */
 function serverMessage(e: ApiError): { text: string; problems: string[] } {
   const d = e.details as { problems?: unknown } | null | undefined;
@@ -45,17 +72,22 @@ export function FollowUpSettings() {
   const [dataErr, setDataErr] = useState<string | null>(null);
   const [teamsErr, setTeamsErr] = useState<string | null>(null);
   const [off, setOff] = useState(false); // server menjawab 404 FEATURE_DISABLED
+  // P115-1: setiap GET pengaturan yang berhasil MEMBANGUN ULANG form (key naik) dari nilai server. Form tidak pernah memegang draf yang berasal dari versi lain daripada `data.settings.version`;
+  // jadi `expectedVersion` yang dikirim selalu pasangan dari draf yang sedang diedit (tidak ada draf basi yang "disahkan" oleh versi baru).
+  const [formKey, setFormKey] = useState(0);
+  const [reloadNote, setReloadNote] = useState<string | null>(null); // null = pemuatan pertama; string = form dibangun ulang sesudah muat ulang ⇒ catatan bahwa draf lama dibuang + RINGKASAN isinya (boleh kosong), supaya ketikan tidak hilang tanpa jejak
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const loadSettings = useCallback(async () => {
+  const loadSettings = useCallback(async (isReload = false, lost = ""): Promise<boolean> => {
     const r = await api<FollowUpSettingsView>("GET", "/api/v1/follow-up/settings");
-    if (!alive.current) return;
+    if (!alive.current) return false;
     if (r.ok) {
-      if (r.data && r.data.settings && r.data.limits && r.data.defaults && r.data.fixed) { setData(r.data); setDataErr(null); }
-      else setDataErr("Pengaturan tidak terbaca dari server. Coba muat ulang halaman.");
+      if (r.data && r.data.settings && typeof r.data.settings.version === "string" && r.data.limits && r.data.defaults && r.data.fixed) { setData(r.data); setDataErr(null); setReloadNote(isReload ? lost : null); setFormKey((k) => k + 1); return true; }
+      setDataErr("Pengaturan tidak terbaca dari server. Coba muat ulang halaman.");
     } else if (r.status === 404 && r.error.code === "FEATURE_DISABLED") setOff(true);
     else setDataErr(r.status === 0 ? "Koneksi terputus. Pengaturan belum dimuat." : describeError(r.error));
+    return false;
   }, [api]);
   const loadTeams = useCallback(async () => {
     const r = await api<{ items: FollowUpTeamView[] }>("GET", "/api/v1/follow-up/teams");
@@ -71,9 +103,9 @@ export function FollowUpSettings() {
     <>
       <section className="card" aria-labelledby="fu-general-h">
         <h2 id="fu-general-h">Pengaturan umum</h2>
-        {dataErr && <Notice kind="error">{dataErr} <button type="button" className="link small" onClick={() => void loadSettings()}>Coba lagi</button></Notice>}
+        {dataErr && <Notice kind="error">{dataErr} <button type="button" className="link small" onClick={() => void loadSettings(data !== null)}>Coba lagi</button></Notice>}
         {!data && !dataErr && <p className="small muted" role="status">Memuat pengaturan…</p>}
-        {data && <SettingsForm view={data} onSaved={(s) => setData((d) => (d ? { ...d, settings: s } : d))} />}
+        {data && <SettingsForm key={formKey} view={data} reloaded={reloadNote} onReload={(lost) => loadSettings(true, lost)} onSaved={(s) => setData((d) => (d ? { ...d, settings: s } : d))} />}
       </section>
 
       {data && (
@@ -89,7 +121,7 @@ export function FollowUpSettings() {
             <li><strong>D-63</strong>: pada rilis pertama follow-up hanya dijadwalkan sesudah balasan AI, bukan sesudah balasan admin.</li>
             <li><strong>D-64</strong>: FU-1 yang jatuh di luar jam kirim ditunda ke jam buka berikutnya (tidak dimajukan dan tidak langsung dibatalkan).</li>
             <li><strong>D-65</strong>: mematikan balasan AI (flag <code className="mono">ai_answers</code> atau kill switch <code className="mono">ai_reply</code>) TIDAK membatalkan follow-up yang sudah terjadwal. Untuk menghentikan follow-up secara menyeluruh, pakai kill switch <code className="mono">follow_up</code> atau global. Pelanggan yang membalas follow-up saat balasan AI mati harus dijawab admin.</li>
-            <li><strong>D-67</strong>: pelanggan yang menekan tombol &quot;Berhenti&quot; pada template dicatat opt-out, tetapi percakapannya tetap diteruskan ke admin (D-51); itu pengecualian dari D-61.</li>
+            <li><strong>D-67</strong>: pelanggan yang menekan tombol &quot;Berhenti&quot; pada template dicatat opt-out selama teks tombolnya ada di daftar frasa opt-out di bawah (daftar yang sama dipakai untuk pesan yang diketik dan untuk teks tombol balasan cepat atau interaktif), tetapi percakapannya tetap diteruskan ke admin (D-51); itu pengecualian dari D-61. Bila frasa itu dihapus dari daftar, tombol bertuliskan frasa itu tidak lagi dicatat opt-out secara otomatis.</li>
           </ul>
         </section>
       )}
@@ -107,7 +139,10 @@ export function FollowUpSettings() {
   );
 }
 
-function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: (s: Settings) => void }) {
+/** Catatan sesudah form dibangun ulang dari nilai server (P115-1): jujur bahwa draf lokal sebelumnya dibuang. */
+const RELOADED_TEXT = "Pengaturan dimuat ulang dari server. Perubahan yang belum disimpan di form sebelumnya sudah DIBUANG; nilai di bawah adalah nilai terbaru yang berlaku. Ulangi perubahan Anda bila masih diperlukan.";
+
+function SettingsForm({ view, reloaded, onReload, onSaved }: { view: FollowUpSettingsView; reloaded: string | null; onReload: (lost: string) => Promise<boolean>; onSaved: (s: Settings) => void }) {
   const api = useApi();
   const { settings: cur, defaults, limits, fixed } = view;
   const [startText, setStartText] = useState(toHM(cur.sendStartMinute));
@@ -117,10 +152,24 @@ function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: 
   const [newPhrase, setNewPhrase] = useState("");
   const [phraseMsg, setPhraseMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<Flash | null>(null);
+  const [flash, setFlash] = useState<Flash | null>(reloaded !== null ? { kind: "info", text: RELOADED_TEXT + (reloaded ? ` Perubahan Anda yang belum tersimpan sebelumnya (untuk diulang bila perlu): ${reloaded}.` : "") } : null);
   const [srv, setSrv] = useState<{ text: string; problems: string[] } | null>(null);
+  const [stale, setStale] = useState(false); // P115-1: server menolak simpan (409 FOLLOW_UP_SETTINGS_STALE) karena pengaturan sudah berubah sejak halaman dibuka
+  const [reloading, setReloading] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null); // P115-2: frasa BAWAAN yang menunggu konfirmasi hapus (paling banyak satu)
   const busyRef = useRef(false);
+  const reloadingRef = useRef(false);
   const newPhraseRef = useRef<HTMLInputElement>(null); // U-06: tombol "Hapus" ikut hilang bersama itemnya, jadi fokus dipindah ke kolom "Tambah frasa" (tidak jatuh ke body)
+  // P115-2: fokus konfirmasi hapus frasa bawaan. Konfirmasi muncul ⇒ tombol "Ya, hapus frasa bawaan" difokuskan; Batal ⇒ kembali ke tombol "Hapus" frasa itu (yang tetap ada).
+  const yesRemoveRef = useRef<HTMLButtonElement>(null);
+  const removeBtnRefs = useRef(new Map<string, HTMLButtonElement>());
+  const refocusPhrase = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingRemove !== null) yesRemoveRef.current?.focus();
+    else if (refocusPhrase.current !== null) { removeBtnRefs.current.get(refocusPhrase.current)?.focus(); refocusPhrase.current = null; }
+  }, [pendingRemove]);
+  // Form dibangun ulang sesudah "Muat ulang pengaturan": tombol pemicu sudah hilang bersama form lama, jadi fokus dipindah ke kolom "Tambah frasa" (pola U-06) agar tidak jatuh ke body.
+  useEffect(() => { if (reloaded !== null) newPhraseRef.current?.focus(); }, [reloaded]);
 
   const startMin = parseHM(startText);
   const endMin = parseHM(endText);
@@ -145,6 +194,27 @@ function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: 
   const valid = !hoursProblem && !fu1Problem && !phrasesProblem;
   const dirty = Object.keys(patch).length > 0;
   const defaultSet = new Set(defaults.optOutPhrases);
+  // P115-1: ringkasan isian yang BELUM tersimpan (dari isian di layar, termasuk yang belum sah), dipakai di peringatan "sudah diubah" dan dibawa ke catatan sesudah muat ulang agar ketikan tidak hilang tanpa jejak.
+  const pending: string[] = [];
+  if (startText.trim() !== toHM(cur.sendStartMinute)) pending.push(`jam mulai kirim ${startText.trim() || "(kosong)"}`);
+  if (endText.trim() !== toHM(cur.sendEndMinute)) pending.push(`jam berakhir kirim ${endText.trim() || "(kosong)"}`);
+  if (fu1Text.trim() !== String(cur.fu1OffsetMinutes)) pending.push(`waktu FU-1 ${fu1Text.trim() || "(kosong)"} menit`);
+  const addedPhrases = phrases.filter((x) => !cur.optOutPhrases.includes(x));
+  const removedPhrases = cur.optOutPhrases.filter((x) => !phrases.includes(x));
+  if (addedPhrases.length > 0) pending.push(`tambah frasa ${addedPhrases.map((x) => `"${x}"`).join(", ")}`);
+  if (removedPhrases.length > 0) pending.push(`hapus frasa ${removedPhrases.map((x) => `"${x}"`).join(", ")}`);
+  // P115-2: frasa bawaan yang ada di daftar TERSIMPAN tetapi tidak di draf = yang akan dihapus saat simpan. Semuanya sudah dikonfirmasi lewat "Ya, hapus frasa bawaan" (penghapusan frasa bawaan tidak mungkin
+  // terjadi tanpa konfirmasi), jadi seluruhnya dikirim sebagai `acknowledgeRemovedDefaults`. Server tetap penentu: ia menghitung sendiri frasa bawaan yang hilang dan menolak (409) bila ada yang tidak diakui.
+  const removedSaved = cur.optOutPhrases.filter((p) => defaultSet.has(p) && !phrases.includes(p));
+  // Frasa bawaan yang tidak ada di draf (termasuk yang sudah dihapus dan disimpan sebelumnya): dapat dipulihkan satu klik, dan keadaannya diberi catatan tetap.
+  const missingDefaults = defaults.optOutPhrases.filter((p) => !phrases.includes(p));
+  const removeFrom = (p: string) => { setPhrases(phrases.filter((x) => x !== p)); setFlash(null); newPhraseRef.current?.focus(); };
+  const restoreDefaults = () => {
+    if (phrases.length + missingDefaults.length > limits.phrasesMax) { setPhraseMsg(`Daftar akan melebihi ${limits.phrasesMax} frasa (batas). Hapus beberapa frasa tambahan dahulu.`); return; }
+    // U-R3: tiap frasa kembali ke POSISINYA (daftar tersimpan lebih dulu, lalu urutan bawaan), bukan ke akhir: hapus lalu pulihkan sebelum menyimpan = draf identik dengan yang tersimpan (tanpa `dirty` palsu).
+    setPhrases(restoreMissingDefaults(phrases, missingDefaults, cur.optOutPhrases, defaults.optOutPhrases)); setPendingRemove(null); setPhraseMsg(null); setFlash(null);
+    newPhraseRef.current?.focus(); // tombol "Pulihkan" hilang bersamaan dengan catatannya (pola U-06)
+  };
 
   const addPhrase = () => {
     const p = normPhrase(newPhrase);
@@ -159,16 +229,26 @@ function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (busyRef.current || !valid || !dirty) return;
-    busyRef.current = true; setBusy(true); setFlash(null); setSrv(null);
-    const r = await api<Settings>("PATCH", "/api/v1/follow-up/settings", patch);
+    busyRef.current = true; setBusy(true); setFlash(null); setSrv(null); setStale(false); setPendingRemove(null);
+    // P115-1: `expectedVersion` = versi yang dimuat bersama draf ini; server menolak (409) bila pengaturan sudah berubah. P115-2: `acknowledgeRemovedDefaults` hanya bila ada frasa bawaan yang dihapus (sudah dikonfirmasi).
+    const body = { ...patch, expectedVersion: cur.version, ...(patch.optOutPhrases && removedSaved.length > 0 ? { acknowledgeRemovedDefaults: removedSaved } : {}) };
+    const r = await api<Settings>("PATCH", "/api/v1/follow-up/settings", body);
     busyRef.current = false; setBusy(false);
-    if (r.ok && r.data && Array.isArray(r.data.optOutPhrases)) {
+    if (r.ok && r.data && Array.isArray(r.data.optOutPhrases) && typeof r.data.version === "string") {
       const s = r.data;
       onSaved(s);
       setStartText(toHM(s.sendStartMinute)); setEndText(toHM(s.sendEndMinute)); setFu1Text(String(s.fu1OffsetMinutes)); setPhrases([...s.optOutPhrases]);
       setFlash({ kind: "ok", text: "Pengaturan disimpan. Waktu FU-1 dan perhitungan margin jam kirim berlaku untuk jadwal BARU. Jam kirim diperiksa ulang tepat sebelum kirim, jadi perubahan jam kirim juga memengaruhi langkah yang sudah terjadwal." });
     } else if (r.ok) setSrv({ text: "Jawaban server tidak terbaca. Muat ulang halaman untuk memeriksa nilai yang berlaku.", problems: [] });
+    else if (r.status === 409 && r.error.code === "FOLLOW_UP_SETTINGS_STALE") setStale(true);
     else setSrv(r.status === 0 ? { text: "Koneksi terputus. Pengaturan mungkin belum tersimpan — muat ulang halaman untuk memeriksa.", problems: [] } : serverMessage(r.error));
+  };
+  const reload = async () => {
+    if (reloadingRef.current) return;
+    reloadingRef.current = true; setReloading(true);
+    const ok = await onReload(pending.join("; "));
+    reloadingRef.current = false;
+    if (!ok) setReloading(false); // berhasil ⇒ induk membangun ulang form (komponen ini dipasang ulang); gagal ⇒ peringatan tetap tampil dan tombol dapat dicoba lagi
   };
 
   return (
@@ -212,18 +292,32 @@ function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: 
           {phrases.map((p) => (
             <li key={p} className="chip" style={{ display: "inline-flex", alignItems: "center", gap: ".35rem" }}>
               <span>{p}</span>{defaultSet.has(p) && <Badge kind="na">bawaan</Badge>}
-              <button type="button" className="link small" aria-label={`Hapus frasa ${p}`} onClick={() => { setPhrases(phrases.filter((x) => x !== p)); setFlash(null); newPhraseRef.current?.focus(); }}>Hapus</button>
+              <button type="button" className="link small" aria-label={`Hapus frasa ${p}`} ref={(el) => { if (el) removeBtnRefs.current.set(p, el); else removeBtnRefs.current.delete(p); }} onClick={() => { if (defaultSet.has(p)) setPendingRemove(p); else removeFrom(p); }}>Hapus</button>
             </li>
           ))}
         </ul>
         {phrasesProblem && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{phrasesProblem}</p>}
+        {/* P115-2: konfirmasi INLINE hanya untuk frasa BAWAAN (D-61/D-66); frasa tambahan dihapus langsung. Satu konfirmasi pada satu waktu; aria-live agar pembaca layar mengumumkannya. */}
+        <div aria-live="polite">
+          {pendingRemove !== null && phrases.includes(pendingRemove) && (
+            <div role="group" aria-label="Konfirmasi hapus frasa bawaan">
+              <Notice kind="warn"><span id="fu-del-default-note">Frasa &quot;{pendingRemove}&quot; termasuk permintaan berhenti yang wajib dikenali secara bawaan (D-61, D-66). Bila dihapus dan disimpan, pelanggan yang menulisnya TIDAK lagi tercatat berhenti secara otomatis dan tetap dapat menerima follow-up (FU-1 dan FU-2, juga sesudah balasan AI berikutnya) sampai admin menandai opt-out manual dari inbox (&quot;Tandai berhenti (opt-out)&quot;). Akibat yang sama berlaku bagi pelanggan yang menekan tombol balasan cepat atau tombol interaktif pada template yang bertuliskan frasa itu (D-67): daftar ini juga dipakai untuk teks tombol dan untuk memindai pesan lama saat jadwal baru dibuat, jadi tombol itu tidak lagi dicatat opt-out secara otomatis. Penghapusan baru berlaku setelah Anda menekan &quot;Simpan pengaturan&quot;.</span></Notice>
+              <div className="row">
+                <button type="button" ref={yesRemoveRef} aria-describedby="fu-del-default-note" onClick={() => { const p = pendingRemove; setPendingRemove(null); removeFrom(p); }}>Ya, hapus frasa bawaan</button>
+                <button type="button" className="secondary" onClick={() => { refocusPhrase.current = pendingRemove; setPendingRemove(null); }}>Batal</button>
+              </div>
+            </div>
+          )}
+        </div>
+        {missingDefaults.length > 0 && <p className="small" id="fu-missing-defaults" style={{ margin: ".2rem 0" }}>Frasa bawaan yang TIDAK ada di daftar ini: {missingDefaults.join(", ")}. Pelanggan yang menulis frasa itu tidak tercatat berhenti secara otomatis dan tetap dapat menerima follow-up. Hal yang sama berlaku bagi pelanggan yang menekan tombol balasan cepat atau tombol interaktif pada template yang bertuliskan frasa itu (D-67): tombol itu tidak dicatat opt-out secara otomatis.</p>}
         <div className="row">
           <div>
             <label htmlFor="fu-phrase-new">Tambah frasa opt-out</label>
             <input id="fu-phrase-new" ref={newPhraseRef} autoComplete="off" value={newPhrase} aria-describedby="fu-phrase-help" onChange={(e) => { setNewPhrase(e.target.value); setPhraseMsg(null); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPhrase(); } }} />
           </div>
           <div className="auto"><button type="button" className="secondary" onClick={addPhrase}>Tambah frasa</button></div>
-          <div className="auto"><button type="button" className="secondary" onClick={() => { setPhrases([...defaults.optOutPhrases]); setPhraseMsg(null); setFlash(null); }}>Kembalikan daftar frasa ke bawaan</button></div>
+          <div className="auto"><button type="button" className="secondary" onClick={() => { setPhrases([...defaults.optOutPhrases]); setPendingRemove(null); setPhraseMsg(null); setFlash(null); }}>Kembalikan daftar frasa ke bawaan</button></div>
+          {missingDefaults.length > 0 && <div className="auto"><button type="button" className="secondary" onClick={restoreDefaults}>Pulihkan frasa bawaan ({missingDefaults.length})</button></div>}
         </div>
         <p id="fu-phrase-help" className="small muted" style={{ margin: ".2rem 0" }}>{limits.phrasesMin}–{limits.phrasesMax} frasa, tiap frasa {limits.phraseLenMin}–{limits.phraseLenMax} karakter (huruf, angka, spasi). Frasa yang ditambahkan tidak berlaku sebelum disimpan.</p>
         {phraseMsg && <p className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{phraseMsg}</p>}
@@ -231,6 +325,13 @@ function SettingsForm({ view, onSaved }: { view: FollowUpSettingsView; onSaved: 
 
       <div aria-live="polite">
         {flash && <Notice kind={flash.kind}>{flash.text}</Notice>}
+        {stale && (
+          <Notice kind="error">
+            Pengaturan sudah diubah pengguna lain sejak halaman ini dibuka, jadi perubahan Anda TIDAK disimpan. Gunakan tombol di bawah untuk memuat ulang pengaturan dan melihat nilai terbaru: perubahan yang belum tersimpan di form ini akan DIBUANG dan perlu Anda ulangi.
+            {pending.length > 0 && <span> Perubahan Anda yang belum tersimpan: {pending.join("; ")}.</span>}
+            <p style={{ margin: ".4rem 0 0" }}><button type="button" className="secondary" disabled={reloading} onClick={() => void reload()}>{reloading ? "Memuat ulang…" : "Muat ulang pengaturan"}</button></p>
+          </Notice>
+        )}
         {srv && <Notice kind="error">{srv.text}{srv.problems.length > 0 && <ul>{srv.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}</Notice>}
       </div>
       <button type="submit" disabled={busy || !valid || !dirty}>{busy ? "Menyimpan…" : "Simpan pengaturan"}</button>

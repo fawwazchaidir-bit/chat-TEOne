@@ -338,7 +338,8 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
         changed: ["sendStartMinute", "fu1OffsetMinutes"],
       });
 
-      const r2 = await updateFollowUpSettings(ctx, { optOutPhrases: ["  Selesai!! ", "CUKUP ya"] });
+      // DIUBAH (P115-2): mengganti seluruh daftar menghapus 11 frasa bawaan, jadi kini WAJIB diakui eksplisit (`acknowledgeRemovedDefaults`); isi hasil dan audit before/after/changed tetap sama.
+      const r2 = await updateFollowUpSettings(ctx, { optOutPhrases: ["  Selesai!! ", "CUKUP ya"] }, { acknowledgeRemovedDefaults: DEFAULT_PHRASES });
       expect(r2).toEqual({ ...defaults, sendStartMinute: 420, fu1OffsetMinutes: 90, optOutPhrases: ["selesai", "cukup ya"] });
       expect((await settingsRow())?.optout_phrases).toEqual(["selesai", "cukup ya"]);
       const a2 = await auditSince(mark, "follow_up_settings.updated");
@@ -403,6 +404,8 @@ describe("@tahap-6 follow-up layanan (uji V: gerbang flag, izin, pengaturan, tek
       expect(await auditSince(mark, "follow_up_settings.updated")).toHaveLength(0);
     });
 
+    // Catatan (P115-1): tes ini menguji PENGGABUNGAN patch parsial tanpa `expectedVersion` (panggilan layanan lama: kunci baris menserialkan, patch yang tidak menyentuh field yang sama tidak saling menghapus).
+    // Perlindungan terhadap simpan dari tampilan BASI (daftar frasa utuh dari halaman lama) ada di tests/integration/tahap6-followup-pengaturan-konkurensi.test.ts.
     it("dua pembaruan serentak yang berbeda bagian TIDAK saling menimpa (4 putaran): nilai akhir memuat keduanya; satu audit per perubahan; audit kedua menggabung ke hasil yang pertama", async () => {
       const w = await world();
       const ctx = w.manager.ctx;

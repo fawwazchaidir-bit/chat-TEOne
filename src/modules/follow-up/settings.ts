@@ -6,10 +6,11 @@
  * Gerbang fungsi admin (pola G5-06 / PR A): flag `follow_up` mati ⇒ 404 FEATURE_DISABLED SEBELUM pemeriksaan izin (`needFollowUp`), lalu izin, lalu pekerjaan.
  * Pembacaan (`getFollowUpSettings`) tanpa gerbang: dipakai worker/penjadwal yang sudah memeriksa flag sendiri.
  */
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { followUpSettings, orgSettings } from "@/db/schema";
 import { getDb, type Executor } from "@/db/client";
-import { badRequest, forbidden } from "@/lib/errors";
+import { badRequest, conflict, forbidden } from "@/lib/errors";
 import { auditFor, writeAudit } from "@/modules/audit";
 import { requireFeature } from "@/modules/feature-flags";
 import type { Ctx } from "@/modules/shared/context";
@@ -131,15 +132,52 @@ const changedKeys = (a: FollowUpSettings, b: FollowUpSettings): string[] => [
 ];
 
 /**
- * Ubah pengaturan (pemegang izin `followup.manage`, GLOBAL). Urutan: flag (404 sebelum izin) → izin → transaksi (kunci baris singleton, gabung patch, validasi, tulis, audit).
- * Baris singleton dibuat dengan nilai bawaan bila belum ada; kunci baris membuat dua admin yang menyimpan serentak tidak saling menimpa diam-diam (yang kedua menggabung ke hasil yang pertama).
- * Patch tidak sah ⇒ 400 `FOLLOW_UP_SETTINGS_INVALID`. Tidak ada perubahan nyata ⇒ mengembalikan pengaturan berlaku tanpa menulis maupun mengaudit.
+ * Token konkurensi OPAK untuk pengaturan (P115-1; ADR-0050): 16 karakter heks pertama dari SHA-256 atas JSON kanonik `[sendStartMinute, sendEndMinute, fu1OffsetMinutes, optOutPhrases]`.
+ * Urutan frasa ikut menentukan (daftar yang sama dengan urutan lain = versi lain, karena urutan frasa dicatat di audit dan terlihat admin). Zona waktu TIDAK ikut: ia bukan pengaturan di sini
+ * (mengikuti Pengaturan Organisasi) dan tidak dapat diubah lewat patch. Tanpa kolom/migrasi baru: versi dihitung dari nilai tersimpan, jadi dua halaman yang membaca nilai yang sama
+ * memegang token yang sama, dan nilai yang kembali ke keadaan semula memberi token semula. Murni dan deterministik. Klien memperlakukannya sebagai string buram (tidak mengurai isinya).
+ */
+export function settingsVersion(s: Pick<FollowUpSettings, "sendStartMinute" | "sendEndMinute" | "fu1OffsetMinutes" | "optOutPhrases">): string {
+  return createHash("sha256").update(JSON.stringify([s.sendStartMinute, s.sendEndMinute, s.fu1OffsetMinutes, s.optOutPhrases])).digest("hex").slice(0, 16);
+}
+
+/**
+ * Frasa BAWAAN (`DEFAULT_SETTINGS.optOutPhrases`: "stop", "berhenti", dan delapan frasa wajib D-66, dst.) yang ada di `before` tetapi tidak di `after`, urutan mengikuti `before` (P115-2).
+ * Dibandingkan sesudah `normalizeForOptOut` pada kedua sisi (frasa tersimpan sudah ternormalisasi; yang dikembalikan juga bentuk ternormalisasi). Frasa bawaan yang SUDAH tidak ada di `before`
+ * (dihapus dan dikonfirmasi pada simpan sebelumnya) TIDAK dihitung lagi, jadi konfirmasi diminta sekali per penghapusan, bukan pada setiap simpan sesudahnya. Frasa non-bawaan tidak pernah dihitung.
+ * Murni.
+ */
+export function removedDefaultPhrases(before: readonly string[], after: readonly string[]): string[] {
+  const defaults = new Set(DEFAULT_SETTINGS.optOutPhrases.map(normalizeForOptOut));
+  const kept = new Set(after.map(normalizeForOptOut));
+  const out: string[] = [];
+  for (const p of before) {
+    const n = normalizeForOptOut(p);
+    if (defaults.has(n) && !kept.has(n) && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Pemeriksaan tambahan pada `updateFollowUpSettings`. `expectedVersion` = `settingsVersion` dari nilai yang dilihat pemanggil saat membuka halaman (route HTTP MEWAJIBKANNYA); `acknowledgeRemovedDefaults` = frasa
+ * bawaan yang pemanggil SADAR akan hilang. Pemanggil internal/tes tanpa `opts` = perilaku lama (tanpa pemeriksaan versi), tetapi penghapusan frasa bawaan tetap menuntut pengakuan eksplisit.
+ */
+export type UpdateSettingsOptions = { expectedVersion?: string; acknowledgeRemovedDefaults?: readonly string[] };
+
+/**
+ * Ubah pengaturan (pemegang izin `followup.manage`, GLOBAL). Urutan: flag (404 sebelum izin) → izin → transaksi (kunci baris singleton, [versi], gabung patch, validasi, [konfirmasi frasa bawaan], tulis, audit).
+ * Baris singleton dibuat dengan nilai bawaan bila belum ada. Kunci baris HANYA menserialkan penulis: ia tidak mencegah penulis kedua menimpa hasil penulis pertama dengan daftar dari tampilan basi (P115-1).
+ * Yang mencegahnya adalah `opts.expectedVersion`: bila ada dan ≠ `settingsVersion` nilai tersimpan SESUDAH kunci diperoleh ⇒ 409 `FOLLOW_UP_SETTINGS_STALE` (tanpa tulis, tanpa audit; nama pengguna lain tidak disebut),
+ * juga untuk patch yang kebetulan tidak mengubah apa pun. Pemeriksaan versi mendahului validasi supaya admin dengan tampilan basi diminta memuat ulang dulu, bukan diberi galat isi dari nilai yang sudah usang.
+ * Patch tidak sah ⇒ 400 `FOLLOW_UP_SETTINGS_INVALID`. Penghapusan frasa bawaan (P115-2; D-61 mengizinkan daftar diubah, tetapi sesudahnya pelanggan yang menulis "stop" tidak lagi tercatat berhenti) tanpa pengakuan LENGKAP
+ * di `opts.acknowledgeRemovedDefaults` (dibandingkan sesudah normalisasi; kelebihan butir diabaikan) ⇒ 409 `FOLLOW_UP_DEFAULT_PHRASES_REMOVAL_UNCONFIRMED` dengan `details.removedDefaults`.
+ * Tidak ada perubahan nyata ⇒ mengembalikan pengaturan berlaku tanpa menulis maupun mengaudit.
  * Penerapan (U-01; ADR-0048): waktu FU-1 dan batas akhir jam kirim (dikurangi margin) memengaruhi perhitungan jadwal BARU; jadwal yang sudah ada menyimpan pengaturan perencanaannya di `plan_snapshot`
  * (bukti/audit) dan waktu jatuh tempo langkahnya TIDAK dihitung ulang. Tetapi JAM KIRIM diperiksa ulang tepat sebelum kirim dengan pengaturan HIDUP (`runner.ts`: `getFollowUpSettings` lalu `isWithinSendHours`
  * di titik komit), jadi mengubah jam kirim juga memengaruhi langkah yang SUDAH terjadwal: menyempit ⇒ langkah di luar jam baru dilewati (`di_luar_jam_kirim`); melebar ⇒ langsung berlaku.
  * Frasa opt-out dibaca hidup pada setiap pesan pelanggan yang masuk.
  */
-export async function updateFollowUpSettings(ctx: Ctx, patch: FollowUpSettingsPatch): Promise<FollowUpSettings> {
+export async function updateFollowUpSettings(ctx: Ctx, patch: FollowUpSettingsPatch, opts: UpdateSettingsOptions = {}): Promise<FollowUpSettings> {
   await needFollowUp();
   if (!ctx.perms.can("followup.manage")) throw forbidden();
   try {
@@ -147,16 +185,36 @@ export async function updateFollowUpSettings(ctx: Ctx, patch: FollowUpSettingsPa
       await tx.insert(followUpSettings).values({ id: 1 }).onConflictDoNothing();
       const [row] = await tx.select().from(followUpSettings).where(eq(followUpSettings.id, 1)).for("update");
       const before = toSettings(row, await readTimezone(tx));
+      if (opts.expectedVersion !== undefined) {
+        const currentVersion = settingsVersion(before);
+        if (opts.expectedVersion !== currentVersion) {
+          throw conflict("FOLLOW_UP_SETTINGS_STALE", "Pengaturan follow-up sudah diubah pengguna lain sejak halaman ini dibuka, sehingga perubahan Anda TIDAK disimpan. Muat ulang pengaturan, periksa nilai terbaru, lalu ulangi perubahan Anda.", { currentVersion });
+        }
+      }
       const v = validateSettingsPatch(patch, before);
       if (!v.ok) throw badRequest(`Pengaturan follow-up tidak sah: ${v.problems.join(" ")}`, { problems: v.problems }, "FOLLOW_UP_SETTINGS_INVALID");
+      // Frasa bawaan yang hilang oleh patch ini hanya dihitung bila daftar frasa memang dikirim; patch lain tidak menyentuh daftar.
+      const removed = patch.optOutPhrases === undefined ? [] : removedDefaultPhrases(before.optOutPhrases, v.merged.optOutPhrases);
+      if (removed.length > 0) {
+        const acknowledged = new Set((opts.acknowledgeRemovedDefaults ?? []).map(normalizeForOptOut));
+        if (!removed.every((p) => acknowledged.has(p))) {
+          const list = removed.map((p) => `"${p}"`).join(", ");
+          throw conflict("FOLLOW_UP_DEFAULT_PHRASES_REMOVAL_UNCONFIRMED",
+            `Frasa berhenti bawaan akan dihapus dari daftar: ${list}. Sesudah dihapus, pelanggan yang menulis ${removed.length === 1 ? "frasa itu" : "frasa-frasa itu"} tidak lagi tercatat berhenti secara otomatis dan tetap dapat menerima follow-up; hal yang sama berlaku bagi pelanggan yang menekan tombol balasan cepat atau tombol interaktif pada template bertuliskan ${removed.length === 1 ? "frasa itu" : "frasa-frasa itu"} (daftar yang sama dipakai untuk teks tombol, D-67). Konfirmasi penghapusan secara eksplisit untuk melanjutkan.`,
+            { removedDefaults: removed });
+        }
+      }
       const changed = changedKeys(before, v.merged);
       if (changed.length === 0) return before;
       const after = v.merged;
       await tx.update(followUpSettings)
         .set({ sendStartMinute: after.sendStartMinute, sendEndMinute: after.sendEndMinute, fu1OffsetMinutes: after.fu1OffsetMinutes, optOutPhrases: after.optOutPhrases, updatedAt: new Date(), updatedBy: ctx.user.id })
         .where(eq(followUpSettings.id, 1));
-      // Audit: nilai pengaturan saja (konfigurasi admin, bukan isi chat pelanggan).
-      await writeAudit(tx, { ...auditFor(ctx), action: "follow_up_settings.updated", objectType: "follow_up_settings", objectId: "1", metadata: { before: valuesOf(before), after: valuesOf(after), changed } });
+      // Audit: nilai pengaturan saja (konfigurasi admin, bukan isi chat pelanggan). `removedDefaults`/`acknowledged` HANYA bila frasa bawaan benar-benar dihapus dengan pengakuan (jejak keputusan sadar, P115-2).
+      await writeAudit(tx, {
+        ...auditFor(ctx), action: "follow_up_settings.updated", objectType: "follow_up_settings", objectId: "1",
+        metadata: { before: valuesOf(before), after: valuesOf(after), changed, ...(removed.length > 0 ? { removedDefaults: removed, acknowledged: true } : {}) },
+      });
       return after;
     });
   } catch (e) {

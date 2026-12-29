@@ -3,17 +3,20 @@
  *  (a) `validateSettingsPatch` (settings.ts): semua batas, penggabungan patch parsial, frasa opt-out ternormalisasi/unik, patch kosong, kunci tak dikenal dan `timezone` ditolak, semua masalah dilaporkan sekaligus,
  *      masukan tidak dimutasi; batas yang sama dengan CHECK `follow_up_settings_*` di migrasi 0024 (dibaca statis dari berkas SQL);
  *  (b) registri izin: `followup.manage` ({channelScoped:false, available:true}) dan `followup.control` ({channelScoped:true, available:true}) ada, kunci unik, 45 kunci lama utuh (registri hanya bertambah),
- *      `ACTION_PERMISSION.followup === "followup.control"` dan pemetaan lama tidak berubah; perilaku mesin izin untuk kedua kunci baru.
+ *      `ACTION_PERMISSION.followup === "followup.control"` dan pemetaan lama tidak berubah; perilaku mesin izin untuk kedua kunci baru;
+ *  (c) PR P115-1/P115-2 (ADR-0050): `settingsVersion` (token konkurensi opak) dan `removedDefaultPhrases` (frasa bawaan yang hilang) sebagai fungsi murni, ditambah pemeriksaan STATIS bahwa route PATCH mewajibkan
+ *      `expectedVersion`, layanan memeriksa versi SESUDAH kunci baris dan SEBELUM validasi, konfirmasi frasa bawaan SESUDAH validasi dan SEBELUM tulis, dan GET memuat `version`.
  *
  * STATUS: DIRANCANG sebagai bukti simulasi (fungsi murni); hasil eksekusi dicatat di PR/laporan Tahap 6 (belum dijalankan oleh penulis tes ini). Data SINTETIS; tanpa data pelanggan dan tanpa nomor telepon.
  * Perilaku dengan database nyata (izin per channel, pengalihan tim, gerbang flag, audit): tests/integration/tahap6-followup-layanan.test.ts.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACTION_PERMISSION } from "@/modules/conversations-messages/access";
 import { DEFAULT_SETTINGS, SEND_END_MARGIN_MIN } from "@/modules/follow-up/constants";
-import { SETTINGS_LIMITS, validateSettingsPatch, type FollowUpSettings } from "@/modules/follow-up/settings";
+import { SETTINGS_LIMITS, removedDefaultPhrases, settingsVersion, validateSettingsPatch, type FollowUpSettings } from "@/modules/follow-up/settings";
 import { PermissionSet } from "@/modules/roles-permissions/engine";
 import { PERMISSIONS, PERMISSION_META } from "@/modules/roles-permissions/registry";
 
@@ -260,6 +263,206 @@ describe("@tahap-6 validateSettingsPatch: frasa opt-out (D-61)", () => {
     const r = validateSettingsPatch({ optOutPhrases: ["Stop", "stop"] }, current());
     expect(r.ok).toBe(false);
     expect("merged" in r).toBe(false);
+  });
+});
+
+describe("@tahap-6 P115-1: settingsVersion (token konkurensi OPAK untuk simpan pengaturan)", () => {
+  const base = () => ({ sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: ["stop", "berhenti", "jangan kirim lagi"] });
+  /** Perhitungan mandiri (tanpa memanggil fungsi yang diuji): 16 heks pertama SHA-256 atas JSON `[mulai, akhir, FU-1, frasa]`. */
+  const expectedToken = (s: ReturnType<typeof base>): string => createHash("sha256").update(JSON.stringify([s.sendStartMinute, s.sendEndMinute, s.fu1OffsetMinutes, s.optOutPhrases])).digest("hex").slice(0, 16);
+
+  it("tepat 16 karakter heks huruf kecil, dan sama dengan 16 heks pertama SHA-256 atas JSON kanonik `[mulai, akhir, FU-1, frasa]` (dihitung ulang secara mandiri)", () => {
+    const v = settingsVersion(base());
+    expect(v).toMatch(/^[0-9a-f]{16}$/);
+    expect(v).toBe(expectedToken(base()));
+    const withDefaults = { sendStartMinute: DEFAULT_SETTINGS.sendStartMinute, sendEndMinute: DEFAULT_SETTINGS.sendEndMinute, fu1OffsetMinutes: DEFAULT_SETTINGS.fu1OffsetMinutes, optOutPhrases: [...DEFAULT_SETTINGS.optOutPhrases] };
+    expect(settingsVersion(withDefaults)).toBe(expectedToken(withDefaults));
+  });
+
+  it("murni dan deterministik: panggilan berulang dan dua objek terpisah dengan isi sama menghasilkan token sama; masukan tidak dimutasi", () => {
+    const a = base();
+    const snapshot = JSON.parse(JSON.stringify(a)) as ReturnType<typeof base>;
+    expect(settingsVersion(a)).toBe(settingsVersion(a));
+    expect(settingsVersion(base())).toBe(settingsVersion(base()));
+    expect(settingsVersion({ ...base(), optOutPhrases: [...base().optOutPhrases] }), "daftar frasa SALINAN dengan isi dan urutan sama").toBe(settingsVersion(base()));
+    expect(a).toEqual(snapshot);
+  });
+
+  it("berubah bila SALAH SATU dari empat nilai berubah (jam mulai, jam berakhir, FU-1, daftar frasa); setiap perubahan menghasilkan token yang berbeda satu sama lain", () => {
+    const b = base();
+    const variants: [string, ReturnType<typeof base>][] = [
+      ["jam mulai", { ...b, sendStartMinute: 481 }], ["jam berakhir", { ...b, sendEndMinute: 1291 }], ["FU-1", { ...b, fu1OffsetMinutes: 121 }],
+      ["frasa: satu ditambah", { ...b, optOutPhrases: [...b.optOutPhrases, "selesai"] }], ["frasa: satu dihapus", { ...b, optOutPhrases: b.optOutPhrases.slice(1) }],
+      ["frasa: satu diganti", { ...b, optOutPhrases: ["stop", "berhenti", "cukup"] }],
+    ];
+    const tokens = [settingsVersion(b), ...variants.map(([, v]) => settingsVersion(v))];
+    for (const [label, v] of variants) expect(settingsVersion(v), label).not.toBe(settingsVersion(b));
+    expect(new Set(tokens).size, "semua token berbeda").toBe(tokens.length);
+  });
+
+  it("URUTAN frasa ikut menentukan: daftar yang sama dengan urutan lain = token lain; menukar nilai antar posisi angka (mulai↔berakhir) juga berbeda", () => {
+    const b = base();
+    expect(settingsVersion({ ...b, optOutPhrases: ["berhenti", "stop", "jangan kirim lagi"] })).not.toBe(settingsVersion(b));
+    expect(settingsVersion({ ...b, optOutPhrases: [...b.optOutPhrases].reverse() })).not.toBe(settingsVersion(b));
+    expect(settingsVersion({ ...b, sendStartMinute: 600, sendEndMinute: 480 })).not.toBe(settingsVersion({ ...b, sendStartMinute: 480, sendEndMinute: 600 }));
+    // batas frasa tidak ambigu: satu frasa "a b" ≠ dua frasa "a", "b"
+    expect(settingsVersion({ ...b, optOutPhrases: ["a b"] })).not.toBe(settingsVersion({ ...b, optOutPhrases: ["a", "b"] }));
+  });
+
+  it("zona waktu TIDAK ikut: objek pengaturan penuh dengan `timezone` berbeda memberi token sama (zona bukan pengaturan di sini; tidak dapat diubah lewat patch)", () => {
+    const full = (timezone: string): FollowUpSettings => ({ ...base(), timezone });
+    expect(settingsVersion(full("Asia/Jakarta"))).toBe(settingsVersion(full("Asia/Makassar")));
+    expect(settingsVersion(full("Asia/Jakarta"))).toBe(settingsVersion(base()));
+  });
+
+  it("nilai yang kembali ke keadaan semula memberi token semula (token adalah fungsi nilai, bukan penghitung); patch yang menormalisasi ke daftar yang sama memberi token yang sama", () => {
+    const b = base();
+    const changed = { ...b, fu1OffsetMinutes: 90 };
+    expect(settingsVersion({ ...changed, fu1OffsetMinutes: 120 })).toBe(settingsVersion(b));
+    const cur = { ...current(), optOutPhrases: [...b.optOutPhrases] };
+    const merged = mergedOf({ optOutPhrases: ["STOP", "Berhenti", "jangan kirim lagi!"] }, cur);
+    expect(settingsVersion(merged), "hanya beda huruf besar/tanda baca ⇒ daftar tersimpan identik ⇒ token identik").toBe(settingsVersion(cur));
+  });
+});
+
+describe("@tahap-6 P115-2: removedDefaultPhrases (frasa BAWAAN yang akan hilang; dasar konfirmasi penghapusan)", () => {
+  const D = (): string[] => [...DEFAULT_SETTINGS.optOutPhrases];
+  const without = (...drop: string[]) => D().filter((p) => !drop.includes(p));
+
+  it("tidak ada yang hilang ⇒ kosong: daftar sama, urutan diubah, frasa non-bawaan ditambahkan, dan huruf besar/tanda baca saja yang berbeda", () => {
+    expect(removedDefaultPhrases(D(), D())).toEqual([]);
+    expect(removedDefaultPhrases(D(), [...D()].reverse()), "urutan diubah").toEqual([]);
+    expect(removedDefaultPhrases(D(), [...D(), "selesai", "cukup"]), "non-bawaan ditambahkan").toEqual([]);
+    expect(removedDefaultPhrases(D(), D().map((p) => `${p.toUpperCase()}!`)), "setelah normalisasi sama").toEqual([]);
+    expect(removedDefaultPhrases([], [])).toEqual([]);
+  });
+
+  it("satu frasa bawaan hilang ⇒ tepat frasa itu; berlaku untuk SETIAP satu dari sebelas frasa bawaan (termasuk 'stop' dan delapan frasa wajib D-66)", () => {
+    expect(D()).toHaveLength(11);
+    expect(removedDefaultPhrases(D(), without("stop"))).toEqual(["stop"]);
+    for (const p of D()) expect(removedDefaultPhrases(D(), without(p)), `hapus '${p}'`).toEqual([p]);
+  });
+
+  it("beberapa hilang ⇒ urutan mengikuti `before`, bukan `after`; semua hilang ⇒ ke-11 frasa dalam urutan bawaan", () => {
+    expect(removedDefaultPhrases(D(), without("berhenti", "unsubscribe"))).toEqual(["berhenti", "unsubscribe"]);
+    expect(removedDefaultPhrases(["unsubscribe", "stop", "selesai"], ["selesai"]), "urutan `before`").toEqual(["unsubscribe", "stop"]);
+    expect(removedDefaultPhrases(D(), ["selesai"])).toEqual(D());
+    expect(removedDefaultPhrases(D(), ["selesai"]), "daftar baru berisi frasa non-bawaan saja").toHaveLength(11);
+  });
+
+  it("frasa NON-bawaan yang hilang tidak dihitung (hanya frasa bawaan yang butuh konfirmasi)", () => {
+    expect(removedDefaultPhrases(["selesai", "cukup ya", "stop"], ["stop"])).toEqual([]);
+    expect(removedDefaultPhrases(["selesai", "cukup ya"], ["x1"])).toEqual([]);
+    expect(removedDefaultPhrases([...D(), "selesai"], D())).toEqual([]);
+  });
+
+  it("frasa bawaan yang SUDAH tidak ada di `before` (dihapus dan dikonfirmasi sebelumnya) tidak dihitung lagi; hanya yang MASIH ada di `before` dan hilang di `after`", () => {
+    const before = without("stop");
+    expect(removedDefaultPhrases(before, before), "simpan lain tanpa mengubah daftar").toEqual([]);
+    expect(removedDefaultPhrases(before, [...before, "selesai"]), "tambah non-bawaan").toEqual([]);
+    expect(removedDefaultPhrases(before, without("stop", "berhenti")), "'stop' sudah hilang lebih dulu; hanya 'berhenti' yang baru").toEqual(["berhenti"]);
+  });
+
+  it("frasa bawaan ditambah KEMBALI ⇒ kosong; dihapus dan ditambah kembali dalam satu daftar baru (urutan berubah) ⇒ kosong", () => {
+    expect(removedDefaultPhrases(without("stop"), D())).toEqual([]);
+    expect(removedDefaultPhrases(D(), ["selesai", ...[...D()].reverse()]), "hapus lalu tambah kembali dalam satu daftar").toEqual([]);
+  });
+
+  it("normalisasi pada kedua sisi (huruf, tanda baca, spasi ganda) dan hasil berbentuk TERNORMALISASI; butir kembar di `before` dihitung sekali; hasil adalah array baru dan masukan tidak dimutasi", () => {
+    expect(removedDefaultPhrases(["STOP!", "Jangan   kirim lagi"], ["selesai"])).toEqual(["stop", "jangan kirim lagi"]);
+    expect(removedDefaultPhrases(["stop", "stop!", "selesai"], ["selesai"])).toEqual(["stop"]);
+    const before = D();
+    const after = without("stop");
+    const out = removedDefaultPhrases(before, after);
+    expect(before).toEqual(D());
+    expect(after).toEqual(without("stop"));
+    out.push("diubah");
+    expect(removedDefaultPhrases(before, after)).toEqual(["stop"]);
+  });
+
+  it("sejalan dengan validator: daftar hasil `validateSettingsPatch` (frasa dinormalisasi) dibandingkan dengan nilai berlaku; hanya beda huruf besar ⇒ tidak hilang; mengganti seluruh daftar ⇒ 11 hilang", () => {
+    const cur: FollowUpSettings = { ...current(), optOutPhrases: D() };
+    expect(removedDefaultPhrases(cur.optOutPhrases, mergedOf({ optOutPhrases: D().map((p) => p.toUpperCase()) }, cur).optOutPhrases)).toEqual([]);
+    expect(removedDefaultPhrases(cur.optOutPhrases, mergedOf({ optOutPhrases: ["  Selesai!! ", "CUKUP ya"] }, cur).optOutPhrases)).toEqual(D());
+    expect(removedDefaultPhrases(cur.optOutPhrases, mergedOf({ optOutPhrases: [...without("stop"), "Selesai"] }, cur).optOutPhrases)).toEqual(["stop"]);
+  });
+});
+
+describe("@tahap-6 P115-1/P115-2 (statis): route PATCH, layanan, dan tampilan memuat kontrak konkurensi dan konfirmasi", () => {
+  /** Kode tanpa komentar blok/baris (tidak ada `//` di dalam string pada berkas yang diperiksa). */
+  const staticCode = (f: string) => readFileSync(path.join(root, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/(^|\s)\/\/.*$/, "$1")).join("\n");
+  const ROUTE = "src/app/api/v1/follow-up/settings/route.ts";
+  const SERVICE = "src/modules/follow-up/settings.ts";
+
+  it("route: skema PATCH `.strict()` mewajibkan `expectedVersion` (teks 1–64, BUKAN opsional), menerima `acknowledgeRemovedDefaults` (≤ 30 butir @ ≤ 100 karakter, opsional), memisahkannya dari isi patch, dan meneruskannya sebagai opts", () => {
+    const c = staticCode(ROUTE);
+    expect(c).toMatch(/\.strict\(\)/);
+    const line = c.split("\n").find((l) => l.includes("expectedVersion:"));
+    expect(line, "baris `expectedVersion:` pada skema").toBeTruthy();
+    expect(line).toMatch(/expectedVersion:\s*z\.string\(\)\.min\(1\)\.max\(64\)\s*,?\s*$/);
+    expect(line, "expectedVersion tidak boleh opsional").not.toMatch(/optional/);
+    expect(c).toMatch(/acknowledgeRemovedDefaults:\s*z\.array\(z\.string\(\)\.max\(100\)\)\.max\(30\)\.optional\(\)/);
+    expect(c).toMatch(/const \{ expectedVersion, acknowledgeRemovedDefaults, \.\.\.fields \} = await readJson\(req, patch\)/);
+    expect(c).toMatch(/updateFollowUpSettings\(ctx, fields, \{ expectedVersion, acknowledgeRemovedDefaults \}\)/);
+    // urutan tetap (ADR-0048 §2): gerbang flag lebih dulu daripada validasi body
+    const patchHandler = c.slice(c.indexOf("export const PATCH"));
+    expect(patchHandler.indexOf("needFollowUp()")).toBeGreaterThanOrEqual(0);
+    expect(patchHandler.indexOf("needFollowUp()")).toBeLessThan(patchHandler.indexOf("readJson("));
+  });
+
+  it("route: respons PATCH datar `{ ...settings, version: settingsVersion(settings) }`; GET mengembalikan tampilan layanan (yang memuat `version`)", () => {
+    const c = staticCode(ROUTE);
+    expect(c).toMatch(/json\(\{ \.\.\.settings, version: settingsVersion\(settings\) \}\)/);
+    expect(c).toMatch(/export const GET = apiFull\(async \(\{ ctx \}\) => json\(await getFollowUpSettingsView\(ctx\)\)\)/);
+  });
+
+  it("layanan: tanda tangan `updateFollowUpSettings(ctx, patch, opts: UpdateSettingsOptions = {})` (panggilan lama tanpa opts tetap sah); `UpdateSettingsOptions` memuat tepat dua butir opsional", () => {
+    const c = staticCode(SERVICE);
+    expect(c).toMatch(/export async function updateFollowUpSettings\(ctx: Ctx, patch: FollowUpSettingsPatch, opts: UpdateSettingsOptions = \{\}\): Promise<FollowUpSettings>/);
+    expect(c).toMatch(/export type UpdateSettingsOptions = \{ expectedVersion\?: string; acknowledgeRemovedDefaults\?: readonly string\[\] \}/);
+  });
+
+  it("layanan: URUTAN dalam transaksi = kunci baris → versi (409 STALE) → validasi (400) → konfirmasi frasa bawaan (409 UNCONFIRMED) → 'tanpa perubahan nyata' → tulis → audit; izin diperiksa SEBELUM transaksi", () => {
+    const c = staticCode(SERVICE);
+    const fn = c.slice(c.indexOf("export async function updateFollowUpSettings("));
+    const at = (needle: string) => {
+      const i = fn.indexOf(needle);
+      expect(i, `harus ada: ${needle}`).toBeGreaterThanOrEqual(0);
+      return i;
+    };
+    const order = [
+      at('ctx.perms.can("followup.manage")'), at("getDb().transaction("), at('.for("update")'), at("opts.expectedVersion !== undefined"), at('conflict("FOLLOW_UP_SETTINGS_STALE"'),
+      at("validateSettingsPatch(patch, before)"), at("removedDefaultPhrases(before.optOutPhrases, v.merged.optOutPhrases)"), at('conflict("FOLLOW_UP_DEFAULT_PHRASES_REMOVAL_UNCONFIRMED"'),
+      at("changedKeys(before, v.merged)"), at("tx.update(followUpSettings)"), at("writeAudit(tx"),
+    ];
+    expect(order, "urutan kemunculan di sumber").toEqual([...order].sort((a, b) => a - b));
+    expect(fn).toMatch(/\{ currentVersion \}/);
+    expect(fn).toMatch(/\{ removedDefaults: removed \}/);
+  });
+
+  it("layanan: audit memuat `removedDefaults` dan `acknowledged: true` HANYA bila ada frasa bawaan yang dihapus; kunci lama (before, after, changed) tetap", () => {
+    const c = staticCode(SERVICE);
+    expect(c).toMatch(/metadata: \{ before: valuesOf\(before\), after: valuesOf\(after\), changed, \.\.\.\(removed\.length > 0 \? \{ removedDefaults: removed, acknowledged: true \} : \{\}\) \}/);
+  });
+
+  it("layanan: pengakuan dibandingkan sesudah `normalizeForOptOut`, dan konfirmasi hanya dinilai bila `patch.optOutPhrases` dikirim; token versi dihitung dengan SHA-256 (node:crypto), tanpa rahasia/env/jam", () => {
+    const c = staticCode(SERVICE);
+    expect(c).toMatch(/\(opts\.acknowledgeRemovedDefaults \?\? \[\]\)\.map\(normalizeForOptOut\)/);
+    expect(c).toMatch(/patch\.optOutPhrases === undefined \? \[\] : removedDefaultPhrases\(/);
+    const fn = c.slice(c.indexOf("export function settingsVersion("), c.indexOf("export function removedDefaultPhrases("));
+    expect(fn).toMatch(/createHash\("sha256"\)/);
+    expect(fn).toMatch(/\.slice\(0, 16\)/);
+    expect(fn).not.toMatch(/process\.env|getEnv|Date|Math\.random|randomUUID/);
+  });
+
+  it("tampilan: `getFollowUpSettingsView` mengisi `settings.version` dari `settingsVersion(settings)`; tipe `FollowUpSettingsView['settings']` memuat `version: string`; bentuk lain tidak berubah (defaults tanpa version)", () => {
+    const view = staticCode("src/modules/follow-up/view.ts");
+    const fn = view.slice(view.indexOf("export async function getFollowUpSettingsView("), view.indexOf("export async function listFollowUpTeams("));
+    expect(fn).toMatch(/settings: \{ \.\.\.settings, optOutPhrases: \[\.\.\.settings\.optOutPhrases\], version: settingsVersion\(settings\) \}/);
+    const types = staticCode("src/modules/follow-up/view-types.ts");
+    const t = types.slice(types.indexOf("export type FollowUpSettingsView"), types.indexOf("export type FollowUpTextView"));
+    expect(t).toMatch(/settings: \{[^}]*timezone: string; version: string \}/);
+    expect(t).toMatch(/defaults: \{ sendStartMinute: number; sendEndMinute: number; fu1OffsetMinutes: number; optOutPhrases: string\[\]; timezone: string \}/);
   });
 });
 
