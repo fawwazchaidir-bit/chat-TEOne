@@ -7,6 +7,7 @@
 | [`../prompts/tahap-4.md`](../prompts/tahap-4.md) | Prompt Tahap 4 (v2) disimpan **utuh** |
 | [`../adr/0010-model-data-agent-kartu-program-knowledge-tahap-4.md`](../adr/0010-model-data-agent-kartu-program-knowledge-tahap-4.md) | Model data, versi, penempatan, akses dua arah, izin |
 | [`../adr/0011-batas-modul-ai-retrieval-provider-dan-validasi-tahap-4.md`](../adr/0011-batas-modul-ai-retrieval-provider-dan-validasi-tahap-4.md) | Batas modul, retrieval (PostgreSQL FTS), adapter provider, validasi oleh kode, urutan kerja |
+| [`rencana-kembali.md`](rencana-kembali.md) | **Rencana kembali dari Tahap 4 (dan seterusnya) ke tag `tahap-3-diterima-terbatas`** (temuan G4I-18, GATE-CHECKLIST B8): fakta migrasi `0017`–`0025`, opsi tanpa restore (flag dan kill switch; D-65), opsi darurat restore, kapan memakai yang mana, batas jujur, pertanyaan untuk pemilik. Status: **rencana tertulis; belum pernah dijalankan** |
 
 ## Yang sudah ada (istilah §4)
 | Butir | Status |
