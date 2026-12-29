@@ -19,7 +19,7 @@ import { canAccessConversation, getConversationForAction } from "@/modules/conve
 import type { Ctx } from "@/modules/shared/context";
 import { DEFAULT_SETTINGS, LATE_TOLERANCE_MIN, SEND_END_MARGIN_MIN } from "./constants";
 import { getChatControls } from "./controls";
-import { SETTINGS_LIMITS, getFollowUpSettings, needFollowUp } from "./settings";
+import { SETTINGS_LIMITS, getFollowUpSettings, needFollowUp, settingsVersion } from "./settings";
 import { getTeamFollowUpState } from "./texts";
 import { formatOrgDateTime, formatOrgDateTimeOrNull, safeReason, scheduleSummary, stepReason, stepSentence } from "./view-format";
 import type {
@@ -125,13 +125,15 @@ export async function getConversationFollowUp(ctx: Ctx, conversationId: string):
 /**
  * Pengaturan berlaku + nilai bawaan + batas validasi + nilai tetap di kode (izin `followup.manage` GLOBAL). Dua nilai tetap (margin 5 menit sebelum jam kirim berakhir dan toleransi keterlambatan 60 menit)
  * masih ASUMSI (ADR-0046 §9): `assumption: true` supaya UI menandainya sampai pemilik memutuskan. Zona waktu hanya ditampilkan (mengikuti Pengaturan Organisasi).
+ * `settings.version` (P115-1; ADR-0050) = `settingsVersion` atas nilai berlaku: UI mengirimnya kembali sebagai `expectedVersion` supaya simpan dari tampilan basi ditolak, bukan menimpa.
  */
 export async function getFollowUpSettingsView(ctx: Ctx): Promise<FollowUpSettingsView> {
   await needFollowUp();
   needManage(ctx);
   const settings = await getFollowUpSettings(getDb());
   return {
-    settings: { ...settings, optOutPhrases: [...settings.optOutPhrases] },
+    // `version` (P115-1): token konkurensi untuk `expectedVersion` pada PATCH; dihitung dari nilai berlaku yang SAMA dengan yang ditampilkan.
+    settings: { ...settings, optOutPhrases: [...settings.optOutPhrases], version: settingsVersion(settings) },
     defaults: {
       sendStartMinute: DEFAULT_SETTINGS.sendStartMinute, sendEndMinute: DEFAULT_SETTINGS.sendEndMinute, fu1OffsetMinutes: DEFAULT_SETTINGS.fu1OffsetMinutes,
       optOutPhrases: [...DEFAULT_SETTINGS.optOutPhrases], timezone: DEFAULT_SETTINGS.timezone,

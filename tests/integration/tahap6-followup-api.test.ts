@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getDb } from "@/db/client";
 import { DEFAULT_SETTINGS } from "@/modules/follow-up/constants";
 import { cancelFollowUps } from "@/modules/follow-up/cancel";
+import { settingsVersion } from "@/modules/follow-up/settings";
 import { transferConversation } from "@/modules/inbox";
 import type { ApiResult } from "../helpers/api";
 import { removeClock } from "../helpers/clock";
@@ -65,6 +66,8 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
   const superClient = async (): Promise<Client> => (await makeSuperAdminSession()).client;
   const plainClient = async (): Promise<Client> => loginFull(await makeUser({ name: "Tanpa peran (uji B2)" }));
 
+  /** Token versi sembarang yang sah menurut skema (16 heks): dipakai hanya pada permintaan yang ditolak sebelum versi dinilai (lihat OPS). */
+  const ANY_VERSION = "ffffffffffffffff";
   const P = {
     status: (c: string) => `/api/v1/conversations/${c}/follow-up`,
     pause: (c: string) => `/api/v1/conversations/${c}/follow-up/pause`,
@@ -89,7 +92,9 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
     { name: "PUT /conversations/:id/follow-up/pause", scope: "conv", method: "PUT", path: (x) => P.pause(x.conv), body: { paused: true } },
     { name: "PUT /conversations/:id/follow-up/opt-out", scope: "conv", method: "PUT", path: (x) => P.optout(x.conv), body: { optedOut: true } },
     { name: "GET /follow-up/settings", scope: "manage", method: "GET", path: () => P.settings },
-    { name: "PATCH /follow-up/settings", scope: "manage", method: "PATCH", path: () => P.settings, body: { sendStartMinute: 420 } },
+    // DIUBAH (P115-1): body kini WAJIB memuat `expectedVersion` (tanpanya 400 VALIDATION_ERROR menutupi 403/404/401 yang diuji tabel ini). Token ini tidak pernah dinilai sebagai versi: setiap operasi tabel ini
+    // ditolak SEBELUM layanan memeriksanya (flag, CSRF/Origin, sesi, izin); perilaku versi sungguhan diuji di tahap6-followup-pengaturan-konkurensi.test.ts.
+    { name: "PATCH /follow-up/settings", scope: "manage", method: "PATCH", path: () => P.settings, body: { sendStartMinute: 420, expectedVersion: ANY_VERSION } },
     { name: "GET /follow-up/teams", scope: "manage", method: "GET", path: () => P.teams },
     { name: "GET /follow-up/teams/:id/texts", scope: "manage", method: "GET", path: (x) => P.texts(x.team, 1) },
     { name: "POST /follow-up/teams/:id/texts", scope: "manage", method: "POST", path: (x) => P.texts(x.team), body: { step: 1, body: TXT[0] } },
@@ -147,12 +152,13 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
       const sa = await superClient();
       expect(st(await sa.get(P.settings)), "Super Admin, flag mati").toEqual([404, "FEATURE_DISABLED"]);
       expect((await sa.put("/api/v1/feature-flags", { key: "follow_up", enabled: true })).status).toBe(200);
-      const on = await sa.patch(P.settings, { sendStartMinute: 420 });
+      const v0 = (await sa.get(P.settings)).body.settings.version as string; // DIUBAH (P115-1): PATCH butuh `expectedVersion` dari GET
+      const on = await sa.patch(P.settings, { sendStartMinute: 420, expectedVersion: v0 });
       expect([on.status, on.body.sendStartMinute]).toEqual([200, 420]);
       expect(st(await sa.get(P.teams)), "Super Admin, flag menyala").toEqual([200, null]);
       expect((await sa.put("/api/v1/feature-flags", { key: "follow_up", enabled: false })).status).toBe(200);
       const mark = await auditCount();
-      expect(st(await sa.patch(P.settings, { sendStartMinute: 600 })), "Super Admin, flag dimatikan lagi").toEqual([404, "FEATURE_DISABLED"]);
+      expect(st(await sa.patch(P.settings, { sendStartMinute: 600, expectedVersion: on.body.version })), "Super Admin, flag dimatikan lagi").toEqual([404, "FEATURE_DISABLED"]);
       expect(st(await sa.get(P.status(w.teamA))), "GET status juga").toEqual([404, "FEATURE_DISABLED"]);
       expect((await q("select send_start_minute from follow_up_settings where id = 1"))[0].send_start_minute, "penolakan tidak mengubah nilai tersimpan").toBe(420);
       expect(await auditCount(), "penolakan tanpa audit").toBe(mark);
@@ -190,7 +196,7 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
       const before = await snapshot();
       const actors: [string, Client][] = [["hanya chat.view", w.nobody.client], ["pengendali (followup.control, tanpa followup.manage)", w.controller.client]];
       const extra = { timezone: "UTC" }; // kunci di luar skema: `.strict()` menolaknya
-      const valid = { sendStartMinute: 420 }; // sah menurut skema: yang menjawab izin
+      const valid = { sendStartMinute: 420, expectedVersion: ANY_VERSION }; // sah menurut skema (sejak P115-1 `expectedVersion` wajib): yang menjawab izin
       for (const [who, c] of actors) {
         expect(st(await c.patch(P.settings, extra)), `flag mati, kunci ekstra / ${who}`).toEqual([404, "FEATURE_DISABLED"]);
         expect(st(await c.patch(P.settings, valid)), `flag mati, body sah / ${who}`).toEqual([404, "FEATURE_DISABLED"]);
@@ -570,7 +576,9 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
       expect(r.status).toBe(200);
       expect(keys(r.body)).toEqual(["defaults", "fixed", "limits", "settings"]);
       const defaults = { sendStartMinute: 480, sendEndMinute: 1290, fu1OffsetMinutes: 120, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" };
-      expect(r.body.settings).toEqual(defaults);
+      // DIUBAH (P115-1): `settings` kini memuat `version` (token konkurensi 16 heks = `settingsVersion` nilai berlaku); `defaults` tidak.
+      expect(r.body.settings).toEqual({ ...defaults, version: settingsVersion(defaults) });
+      expect(r.body.settings.version).toMatch(/^[0-9a-f]{16}$/);
       expect(r.body.defaults).toEqual(defaults);
       expect(r.body.settings.optOutPhrases).toHaveLength(11);
       expect(r.body.limits).toEqual({ startMin: 0, startMax: 1439, endMin: 1, endMax: 1440, fu1Min: 15, fu1Max: 1320, phrasesMin: 1, phrasesMax: 30, phraseLenMin: 2, phraseLenMax: 40 });
@@ -586,9 +594,13 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
       const m = w.manager.client;
       const audit0 = await auditCount();
       const updated0 = (await auditOf("follow_up_settings.updated")).length; // audit_log append-only dan TIDAK direset antar tes: dibandingkan sebagai selisih
-      const p1 = await m.patch(P.settings, { sendStartMinute: 420, fu1OffsetMinutes: 90 });
+      let version = (await m.get(P.settings)).body.settings.version as string; // DIUBAH (P115-1): setiap PATCH membawa `expectedVersion` dari tampilan terakhir
+      const p1 = await m.patch(P.settings, { sendStartMinute: 420, fu1OffsetMinutes: 90, expectedVersion: version });
       expect(p1.status, JSON.stringify(p1.body)).toBe(200);
-      expect(p1.body).toEqual({ sendStartMinute: 420, sendEndMinute: 1290, fu1OffsetMinutes: 90, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" });
+      const after1 = { sendStartMinute: 420, sendEndMinute: 1290, fu1OffsetMinutes: 90, optOutPhrases: DEFAULT_PHRASES, timezone: "Asia/Jakarta" };
+      expect(p1.body, "respons PATCH datar: nilai berlaku + `version` baru").toEqual({ ...after1, version: settingsVersion(after1) });
+      expect(p1.body.version, "nilai berubah ⇒ versi berubah").not.toBe(version);
+      version = p1.body.version;
       const g = (await m.get(P.settings)).body;
       expect(g.settings).toEqual(p1.body);
       expect(g.defaults, "bawaan tidak ikut berubah").toMatchObject({ sendStartMinute: 480, fu1OffsetMinutes: 120 });
@@ -597,10 +609,13 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
       expect(rows[0]).toMatchObject({ actor_label: w.manager.user.email, result: "success", metadata: { changed: ["sendStartMinute", "fu1OffsetMinutes"], before: { sendStartMinute: 480, fu1OffsetMinutes: 120 }, after: { sendStartMinute: 420, fu1OffsetMinutes: 90 } } });
       expect((await q("select updated_by from follow_up_settings where id = 1"))[0].updated_by).toBe(w.manager.user.id);
 
-      expect((await m.patch(P.settings, { sendStartMinute: 420 })).status, "tanpa perubahan nyata").toBe(200);
+      const same = await m.patch(P.settings, { sendStartMinute: 420, expectedVersion: version });
+      expect([same.status, same.body.version], "tanpa perubahan nyata: 200 dan versi tetap").toEqual([200, version]);
       expect((await auditOf("follow_up_settings.updated")).length - updated0, "tanpa audit baru").toBe(1);
 
-      const p3 = await m.patch(P.settings, { optOutPhrases: ["Stop", "BERHENTI kirim", "udahan saja"] });
+      // DIUBAH (P115-2): daftar baru ini menghapus frasa bawaan, jadi penghapusan harus diakui; isi hasil tetap sama.
+      const p3 = await m.patch(P.settings, { optOutPhrases: ["Stop", "BERHENTI kirim", "udahan saja"], expectedVersion: version, acknowledgeRemovedDefaults: DEFAULT_PHRASES });
+      expect(p3.status, JSON.stringify(p3.body)).toBe(200);
       expect(p3.body.optOutPhrases).toEqual(["stop", "berhenti kirim", "udahan saja"]);
       expect(await auditCount()).toBe(audit0 + 2);
     });
@@ -608,6 +623,7 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
     it("PATCH tak sah: patch kosong, rentang, mulai ≥ akhir, bukan bilangan bulat, daftar frasa tak sah ⇒ 400 FOLLOW_UP_SETTINGS_INVALID dengan SEMUA masalah; tipe salah/kunci ekstra (timezone) ⇒ 400 VALIDATION_ERROR; tanpa efek", async () => {
       const w = await world();
       const m = w.manager.client;
+      const version = (await m.get(P.settings)).body.settings.version as string; // DIUBAH (P115-1): tanpa `expectedVersion` yang sah, 400 VALIDATION_ERROR akan menutupi 400 FOLLOW_UP_SETTINGS_INVALID yang diuji
       const before = await snapshot();
       const invalid: [string, unknown][] = [
         ["kosong", {}],
@@ -627,14 +643,14 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
         ["frasa: tidak ada yang sah, banyak masalah", { sendStartMinute: 1500, fu1OffsetMinutes: 1, optOutPhrases: ["x"] }],
       ];
       for (const [label, body] of invalid) {
-        const r = await m.patch(P.settings, body);
+        const r = await m.patch(P.settings, { ...(body as object), expectedVersion: version });
         expect(st(r), label).toEqual([400, "FOLLOW_UP_SETTINGS_INVALID"]);
         expect(r.body.error.details.problems, label).toEqual(expect.arrayContaining([expect.any(String)]));
       }
-      const many = await m.patch(P.settings, { sendStartMinute: 1500, fu1OffsetMinutes: 1, optOutPhrases: ["x"] });
+      const many = await m.patch(P.settings, { sendStartMinute: 1500, fu1OffsetMinutes: 1, optOutPhrases: ["x"], expectedVersion: version });
       expect(many.body.error.details.problems.length, "semua masalah sekaligus").toBeGreaterThanOrEqual(3);
       for (const [label, body] of [["timezone (kunci ekstra)", { timezone: "UTC" }], ["kunci tak dikenal", { sendStartMinute: 420, ekstra: 1 }], ["angka bertipe teks", { sendStartMinute: "420" }], ["frasa bukan daftar", { optOutPhrases: "stop" }], ["frasa bukan teks", { optOutPhrases: [1] }], ["null", { sendStartMinute: null }]] as [string, unknown][]) {
-        expect(st(await m.patch(P.settings, body)), label).toEqual([400, "VALIDATION_ERROR"]);
+        expect(st(await m.patch(P.settings, { ...(body as object), expectedVersion: version })), label).toEqual([400, "VALIDATION_ERROR"]);
       }
       expect(await snapshot(), "tanpa efek (0 baris pengaturan, 0 audit)").toEqual(before);
     });

@@ -81,7 +81,8 @@ export type ConversationFollowUpView = {
 
 /** Batas dan nilai tetap yang ditampilkan di halaman pengaturan (nilai tetap = konstanta kode, bukan pengaturan; yang masih ASUMSI ditandai). */
 export type FollowUpSettingsView = {
-  settings: { sendStartMinute: number; sendEndMinute: number; fu1OffsetMinutes: number; optOutPhrases: string[]; timezone: string };
+  /** `version` = token konkurensi OPAK (`settingsVersion`, P115-1): klien mengirimnya kembali sebagai `expectedVersion` pada PATCH; jangan diurai atau dibandingkan selain kesamaan. */
+  settings: { sendStartMinute: number; sendEndMinute: number; fu1OffsetMinutes: number; optOutPhrases: string[]; timezone: string; version: string };
   defaults: { sendStartMinute: number; sendEndMinute: number; fu1OffsetMinutes: number; optOutPhrases: string[]; timezone: string };
   limits: { startMin: number; startMax: number; endMin: number; endMax: number; fu1Min: number; fu1Max: number; phrasesMin: number; phrasesMax: number; phraseLenMin: number; phraseLenMax: number };
   /** Nilai tetap di kode. `assumption: true` = ASUMSI yang belum diputuskan pemilik (ADR-0046 §9). */
