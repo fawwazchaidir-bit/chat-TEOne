@@ -2,7 +2,7 @@
 
 > Format AGENTS.md §12. **Bukan keputusan gate; tidak ada tag penerimaan.** Seluruh bukti berstatus paling tinggi **Terbukti simulasi** (PostgreSQL nyata, browser Chromium nyata, **Meta TIRUAN** `MockGraph`, simulasi waktu); **tidak ada bukti Meta atau provider AI nyata**. **Tidak ada uji nyata dengan nomor uji** — **Belum dapat diuji**. Kedua flag Tahap 6 (`template_whatsapp`, `follow_up`) **MATI** di semua lingkungan; tidak ada kode produk, seed, migrasi, atau skrip deploy yang menyalakannya.
 >
-> **Cara membaca status di laporan ini.** "Terbukti simulasi" berlaku **hanya bila** hasil di bagian 4 (dan bagian 14, hasil CI) tercatat lulus. Bagian yang bertanda `‹ISI-ORKESTRATOR: …›` **diisi orkestrator sesudah menjalankan tes sungguhan**; penulis laporan ini sengaja **tidak menjalankan dan tidak menulis jumlah atau hasil tes**. Bila hasil yang diisi tidak lengkap, status turun menjadi **Dibuat, belum diuji** dan baris Beranda (`module-status.ts`) wajib diturunkan lagi.
+> **Cara membaca status di laporan ini.** "Terbukti simulasi" berlaku **hanya bila** hasil di bagian 4 (dan bagian 14, hasil CI) tercatat lulus. Hasil di bagian 4, 6, dan 14 **diisi dari eksekusi nyata pada 29 Des 2026** (tes lokal serial dan CI GitHub; semua penanda sudah terisi); penulis dokumen **tidak menulis jumlah atau hasil tes dari ingatan**. Bila hasil yang diisi tidak lengkap, status turun menjadi **Dibuat, belum diuji** dan baris Beranda (`module-status.ts`) wajib diturunkan lagi.
 >
 > **Audit Gate 6 belum dijalankan.** Pembangun tidak mengaudit pekerjaannya sendiri (AGENTS.md §2.6): audit independen dijalankan di sesi terpisah dengan prompt auditor di `docs/gates/GATE-CHECKLIST.md` bagian G. **Tinjauan oleh agen AI** (B1: [`../tahap-6/tinjauan-internal-b1.md`](../tahap-6/tinjauan-internal-b1.md); B2: kepala [ADR-0048](../adr/0048-tampilan-follow-up-kontrak-api-gerbang-dan-filter-inbox.md)) **bukan** audit independen. Kolom "Hasil" CCP di `GATE-CHECKLIST.md` **tidak diisi** oleh laporan ini.
 
@@ -88,7 +88,7 @@ Semua baris "Terbukti simulasi" berarti: diuji dengan **database nyata, Meta tir
 
 ## 4. Hasil pengujian
 
-Perintah dan hasil aktual **diisi orkestrator** setelah menjalankan tes sungguhan secara serial (database uji sekali pakai; Chromium). Pembangun tidak menjalankan satu pun tes saat menulis laporan ini; hasil di bawah **bukan** buatan penulis.
+Perintah dan hasil aktual dari eksekusi sungguhan secara serial (database uji sekali pakai; Chromium) pada 29 Des 2026. Penulis dokumen tidak menjalankan tes saat menulis; angka disalin dari keluaran perintah.
 
 | Pemeriksaan | Perintah | Hasil aktual |
 |---|---|---|
