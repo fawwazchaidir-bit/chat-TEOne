@@ -139,7 +139,7 @@ Kebutuhan awal: membaca dan membalas grup WhatsApp yang sudah ada dari dashboard
 
 \* Senin–Jumat, tidak termasuk 1 Jan (Tahun Baru) dan 5 Jan (Isra Mikraj). Tanggal libur dari pemberitaan, belum dicocokkan dengan SKB resmi.
 
-**Tidak berubah:** urutan Kemitraan → Admisi → Hotline; D-50 butir (2) dan (3); syarat setiap gate; larangan menyentuh Admisi, Hotline, dan Halo AI sebelum Tahap 9 dan GO tertulis (AGENTS §3.1).
+**Tidak berubah:** urutan Kemitraan → Admisi → Hotline; D-50 butir (2) dan (3); syarat setiap gate selain pengecualian di bawah; larangan menyentuh Admisi, Hotline, dan Halo AI sebelum Tahap 9 dan GO tertulis (AGENTS §3.1).
 
 **Pengecualian yang diputuskan pemilik (29 Des 2026):** Admisi tetap live 1 Feb 2027 dengan masa observasi Kemitraan **4 hari: 28–31 Jan (Kamis–Minggu)**. Dasar pemilik: tim Admisi bekerja Senin–Minggu bergiliran (shift), jadi 30 dan 31 Jan tetap ada petugas. Pemilik memutuskan ini sesudah diberi tahu bahwa D-14 mensyaratkan ≥ 5 hari kerja dan diusulkan geser ke 8 Feb. Berlaku hanya untuk Kemitraan → Admisi; syarat ≥ 5 hari kerja tetap untuk nomor berikutnya. Kriteria penghentian selama observasi (CCP 9.4) dan laporan observasi sebelum Admisi pindah (CCP 9.5) tidak berubah.
 
