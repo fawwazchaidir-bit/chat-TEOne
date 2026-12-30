@@ -85,8 +85,8 @@ done
 {
   echo "# Uji tiga jam (simulasi): jam aplikasi DAN database digeser (libfaketime)"
   echo
-  echo "Terbukti simulasi (Meta tiruan); BUKAN bukti nyata. Dihasilkan oleh \`scripts/bukti-uji.sh tiga-jam\` pada commit \`$(git rev-parse --short HEAD)\` ($(git status --porcelain | wc -l) berkas belum dikomit saat dijalankan). Tanggal acuan: $TANGGAL (WIB); jam nyata yang dipakai = jam label + $JEDA menit."
-  echo "Perangkat: $(faketime --version 2>/dev/null | head -1); $("$PGBIN/postgres" --version); node $(node -v)."
+  echo "Terbukti simulasi (Meta tiruan); BUKAN bukti nyata. Dihasilkan oleh \`scripts/bukti-uji.sh tiga-jam\` pada commit \`$(git rev-parse --short HEAD)\` ($(git status --porcelain | grep -vc "$KELUARAN" || true) berkas belum dikomit saat dijalankan, tidak termasuk berkas ini). Tanggal acuan: $TANGGAL (WIB); jam nyata yang dipakai = jam label + $JEDA menit."
+  echo "Perangkat: $(dpkg-query -W -f='faketime ${Version}' faketime 2>/dev/null || echo 'faketime (versi tidak terbaca)'); $("$PGBIN/postgres" --version); node $(node -v)."
   echo
   echo "| Jam (label) | Jam DB sebelum (WIB) | Jam aplikasi sebelum (WIB) | Jam DB sesudah (WIB) | Tes total / lulus / gagal / suite gagal | Hasil |"
   echo "|---|---|---|---|---|---|"

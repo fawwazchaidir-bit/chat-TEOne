@@ -9,7 +9,7 @@ Keputusan teknis: [ADR-0051](../../../adr/0051-keterangan-kill-switch-di-panel-c
 | Berkas | Isi | Keadaan saat dokumen ini ditulis |
 |---|---|---|
 | `README.md` | Indeks ini | ada |
-| `uji-tiga-jam.md` | Hasil `scripts/bukti-uji.sh tiga-jam` (jam aplikasi **dan** database digeser pada tiga jam) | **belum dijalankan pada saat dokumen ini ditulis**; skrip menulis berkas ini saat dijalankan, dan pemilik PR memperbarui bagian 4 di bawah dan laporan §4.2c |
+| `uji-tiga-jam.md` | Hasil `scripts/bukti-uji.sh tiga-jam` (jam aplikasi **dan** database digeser pada tiga jam) | **dijalankan 30 Des 2026**: 201 dari 201 tes lulus pada 03.17, 12.37, dan 22.52 WIB (jam DB dan aplikasi digeser serempak; terbukti simulasi); ditulis skrip, bukan diketik |
 | `p115-3-komputer-1280-<n>.png`, `p115-3-hp-390-<n>.png` (n = 1…4) | Panel percakapan dengan keterangan kill switch (§5) | **akan disalin pemimpin** dari `/tmp/claude-0/r2/shots/` (di luar repository); bila belum ada di folder ini, berarti belum disalin |
 | `p115-4-komputer-1280-<n>.png`, `p115-4-hp-390-<n>.png` (n = 1…3) | Kartu tim di halaman pengaturan: kalimat "teks baru langsung berlaku" (§5) | idem |
 
@@ -64,7 +64,7 @@ Semua berkas dikembalikan dan sha256-nya sama dengan sebelum mutasi. Mutasi P110
 
 Alat: `scripts/bukti-uji.sh tiga-jam <berkas tes…>` (alat pengembang **lokal**; bukan bagian CI; butuh root, paket `faketime`, klaster PostgreSQL Debian online; menolak berjalan bila ada Vitest/Playwright/Next lain). Tiga jam: dini hari 03.10, siang 12.30, malam 22.45 WIB; jam nyata yang dipakai = label + 7 menit. Sebelum tes, jam DB dan jam aplikasi dibaca; bila selisih dari target > 90 detik, bukti **dibatalkan**; klaster selalu dinyalakan ulang dengan jam normal.
 
-**Hasil: belum dijalankan pada saat dokumen ini ditulis.** Bila `uji-tiga-jam.md` sudah ada di folder ini, hasilnya ada di sana; bila belum ada, tidak ada hasil tiga jam. Yang **tidak** dilakukan: E2E (Playwright) pada tiga jam (Chromium di bawah libfaketime belum dicoba pada PR ini; E2E memakai jam peramban dan server nyata). Hasil di mesin lain bergantung pada Debian/Ubuntu dan root; ini catatan terukur, bukan bukti yang dapat diulang di mana saja.
+**Hasil (30 Des 2026, kepala akhir, 10 berkas tes baru atau yang asersinya berubah): 201 dari 201 lulus pada ketiga jam, 0 suite gagal**; jam database dan jam aplikasi dibaca sebelum tes dan sama dengan target pada ketiganya (tabel terukur: [`uji-tiga-jam.md`](uji-tiga-jam.md)). Terbukti simulasi. Yang **tidak** dilakukan: E2E (Playwright) pada tiga jam (Chromium di bawah libfaketime belum dicoba pada PR ini; E2E memakai jam peramban dan server nyata). Hasil di mesin lain bergantung pada Debian/Ubuntu dan root; ini catatan terukur, bukan bukti yang dapat diulang di mana saja.
 
 ## 5. Tangkapan layar (data sintetis; dilihat satu per satu)
 
