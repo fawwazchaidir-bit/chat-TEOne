@@ -7,11 +7,16 @@
  * detail percakapan: tim, versi AI, pesan terakhir, penanda perubahan ⇒ alih tim/ambil alih AI/pesan baru memuat ulang panel; U-03) dan lewat "Muat ulang". Perubahan yang tidak menyentuh baris percakapan (mis. runner melewati langkah) baru terlihat
  * pada muat ulang berikutnya, karena itu panel menampilkan "Dimuat pukul …" (jam perangkat dalam zona organisasi dari respons; hanya penanda kesegaran, bukan data bisnis).
  * Privasi: panel hanya menampilkan status/jadwal; tidak ada isi pesan pelanggan maupun teks follow-up. Tanpa innerHTML: semua teks dirender sebagai teks React.
+ *
+ * PR R2 / P115-3 (temuan pemeriksaan PR #115 §4; ADR-0051): panel menulis keterangan KILL SWITCH (global, channel, fitur `follow_up`, chat) di atas jadwal, dan lencana "Siap" tidak pernah tampil sendirian. Keadaannya dibaca SERVER saat status dimuat
+ * (`killStatus`: `tidak_menyala` | `menyala` | `tidak_terbaca`; tanpa alasan bebas dan id mentah) dan dipakai apa adanya. "Tidak dapat diperiksa" = pembacaan gagal: ditampilkan NETRAL (kuning, tanpa kata "menyala"), bukan sebagai kill switch yang menyala.
+ * Tetap tanpa polling: keterangan hanya sesegar pemuatan terakhir ("Dimuat pukul …"); spanduk merah inbox (polling) menampilkan kill switch global/fitur/channel, tingkat chat hanya terlihat di panel ini.
+ * RB-2 (peninjauan putaran 2): bila muat ulang GAGAL padahal `view` lama masih ada, keterangan kill switch dan lencana "Siap" TIDAK boleh menyatakan keadaan lama sebagai pasti (`killShown`): keduanya menjadi "tidak dapat diperiksa" yang netral sampai muat ulang berhasil.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Badge, NotAvailable } from "./ui";
 import { Notice, describeError, useApi } from "./client";
-import type { ConversationFollowUpView, FollowUpScheduleStatus, FollowUpScheduleView, FollowUpStepStatus } from "@/modules/follow-up/view-types";
+import type { ConversationFollowUpView, FollowUpKillStatusView, FollowUpScheduleStatus, FollowUpScheduleView, FollowUpStepStatus } from "@/modules/follow-up/view-types";
 
 type BadgeKind = "ok" | "warn" | "bad" | "na" | undefined;
 /** Hasil jeda dan opt-out (`PauseResult`/`OptOutResult`) memakai dua bidang yang sama untuk tampilan. */
@@ -68,6 +73,46 @@ function ScheduleBlock({ s }: { s: FollowUpScheduleView }) {
   );
 }
 
+/**
+ * Keterangan kill switch yang BOLEH dipakai tampilan (RB-2). Muat ulang gagal (`loadErr` terisi: jaringan, 5xx, atau jawaban ditolak) padahal `view` lama masih ada ⇒ keadaan kill switch pada pemuatan lama TIDAK dinyatakan pasti,
+ * ke arah mana pun (bukan "tidak ada yang menyala", bukan "menyala"): diperlakukan sebagai tidak dapat diperiksa. `loadErr` baru kosong lagi saat muat ulang BERHASIL (bersama penggantian `view`). Kalimatnya dibuat di klien karena
+ * kegagalannya terjadi di klien (tidak ada jawaban server yang dapat dipakai); sengaja tanpa kata "menyala".
+ */
+function killShown(k: FollowUpKillStatusView, loadErr: string | null): FollowUpKillStatusView {
+  return loadErr
+    ? { state: "tidak_terbaca", levels: [], levelLabels: [], label: "Kill switch: tidak dapat diperiksa karena status gagal dimuat ulang. Keterangan kill switch pada pemuatan sebelumnya tidak dapat dipastikan masih berlaku, jadi panel belum dapat memastikan apakah follow-up chat ini sedang dihentikan." }
+    : k;
+}
+
+/**
+ * Keterangan kill switch (P115-3): kalimat dan daftar tingkat datang dari server. Menyala ⇒ peringatan merah (role="alert") dengan tingkatnya; tidak dapat diperiksa ⇒ kuning NETRAL dengan "Coba lagi" (bukan merah dan tanpa kata "menyala":
+ * keadaannya tidak diketahui); tidak menyala ⇒ satu baris abu-abu yang menyatakan bahwa pemeriksaan dilakukan.
+ */
+function KillBlock({ k, onRetry }: { k: FollowUpKillStatusView; onRetry?: () => void }) {
+  if (k.state === "menyala") {
+    return (
+      <div role="group" aria-label="Status kill switch follow-up chat ini">
+        <Notice kind="error">{k.label}<ul>{k.levelLabels.map((t) => <li key={t}>{t}</li>)}</ul></Notice>
+      </div>
+    );
+  }
+  if (k.state === "tidak_terbaca") {
+    return (
+      <div role="group" aria-label="Status kill switch follow-up chat ini">
+        <Notice kind="warn">{k.label}{" "}{onRetry && <button type="button" className="link small" onClick={onRetry}>Coba lagi</button>}</Notice>
+      </div>
+    );
+  }
+  return <p className="small muted" style={{ margin: ".2rem 0" }}>{k.label}</p>;
+}
+
+/** "Siap" tidak pernah tampil tanpa keterangan kill switch (P115-3): hanya bila pembacaan bersih; selain itu lencananya sendiri yang menyebutkannya (keadaan tak dikenal diperlakukan sebagai tidak dapat diperiksa). */
+function ReadyBadge({ k }: { k: FollowUpKillStatusView }) {
+  if (k.state === "tidak_menyala") return <Badge kind="ok">Siap</Badge>;
+  if (k.state === "menyala") return <Badge kind="warn">Siap, tetapi ditahan kill switch</Badge>;
+  return <Badge kind="na">Siap, kill switch tidak dapat diperiksa</Badge>;
+}
+
 function ActivePanel({ conversationId, canControl, refreshKey }: { conversationId: string; canControl: boolean; refreshKey?: string }) {
   const api = useApi();
   const [view, setView] = useState<ConversationFollowUpView | null>(null);
@@ -97,7 +142,8 @@ function ActivePanel({ conversationId, canControl, refreshKey }: { conversationI
     setLoading(false);
     if (r.ok) {
       const d = r.data;
-      if (d && typeof d === "object" && d.controls && Array.isArray(d.history)) { setView(d); setLoadedAt(new Date()); setLoadErr(null); setOff(false); }
+      // P115-3: jawaban tanpa `killStatus` (mis. klien baru + server lama) DITOLAK, supaya "Siap" tidak pernah tampil tanpa keterangan kill switch.
+      if (d && typeof d === "object" && d.controls && Array.isArray(d.history) && d.killStatus && typeof d.killStatus.state === "string") { setView(d); setLoadedAt(new Date()); setLoadErr(null); setOff(false); }
       else setLoadErr("Status follow-up tidak terbaca dari server. Coba muat ulang.");
     } else if (r.status === 404 && r.error.code === "FEATURE_DISABLED") setOff(true);
     else setLoadErr(r.status === 0 ? "Koneksi terputus. Status follow-up belum dimuat." : describeError(r.error));
@@ -145,6 +191,7 @@ function ActivePanel({ conversationId, canControl, refreshKey }: { conversationI
       {loadErr && <Notice kind="error">{loadErr} <button type="button" className="link small" onClick={() => void load()}>Coba lagi</button></Notice>}
       {view && (
         <>
+          <KillBlock k={killShown(view.killStatus, loadErr)} onRetry={loadErr ? undefined : () => void load()} />
           <div role="group" aria-label="Penanda follow-up chat ini" style={{ margin: ".2rem 0" }}>
             {view.controls.optedOut && <Badge kind="bad">Opt-out</Badge>}{" "}
             {view.controls.paused && <Badge kind="warn">Dijeda</Badge>}
@@ -166,7 +213,7 @@ function ActivePanel({ conversationId, canControl, refreshKey }: { conversationI
               <>
                 Tim pemegang: <strong>{view.team.name}</strong>{" "}
                 {view.team.enabled ? <Badge kind="ok">Follow-up tim diaktifkan</Badge> : <Badge kind="na">Follow-up tim belum diaktifkan</Badge>}{" "}
-                {view.team.ready ? <Badge kind="ok">Siap</Badge> : <Badge kind="warn">Belum siap</Badge>}
+                {view.team.ready ? <ReadyBadge k={killShown(view.killStatus, loadErr)} /> : <Badge kind="warn">Belum siap</Badge>}
                 {view.team.problem && <span className="muted"> — {view.team.problem}</span>}
               </>
             ) : <>Chat ini belum punya tim sehingga tidak mendapat follow-up (D-60).</>}
@@ -206,6 +253,7 @@ function ActivePanel({ conversationId, canControl, refreshKey }: { conversationI
             <p className="small muted" style={{ margin: ".3rem 0 0" }}>
               Opt-out hanya menghentikan follow-up otomatis untuk chat ini (D-61): AI tidak dimatikan dan pelanggan tidak dikirimi pesan konfirmasi. Jeda menghentikan follow-up chat ini sementara sampai dilanjutkan. Keduanya membatalkan jadwal yang menunggu,
               dan jadwal yang sudah dibatalkan tidak dihidupkan kembali. Pelanggan yang menekan tombol &quot;Berhenti&quot; pada template tetap dicatat opt-out, tetapi percakapannya juga diteruskan ke admin (D-67, D-51).
+              Kill switch yang menghentikan follow-up: global, channel chat ini, fitur follow-up, atau chat ini. Kill switch fitur Balasan AI TIDAK menghentikan follow-up (D-65).
             </p>
           </details>
           <p className="small muted" style={{ margin: ".3rem 0 0" }}>Waktu ditampilkan dalam zona {view.timezone}.{loadedLabel ? ` Dimuat pukul ${loadedLabel}.` : ""} <button type="button" className="link small" disabled={loading} onClick={() => void load()}>{loading ? "Memuat…" : "Muat ulang"}</button></p>

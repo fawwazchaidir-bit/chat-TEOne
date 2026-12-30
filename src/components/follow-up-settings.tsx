@@ -10,6 +10,9 @@
  * (P115-2) menghapus frasa BAWAAN (D-61/D-66) meminta konfirmasi inline; frasa bawaan yang hilang dari draf dapat dipulihkan satu klik (ke POSISINYA di daftar tersimpan, bukan ke akhir daftar: U-R3), dan daftar tersimpan yang sudah tidak memuat
  * frasa bawaan diberi catatan tetap. Frasa non-bawaan dihapus tanpa konfirmasi. Teks konfirmasi, catatan tetap, dan butir D-67 menyebut jujur bahwa daftar yang SAMA dipakai untuk teks tombol balasan cepat/interaktif template dan untuk
  * pemindaian pesan lama saat jadwal baru dibuat (U-R1; hooks.ts `isOptOutCandidate`, schedule.ts, ADR-0047 §3b), jadi menghapus frasa juga berakibat pada tombol bertuliskan frasa itu.
+ *
+ * PR R2 (temuan pemeriksaan PR #115 §4; ADR-0051): (P115-4) `liveTextNote` = kalimat "teks FU-n yang Anda simpan LANGSUNG berlaku untuk langkah yang belum dikirim" tepat di atas tombol "Simpan sebagai versi baru", HANYA pada tim yang follow-up-nya sudah
+ * diaktifkan dan tim aktif (kondisi efektif runner, bukan "Siap"); (P115-3) satu kalimat statis di bagian "Tim dan teks" bahwa "Siap" = pengaturan tim lengkap, bukan jaminan terkirim (kill switch menghentikannya; keadaan per percakapan tampil di panel inbox).
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, NotAvailable } from "./ui";
@@ -57,6 +60,16 @@ function restoreMissingDefaults(draft: readonly string[], missing: readonly stri
     out.splice(idx, 0, p);
   }
   return out;
+}
+/**
+ * P115-4 (temuan pemeriksaan PR #115, audit §4): kalimat "teks baru LANGSUNG berlaku", tampil di atas tombol "Simpan sebagai versi baru" HANYA bila follow-up tim itu sudah diaktifkan DAN tim aktif: kondisi efektif yang dipakai runner
+ * (`isTeamFollowUpReady(...).enabled` = tim ada, aktif, dan diaktifkan; runner.ts, schedule.ts), BUKAN `ready`, supaya tim yang diaktifkan tetapi "Belum siap" tetap mendapat peringatan, dan tim nonaktif (yang `enabled`-nya masih true) tidak.
+ * Isi dibatasi pada yang dibuktikan kode: teks versi terbaru dibaca runner di titik komit tiap langkah (runner.ts evaluate; texts.ts getActiveTexts; tidak ada salinan di jadwal), jadi langkah tim itu yang BELUM dikirim memakainya, juga yang sudah
+ * dijadwalkan; langkah yang sudah mulai dikirim dan pesan yang sudah terkirim tidak berubah. Tanpa kata "aktif" (tes statis; AGENTS §4) dan tanpa janji waktu. Murni (diuji PERILAKUNYA dari sumber komponen ini).
+ */
+function liveTextNote(step: Step, team: Pick<FollowUpTeamView, "active" | "enabled">): string | null {
+  if (!team.active || !team.enabled) return null;
+  return `Follow-up tim ini sudah diaktifkan: teks FU-${step} yang Anda simpan LANGSUNG berlaku untuk langkah FU-${step} tim ini yang belum dikirim, termasuk yang sudah dijadwalkan sebelumnya. Pastikan teksnya sudah final sebelum disimpan.`;
 }
 /** Pesan galat server: pesan utama + daftar masalah bila ada (`details.problems`). Tanpa kode teknis. */
 function serverMessage(e: ApiError): { text: string; problems: string[] } {
@@ -129,6 +142,7 @@ export function FollowUpSettings() {
       <section aria-labelledby="fu-teams-h">
         <h2 id="fu-teams-h">Tim dan teks</h2>
         <p className="small muted">Follow-up diaktifkan per tim (D-60). Teks FU-1 dan FU-2 diisi pemilik per tim; selama belum lengkap dan sah, follow-up tim itu tidak dapat diaktifkan. Teks berversi: menyimpan = membuat versi baru, versi lama tetap tersimpan.</p>
+        <p className="small muted">&quot;Siap&quot; berarti pengaturan tim ini lengkap (diaktifkan, dan kedua teks sah). Itu bukan jaminan follow-up sedang terkirim: kill switch global, fitur follow-up, channel, atau chat menghentikannya walau tim Siap. Keadaan kill switch untuk satu percakapan tampil di panel percakapan inbox; spanduk merah di inbox menampilkan kill switch global, fitur, dan channel.</p>
         {teamsErr && <Notice kind="error">{teamsErr} <button type="button" className="link small" onClick={() => void loadTeams()}>Coba lagi</button></Notice>}
         {!teams && !teamsErr && <p className="small muted" role="status">Memuat daftar tim…</p>}
         {teams && teams.length === 0 && <p className="small muted">Belum ada tim.</p>}
@@ -401,6 +415,7 @@ function TeamCard({ team, onChanged }: { team: FollowUpTeamView; onChanged: () =
     const draftText = draft[step];
     const dirty = draftText.trim() !== "" && draftText.trim() !== (active?.body ?? "").trim();
     const err = errs[step];
+    const liveNote = liveTextNote(step, team); // P115-4: kalimat hanya bila tim sudah diaktifkan dan aktif
     const versions = hist[step];
     return (
       <div key={step} role="group" aria-label={`Langkah FU-${step}`} style={{ marginTop: ".7rem" }}>
@@ -415,7 +430,8 @@ function TeamCard({ team, onChanged }: { team: FollowUpTeamView; onChanged: () =
         <textarea id={tid} rows={3} value={draftText} aria-invalid={err !== null} aria-describedby={`${tid}-n${err ? ` ${tid}-e` : ""}`} onChange={(e) => { setDraft((d) => ({ ...d, [step]: e.target.value })); setStepErr(step, null); setFlash(null); }} />
         <div id={`${tid}-n`} className="small muted">{[...draftText].length} karakter · tanpa harga, tanggal jadwal, tautan, atau janji waktu (D-15); server yang menilai isinya.</div>
         {err && <div id={`${tid}-e`} className="small" role="alert" style={{ color: "var(--bad)", margin: ".2rem 0" }}>{err}</div>}
-        <p style={{ margin: ".4rem 0" }}><button type="button" disabled={busy || !dirty || !team.active} onClick={() => void saveText(step)}>Simpan sebagai versi baru</button></p>
+        {liveNote && <div id={`${tid}-live`} className="notice info" role="note">{liveNote}</div>}
+        <p style={{ margin: ".4rem 0" }}><button type="button" disabled={busy || !dirty || !team.active} aria-describedby={liveNote ? `${tid}-live` : undefined} onClick={() => void saveText(step)}>Simpan sebagai versi baru</button></p>
         <details onToggle={(e) => { const open = (e.currentTarget as HTMLDetailsElement).open; histOpen.current[step] = open; if (open) void loadHist(step); }}>
           <summary className="small">Riwayat versi FU-{step}</summary>
           {histErr[step] && <Notice kind="error">{histErr[step]}</Notice>}

@@ -99,6 +99,8 @@ Aturan: bila `removed` tidak kosong dan **tidak semuanya** ada di `opts.acknowle
 | Konfirmasi saat menghapus frasa **non-bawaan** | Frasa tambahan adalah pilihan pengelola, bukan perlindungan dasar (D-66); tetap dapat dihapus tanpa konfirmasi |
 | Melarang penghapusan frasa bawaan | Memerlukan keputusan pemilik (§5) |
 
+**Pembaruan (R2, 30 Des 2026; teks di atas sengaja tidak dihapus):** empat baris pertama tabel ini **sudah tidak benar sebagai keadaan terkini**. P115-3, P115-4, P108-5, P110-2, dan P110-3 **dikerjakan di PR R2** (cabang `tahap-6-r2-sisa-temuan`): P115-3 dan P115-4 di [ADR-0051](0051-keterangan-kill-switch-di-panel-catatan-teks-berlaku-dan-bukti-uji-r2.md), P110-2 dan P110-3 di [ADR-0044](0044-sumber-sah-jadwal-lokasi-dan-status-pendaftaran-d55.md) §10.4–§10.5, P108-5 di ADR-0051 §2.5. Status di `docs/reports/tahap-6.md` §9: **Dikerjakan (terbukti simulasi); menunggu verifikasi auditor**. Pernyataan "tetap Belum dikerjakan" di atas berlaku untuk PR P115-1/P115-2 saja.
+
 ## 5. Alternatif yang tidak diambil
 
 | Alternatif | Alasan ditolak |
@@ -154,6 +156,6 @@ Perilaku lama yang berubah hanya dua: (a) `PATCH` HTTP kini mewajibkan `expected
 
 ## 10. Prasyarat dan langkah pemilik/operator
 
-1. **Jangan menyalakan flag `follow_up`** sebelum D-50 butir (2) terpenuhi (staging) atau tanpa keputusan tertulis (production). PR ini **mengerjakan** dua temuan yang disarankan selesai **sebelum** flag menyala. Temuan itu berstatus **Ditutup (simulasi)** di laporan Tahap 6 §9 **hanya bila** hasil tes tercatat di laporan bagian 4 dan 6, dan tetap **menunggu verifikasi auditor**; sampai itu, statusnya **Dikerjakan**. P115-3, P115-4, P108-5, P110-2, dan P110-3 **belum dikerjakan**.
+1. **Jangan menyalakan flag `follow_up`** sebelum D-50 butir (2) terpenuhi (staging) atau tanpa keputusan tertulis (production). PR ini **mengerjakan** dua temuan yang disarankan selesai **sebelum** flag menyala. Temuan itu berstatus **Ditutup (simulasi)** di laporan Tahap 6 §9 **hanya bila** hasil tes tercatat di laporan bagian 4 dan 6, dan tetap **menunggu verifikasi auditor**; sampai itu, statusnya **Dikerjakan**. P115-3, P115-4, P108-5, P110-2, dan P110-3 **belum dikerjakan**. **[Pembaruan (R2, 30 Des 2026): kelimanya dikerjakan di PR R2, lihat ADR-0051; status "Dikerjakan (terbukti simulasi); menunggu verifikasi auditor"; flag `follow_up` tetap MATI dan D-50 butir (2) tetap berlaku.]**
 2. Pemilik/operator memeriksa di staging (tanpa menyalakan pengiriman) bahwa dua pengelola yang menyimpan bergantian mendapat pesan basi pada yang kedua, dan bahwa menghapus frasa bawaan meminta konfirmasi. **Belum dapat diuji** oleh developer.
 3. Pemilik memutuskan, bila ingin, apakah frasa bawaan (khususnya delapan frasa D-66) **boleh dihapus sama sekali** atau perlu dikunci (§5). Sampai itu diputuskan, perilakunya: boleh, dengan konfirmasi.

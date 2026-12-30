@@ -7,7 +7,7 @@
  * (id channel/chat pada `kill_switch:channel:<id>`) dan teks galat kirim (`gagal`/`belum_pasti`) tidak pernah dikembalikan; kode di luar kosakata menjadi "lain".
  */
 import { REASON_LABEL, reasonBase } from "./constants";
-import type { FollowUpScheduleStatus, FollowUpStepStatus } from "./view-types";
+import { FOLLOW_UP_KILL_LEVELS, type FollowUpKillLevel, type FollowUpKillStatusView, type FollowUpScheduleStatus, type FollowUpStepStatus } from "./view-types";
 
 // ───────────────────────────── Waktu zona organisasi ─────────────────────────────
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"] as const;
@@ -134,6 +134,28 @@ export function safeReason(reason: string | null | undefined): { code: string | 
     if (scope) return { code: `kill_switch:${scope}`, label: `${label} (${KILL_SCOPE_LABEL[scope]})` };
   }
   return { code: base, label };
+}
+
+// ───────────────────────────── Kill switch pada status percakapan (P115-3; ADR-0051) ─────────────────────────────
+/** Tidak ada kill switch yang menyala. Hanya dipakai bila pembacaan BERHASIL (bukan jawaban bawaan saat gagal baca). */
+export const KILL_CLEAR_LABEL = "Kill switch: tidak ada yang menyala untuk follow-up chat ini saat status dimuat (global, channel, fitur follow-up, chat ini).";
+/** Janji pembatalan/"tidak hidup lagi" sengaja BERSYARAT (RB-3): pembandingnya (`engaged_at` > `created_at`) melintasi jam aplikasi dan jam basis data dan pekerjanya harus berjalan (ADR-0046 §9.1 butir 15; `runner.ts` batas jujur). */
+export const KILL_ENGAGED_LABEL = "Follow-up chat ini DIHENTIKAN oleh kill switch yang tercantum. Sistem memeriksa kill switch tepat sebelum tiap pengiriman, sehingga follow-up tidak dikirim selama kill switch itu menyala (pengiriman yang sudah melewati pemeriksaan terakhir beberapa detik sebelum kill switch dinyalakan masih dapat selesai), walau jadwal di panel ini masih tertulis menunggu. Sistem dirancang membatalkan jadwal itu pada pemeriksaan berikutnya dan tidak menghidupkannya kembali walau kill switch dilepas (bergantung pada pekerja yang berjalan dan jam server yang sinkron); kill switch hanya dilepas manual oleh pengelola kill switch.";
+/** Pembacaan gagal: keadaan TIDAK DIKETAHUI. Sengaja tanpa kata "menyala" (AGENTS §3.7/§4: tidak menyatakan keadaan tanpa bukti), dan juga bukan klaim "bersih". */
+export const KILL_UNREADABLE_LABEL = "Kill switch: tidak dapat diperiksa saat ini, jadi panel belum dapat memastikan apakah follow-up chat ini sedang dihentikan. Coba muat ulang.";
+/** Kode tingkat di basis data (`scope_type`) → kode tingkat tampilan (kosakata yang sama dengan cakupan alasan batal). */
+const KILL_LEVEL_OF: Readonly<Record<string, FollowUpKillLevel>> = { global: "global", channel: "channel", feature: "fitur", chat: "chat" };
+/** "Kill switch menyala (global)" dst.: kosakata yang sama dengan label alasan batal (`safeReason`). */
+export const killLevelLabel = (l: FollowUpKillLevel): string => `${REASON_LABEL.kill_switch} (${KILL_SCOPE_LABEL[l]})`;
+/**
+ * Bentuk tampilan keadaan kill switch dari hasil pembacaan: tiga keadaan yang saling lepas. Urutan tingkat TETAP (global, channel, fitur, chat) apa pun urutan masukan; duplikat dan cakupan yang tidak dikenal dibuang.
+ * Pembacaan gagal ⇒ `tidak_terbaca` (BUKAN menyala dan BUKAN tidak menyala). Tidak pernah memuat alasan bebas, id, pelaku, atau waktu.
+ */
+export function killStatusView(r: { readable: true; levels: readonly string[] } | { readable: false }): FollowUpKillStatusView {
+  if (!r.readable) return { state: "tidak_terbaca", levels: [], levelLabels: [], label: KILL_UNREADABLE_LABEL };
+  const levels = FOLLOW_UP_KILL_LEVELS.filter((l) => r.levels.some((s) => KILL_LEVEL_OF[s] === l));
+  if (levels.length === 0) return { state: "tidak_menyala", levels: [], levelLabels: [], label: KILL_CLEAR_LABEL };
+  return { state: "menyala", levels, levelLabels: levels.map(killLevelLabel), label: KILL_ENGAGED_LABEL };
 }
 
 // ───────────────────────────── Langkah dan jadwal ─────────────────────────────

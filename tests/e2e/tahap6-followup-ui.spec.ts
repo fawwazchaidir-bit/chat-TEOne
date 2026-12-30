@@ -22,6 +22,11 @@
  * mengembalikan draf IDENTIK (isi dan urutan; "stop" kembali ke posisi pertama, bukan ke akhir) sehingga Simpan nonaktif dan token versi sama dengan awal; U-R1 = teks konfirmasi menyebut tombol balasan cepat/interaktif template (D-67).
  * Asumsi selector tambahan: `form` bernama "Form pengaturan umum follow-up", daftar frasa memuat `<span>` pertama tiap `<li>` sebagai teks frasa (`li > span:first-child`), dan "Tidak ada perubahan." tampil bila draf sama dengan yang tersimpan.
  *
+ * PR R2 / P115-3 dan P115-4 (ADR-0051; simulasi, tanpa pengiriman): skenario 3b = panel percakapan menulis keterangan kill switch (global, channel, fitur `follow_up`, chat; tingkat chat tidak punya spanduk di inbox) dan "Siap" tidak pernah
+ * tampil sendirian; kill switch dinyalakan dan dilepas lewat JALUR NYATA (`PUT /api/v1/kill-switch` oleh pengguna `killer`), bukan SQL, dan SELALU dilepas lagi di `finally`/`afterAll` (spec ini berjalan SEBELUM tahap6-g7-followup dan tahap6-template; kill
+ * switch yang tertinggal akan memblokir keduanya). Keadaan "tidak dapat diperiksa" dari server dijaga tes integrasi; di sini hanya TAMPILANNYA (jawaban GET status ditimpa di peramban). RB-2 (putaran 2): muat ulang yang GAGAL (jaringan diputus di peramban) tidak boleh meninggalkan "tidak ada yang menyala"/"Siap" dari pemuatan lama. Skenario 2 (tambahan asersi) dan 2d = kalimat "teks baru LANGSUNG
+ * berlaku" di atas tombol simpan teks tim yang SUDAH diaktifkan (muncul/hilang mengikuti aktivasi dari server; tanpa menyimpan teks apa pun). Tangkapan layar = potongan wilayah (`shotEl`), lebar komputer 1280 dan HP 390 lewat `E2E_SHOT_VIEWPORT`.
+ *
  * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; berkas berjalan menurut urutan alfabet): berkas ini ("tahap6-followup-ui") berjalan SESUDAH golden-g4-ai.spec.ts dan golden-placeholders.spec.ts dan SEBELUM
  * tahap6-template.spec.ts. Spec ini memakai dua peserta uji sendiri (env.ts) dan pengguna fixture `followup` (prepare-db.ts; izin followup.manage + followup.control/chat.view pada Kemitraan) serta `inbox1` (tanpa izin follow-up);
  * tidak mengasersi hitungan absolut tabel bersama (semua pemeriksaan dibatasi pada percakapan/tim milik spec ini). Flag `inbox` dan `follow_up` dinyalakan hanya selama spec ini dan DIMATIKAN lagi di `afterAll` (juga bila ada tes
@@ -35,7 +40,7 @@ import { Client } from "pg";
 import { E2E_BASE_URL, E2E_ENV, E2E_FU_CUSTOMER_A, E2E_FU_CUSTOMER_B, E2E_OWNER_URL, E2E_PHONE_ID, E2E_WABA, FIXTURE_FILE } from "./env";
 
 type Cred = { email: string; password: string };
-const fx = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { followup: Cred; inbox1: Cred; channels: Record<string, string> };
+const fx = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { followup: Cred; inbox1: Cred; killer: Cred; channels: Record<string, string> };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -46,6 +51,8 @@ const NAMA_B = "Peserta FU B E2E";
 const TEXT_A = "Halo, saya ingin bertanya tentang kelas CONTOH follow-up (A)";
 const TEXT_B = "Halo, saya ingin bertanya tentang kelas CONTOH follow-up (B)";
 const TEXT_B2 = "Terima kasih, saya masih menimbang kelas CONTOH follow-up (B, balasan)"; // balasan pelanggan yang membatalkan jadwal B (skenario 3, U-03); BUKAN frasa opt-out
+const TEXT_A3 = "Baik, saya tunggu kabar berikutnya CONTOH follow-up (A, pemicu baru)"; // pemicu baru untuk jadwal AKTIF baru milik A (skenario 3b): satu pemicu = satu jadwal (indeks unik), dan jadwal skenario 3 sudah batal
+const KILL_REASON = "E2E-ALASAN-BEBAS-P1153"; // sentinel alasan kill switch: spanduk inbox (perilaku lama) boleh memuatnya, PANEL dan JSON status TIDAK
 const TEAM_NAME = "Tim Kemitraan E2E"; // dibuat prepare-db.ts; tim bawaan channel Kemitraan, jadi percakapan uji berada di tim ini
 /** Teks FU yang lolos aturan isi (`followUpTextProblem`): tanpa harga, tanggal, tautan, atau janji waktu. Bertanda CONTOH. */
 const FU_TEXT_1 = "Halo, kami ingin memastikan pertanyaan Anda sudah terjawab. (CONTOH FU-1)";
@@ -123,9 +130,35 @@ async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_SHOT_DIR;
   if (dir) await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
 }
-function shotViewport(): { viewport: { width: number; height: number } } | Record<string, never> {
+function shotViewport(): { viewport: { width: number; height: number }; deviceScaleFactor: 1 } | Record<string, never> {
   const m = /^(\d{3,4})x(\d{3,4})$/.exec(process.env.E2E_SHOT_VIEWPORT ?? "");
-  return m ? { viewport: { width: Number(m[1]), height: Number(m[2]) } } : {};
+  return m ? { viewport: { width: Number(m[1]), height: Number(m[2]) }, deviceScaleFactor: 1 } : {};
+}
+/** Potongan WILAYAH (bukan halaman penuh): kecil dan bebas banner tetap. Hanya bila `E2E_SHOT_DIR` diisi; data CONTOH/E2E; tidak memengaruhi asersi. */
+async function shotEl(el: Locator, name: string): Promise<void> {
+  const dir = process.env.E2E_SHOT_DIR;
+  if (!dir) return;
+  // Wilayah yang lebih tinggi daripada layar terpotong oleh kolom yang dapat digulir dan tertutup header lengket: layar DITINGGIKAN sementara (lebar tidak diubah), gulungan dikembalikan ke atas, lalu dikembalikan.
+  const page = el.page();
+  const vp = page.viewportSize();
+  if (vp) await page.setViewportSize({ width: vp.width, height: Math.max(vp.height, 2000) });
+  try {
+    await el.evaluate((n) => { window.scrollTo(0, 0); for (let e: HTMLElement | null = n.parentElement; e; e = e.parentElement) e.scrollTop = 0; });
+    await el.screenshot({ path: `${dir}/${name}.png`, animations: "disabled", caret: "hide" });
+  } finally { if (vp) await page.setViewportSize(vp); }
+}
+/** Wilayah harus muat di lebar layar dan tanpa geser samping di dalamnya (dipakai pada komputer 1280 dan HP 390). */
+async function expectFitsViewport(p: Page, el: Locator, what: string): Promise<void> {
+  const vw = p.viewportSize()!.width;
+  const box = await el.boundingBox();
+  expect(box, `${what}: terlihat`).not.toBeNull();
+  expect(box!.x + box!.width, `${what}: tidak melebihi lebar layar`).toBeLessThanOrEqual(vw + 1);
+  expect(await el.evaluate((n) => n.scrollWidth - n.clientWidth), `${what}: tanpa geser samping di dalam wilayah`).toBeLessThanOrEqual(1);
+}
+/** Tanpa `E2E_SHOT_VIEWPORT`: periksa wilayah pada HP 390 DAN komputer 1280 (lalu kembali ke 1280). Dengan variabel itu lebar sudah ditentukan penangkap gambar dan TIDAK diubah (hanya diperiksa pada lebar itu). */
+async function fitsAtBothWidths(p: Page, el: Locator, what: string): Promise<void> {
+  if (process.env.E2E_SHOT_VIEWPORT) { await expectFitsViewport(p, el, `${what} (${p.viewportSize()!.width} px)`); return; }
+  for (const [w, h] of [[390, 844], [1280, 800]] as const) { await p.setViewportSize({ width: w, height: h }); await expectFitsViewport(p, el, `${what} (${w} px)`); }
 }
 async function openAs(browser: Browser, u: Cred, path: string): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext(shotViewport());
@@ -173,6 +206,7 @@ test.afterAll(async () => {
   try {
     await owner(async (c) => {
       await c.query("update follow_up_team_settings set enabled = false"); // tim yang diaktifkan spec ini dimatikan lagi
+      await c.query("update kill_switches set engaged = false, released_at = now(), updated_at = now() where engaged and reason = $1", [KILL_REASON]); // P115-3: kill switch milik skenario 3b dilepas (juga bila skenario berhenti di tengah)
       await c.query("update follow_up_settings set send_start_minute = default, send_end_minute = default, fu1_offset_minutes = default, optout_phrases = default, updated_at = now() where id = 1"); // pengaturan umum kembali ke bawaan (juga bila skenario 2b/2c berhenti di tengah)
       if (touched.length) {
         await c.query("update follow_up_steps set status = 'batal', reason = 'flag_dimatikan', updated_at = now() where status = 'terjadwal' and conversation_id = any($1::uuid[])", [touched]);
@@ -362,6 +396,9 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     await step2.getByRole("button", { name: "Simpan sebagai versi baru" }).click();
     await expect(team.getByText("Teks FU-2 tersimpan sebagai versi 1.")).toBeVisible({ timeout: 15_000 });
     await expect(step2.getByRole("alert")).toHaveCount(0); // galat lama hilang setelah simpan sah
+    // P115-4: tim BELUM diaktifkan ⇒ tanpa kalimat "teks baru LANGSUNG berlaku" (teks yang disimpan belum dipakai mengirim apa pun)
+    await expect(team.getByRole("note")).toHaveCount(0);
+    await shotEl(team, "p115-4-tim-belum-diaktifkan");
 
     // aktifkan tim ⇒ "Siap"
     await expect(activate).toBeEnabled();
@@ -371,6 +408,15 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     await expect(team.getByText("Siap", { exact: true })).toBeVisible();
     await expect(team.getByRole("button", { name: "Nonaktifkan follow-up tim" })).toBeVisible();
     expect((await q("select enabled from follow_up_team_settings where team_id = $1", [teamId]))[0]?.enabled).toBe(true);
+    // P115-4: tim SUDAH diaktifkan ⇒ tepat di atas tombol simpan tiap langkah tertulis bahwa teks baru LANGSUNG berlaku untuk langkah yang belum dikirim; kalimatnya menjadi deskripsi aksesibel tombol simpan
+    for (const [n, st] of [[1, step1], [2, step2]] as const) {
+      const note = st.getByRole("note");
+      await expect(note).toHaveCount(1);
+      await expect(note).toContainText(`teks FU-${n} yang Anda simpan LANGSUNG berlaku untuk langkah FU-${n} tim ini yang belum dikirim`);
+      await expect(st.getByRole("button", { name: "Simpan sebagai versi baru" })).toHaveAccessibleDescription(/LANGSUNG berlaku/);
+    }
+    await fitsAtBothWidths(p, team, "kartu tim yang diaktifkan");
+    await shotEl(team, "p115-4-kartu-tim-aktif-catatan");
 
     // U-06: konfirmasi nonaktifkan tim — fokus pada tombol konfirmasi pertama; Batal mengembalikan fokus ke tombol pemicu; tim tetap aktif (tidak ada permintaan yang dikirim)
     await team.getByRole("button", { name: "Nonaktifkan follow-up tim" }).click();
@@ -390,6 +436,7 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     await expect(step1.getByRole("listitem").first()).toContainText("v2");
     await expect(step1.getByRole("listitem").last()).toContainText("v1");
     await expect(step1.getByText("Memuat riwayat…")).toHaveCount(0);
+    await expect(team.getByRole("note")).toHaveCount(2); // P115-4: sesudah simpan daftar tim dimuat ulang; kalimat tetap ada pada kedua langkah
     await a.ctx.close();
 
     // pengguna TANPA izin followup.manage: "Akses ditolak", menu tanpa entri apa pun untuk follow-up, server 403 (flag menyala ⇒ izin diperiksa)
@@ -687,6 +734,33 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     }
   });
 
+  test("2d) P115-4: kalimat 'teks baru LANGSUNG berlaku' hanya pada tim yang follow-up-nya sudah diaktifkan: hilang saat dinonaktifkan lewat UI, kembali saat diaktifkan lagi; tidak ada teks yang disimpan; tanpa geser samping", async ({ browser }) => {
+    test.setTimeout(120_000);
+    await setFlags({ follow_up: true });
+    const teamId = await teamIdOf();
+    expect((await q("select enabled from follow_up_team_settings where team_id = $1", [teamId]))[0]?.enabled, "prasyarat: tim diaktifkan oleh skenario 2").toBe(true);
+    const a = await openAs(browser, fx.followup, "/follow-up");
+    const p = a.page;
+    try {
+      const team = p.getByRole("article", { name: TEAM_NAME });
+      await expect(team.getByRole("note")).toHaveCount(2, { timeout: 20_000 }); // FU-1 dan FU-2
+      await team.getByRole("button", { name: "Nonaktifkan follow-up tim" }).click();
+      await team.getByRole("button", { name: "Ya, nonaktifkan" }).click();
+      await expect(team.getByText("Follow-up belum diaktifkan", { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(team.getByRole("note")).toHaveCount(0); // belum diaktifkan ⇒ tanpa kalimat
+      await shotEl(team, "p115-4-sesudah-dinonaktifkan");
+      await team.getByRole("button", { name: "Aktifkan follow-up tim" }).click(); // pulihkan keadaan untuk skenario 3 dan 4
+      await expect(team.getByText("Follow-up diaktifkan", { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(team.getByRole("note")).toHaveCount(2);
+      await fitsAtBothWidths(p, team, "kartu tim yang diaktifkan lagi");
+      expect((await q("select enabled from follow_up_team_settings where team_id = $1", [teamId]))[0]?.enabled).toBe(true);
+      expect(await q("select 1 from follow_up_text_versions where team_id = $1", [teamId])).toHaveLength(3); // tidak ada teks baru yang disimpan (skenario 4 menuntut tepat tiga follow_up_text.saved)
+    } finally {
+      await a.ctx.close();
+      await q("update follow_up_team_settings set enabled = true, updated_at = now() where team_id = $1", [teamId]); // jaring pengaman: keadaan awal skenario 3 dan 4 (diaktifkan)
+    }
+  });
+
   test("3) panel percakapan: jadwal FU-1/FU-2 + jam WIB, filter inbox, jeda (jadwal batal) dan lanjutkan, opt-out dengan konfirmasi dan cabut; pengguna tanpa followup.control tidak melihat tombol dan ditolak server (403); balasan pelanggan memuat ulang panel", async ({ browser, request }) => {
     test.setTimeout(240_000);
     scheduleA = await seedSchedule(idA);
@@ -819,6 +893,115 @@ test.describe("@tahap-6 Tampilan follow-up PR B2 (SIMULASI — tanpa pengiriman,
     await expect(panelB).toContainText("Pelanggan membalas");
     expect(await scheduleState(scheduleB)).toMatchObject({ status: "batal", cancelReason: "pelanggan_membalas" });
     await nb.ctx.close();
+  });
+
+  test("3b) P115-3: panel menulis keterangan kill switch (global, channel, fitur follow_up, chat) dan 'Siap' tidak pernah sendirian; tanpa data mentah; 'tidak dapat diperiksa' ditampilkan netral; kill switch dilepas lagi; komputer dan HP", async ({ browser, request }) => {
+    test.setTimeout(240_000);
+    // jadwal AKTIF baru untuk A: jadwal skenario 3 sudah batal (jeda) dan satu pemicu hanya boleh punya satu jadwal ⇒ pemicu BARU (pesan pelanggan baru), lalu jadwal disisipkan seperti di skenario 3
+    await customerSays(request, { waId: E2E_FU_CUSTOMER_A, name: NAMA_A, text: TEXT_A3 });
+    await expect.poll(async () => (await q("select 1 from messages where conversation_id = $1 and body = $2", [idA, TEXT_A3])).length, { timeout: 30_000 }).toBe(1);
+    await seedSchedule(idA);
+    const channelA = String((await q("select channel_id from conversations where id = $1", [idA]))[0]!.channel_id);
+    const a = await openAs(browser, fx.followup, "/inbox");
+    const k = await openAs(browser, fx.killer, "/kill-switch");
+    const p = a.page;
+    const setKillApi = async (scope: { type: "global" } | { type: "channel" | "feature" | "chat"; ref: string }, engaged: boolean) => {
+      const r = await send(k.page, "PUT", "/api/v1/kill-switch", { scope, engaged, reason: engaged ? KILL_REASON : "" }); // jalur nyata: izin killswitch.manage + audit
+      expect(r.status(), `kill switch ${scope.type} ${engaged ? "dinyalakan" : "dilepas"}`).toBe(200);
+    };
+    const levels = [{ type: "global" }, { type: "channel", ref: channelA }, { type: "feature", ref: "follow_up" }, { type: "chat", ref: idA }] as const;
+    const releaseAll = async () => { for (const l of levels) await setKillApi(l, false); };
+    try {
+      await openConversation(p, NAMA_A, TEXT_A);
+      const panel = fuPanel(p);
+      const reload = () => panel.getByRole("button", { name: "Muat ulang" }).click();
+      const siap = panel.getByText("Siap", { exact: true });
+      const stopped = panel.getByRole("alert").filter({ hasText: "DIHENTIKAN oleh kill switch" });
+
+      // bersih: jadwal menunggu, "Siap" persis, dan SATU baris yang menyatakan bahwa kill switch diperiksa (bukan "Siap" tanpa keterangan)
+      await expect(panel.getByRole("listitem").filter({ hasText: /FU-1 terjadwal/ })).toBeVisible({ timeout: 20_000 });
+      await expect(siap).toBeVisible();
+      await expect(panel.getByText(/tidak ada yang menyala untuk follow-up chat ini saat status dimuat/)).toBeVisible();
+      await expect(stopped).toHaveCount(0);
+      await shotEl(panel, "p115-3-panel-tanpa-kill-switch");
+
+      // tingkat CHAT saja (tidak punya spanduk di inbox): sesudah "Muat ulang" blok merah + lencana berubah; "Siap" persis hilang; jadwal masih tertulis menunggu (penyapu/worker tidak berjalan di E2E)
+      await setKillApi(levels[3], true);
+      await reload();
+      await expect(stopped).toBeVisible({ timeout: 15_000 });
+      await expect(panel.getByText("Kill switch menyala (chat ini)")).toBeVisible();
+      await expect(panel.getByText("Siap, tetapi ditahan kill switch")).toBeVisible();
+      await expect(siap).toHaveCount(0);
+      await expect(panel.getByText(/tidak ada yang menyala untuk follow-up chat ini/)).toHaveCount(0);
+      await expect(panel.getByRole("listitem").filter({ hasText: /FU-1 terjadwal/ })).toBeVisible();
+
+      // keempat tingkat sekaligus ⇒ empat butir dengan urutan tetap global, channel, fitur, chat
+      for (const l of levels.slice(0, 3)) await setKillApi(l, true);
+      await reload();
+      await expect(panel.getByRole("listitem").filter({ hasText: /^Kill switch menyala/ })).toHaveText(["Kill switch menyala (global)", "Kill switch menyala (channel)", "Kill switch menyala (fitur follow-up)", "Kill switch menyala (chat ini)"], { timeout: 15_000 });
+      await expect(siap).toHaveCount(0);
+
+      // alasan bebas dan id mentah TIDAK ada di panel maupun di JSON status (spanduk inbox lama boleh memuat alasan; panel tidak)
+      const text = await panel.innerText();
+      for (const needle of [KILL_REASON, idA, channelA]) expect(text, `panel memuat ${needle}`).not.toContain(needle);
+      const raw = await (await p.request.get(`/api/v1/conversations/${idA}/follow-up`)).text();
+      for (const needle of [KILL_REASON, idA, channelA]) expect(raw, `JSON status memuat ${needle}`).not.toContain(needle);
+      await fitsAtBothWidths(p, panel, "panel dengan keempat tingkat");
+      await shotEl(panel, "p115-3-panel-kill-switch-global");
+
+      // dilepas oleh manusia ⇒ keterangan bersih kembali dan "Siap" persis kembali
+      await releaseAll();
+      await reload();
+      await expect(siap).toBeVisible({ timeout: 15_000 });
+      await expect(stopped).toHaveCount(0);
+      await expect(panel.getByText(/tidak ada yang menyala untuk follow-up chat ini saat status dimuat/)).toBeVisible();
+
+      // "tidak dapat diperiksa": BENTUK server dijaga tes integrasi; di sini TAMPILANNYA (jawaban GET status ditimpa di peramban): netral, bukan merah, tanpa kata "menyala", dan ada "Coba lagi"
+      await p.route(`**/api/v1/conversations/${idA}/follow-up`, async (route) => {
+        const res = await route.fetch();
+        const body = (await res.json()) as Record<string, unknown>;
+        await route.fulfill({ response: res, json: { ...body, killStatus: { state: "tidak_terbaca", levels: [], levelLabels: [], label: "Kill switch: tidak dapat diperiksa saat ini, jadi panel belum dapat memastikan apakah follow-up chat ini sedang dihentikan. Coba muat ulang." } } });
+      });
+      await reload();
+      await expect(panel.getByText("Siap, kill switch tidak dapat diperiksa")).toBeVisible({ timeout: 15_000 });
+      await expect(panel.getByRole("status").filter({ hasText: "tidak dapat diperiksa saat ini" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Coba lagi" })).toBeVisible();
+      await expect(stopped).toHaveCount(0);
+      await expect(siap).toHaveCount(0);
+      expect((await panel.innerText()).toLowerCase()).not.toContain("menyala");
+      await shotEl(panel, "p115-3-panel-tidak-terbaca");
+      await p.unroute(`**/api/v1/conversations/${idA}/follow-up`);
+
+      // RB-2 (putaran 2): muat ulang GAGAL padahal panel sudah memuat keadaan bersih ⇒ panel TIDAK boleh terus menulis "tidak ada yang menyala" dan "Siap" (keadaan sebenarnya tidak diketahui). Di sini kill switch chat
+      // dinyalakan di server (lewat jalur nyata) SEMENTARA jaringan ke status putus; sesudah jaringan pulih, "Coba lagi" memuat keadaan sebenarnya.
+      await reload();
+      await expect(siap).toBeVisible({ timeout: 15_000 });
+      await expect(panel.getByText(/tidak ada yang menyala untuk follow-up chat ini saat status dimuat/)).toBeVisible();
+      await setKillApi(levels[3], true);
+      await p.route(`**/api/v1/conversations/${idA}/follow-up`, (route) => route.abort("connectionreset"));
+      await reload();
+      await expect(panel.getByRole("alert").filter({ hasText: "Koneksi terputus. Status follow-up belum dimuat." })).toBeVisible({ timeout: 15_000 });
+      await expect(panel.getByText(/Kill switch: tidak dapat diperiksa karena status gagal dimuat ulang/)).toBeVisible();
+      await expect(panel.getByText("Siap, kill switch tidak dapat diperiksa")).toBeVisible();
+      await expect(panel.getByText(/tidak ada yang menyala/)).toHaveCount(0); // keadaan lama TIDAK dinyatakan pasti: bukan "bersih"
+      await expect(siap).toHaveCount(0);
+      await expect(stopped).toHaveCount(0); // dan bukan "dihentikan" pula: keadaannya tidak diketahui
+      expect((await panel.innerText()).toLowerCase()).not.toContain("menyala");
+      await expect(panel.getByRole("button", { name: "Coba lagi" })).toHaveCount(1); // satu tombol (milik galat muat), bukan dua berdampingan
+      await fitsAtBothWidths(p, panel, "panel saat muat ulang gagal");
+      await shotEl(panel, "p115-3-panel-muat-ulang-gagal");
+      await p.unroute(`**/api/v1/conversations/${idA}/follow-up`);
+      await panel.getByRole("button", { name: "Coba lagi" }).click();
+      await expect(stopped).toBeVisible({ timeout: 15_000 });
+      await expect(panel.getByText("Siap, tetapi ditahan kill switch")).toBeVisible();
+      await expect(panel.getByText(/tidak dapat diperiksa karena status gagal dimuat ulang/)).toHaveCount(0);
+      await expect(panel.getByRole("alert").filter({ hasText: "Koneksi terputus" })).toHaveCount(0);
+    } finally {
+      await releaseAll();
+      await a.ctx.close();
+      await k.ctx.close();
+    }
+    expect(await q("select 1 from kill_switches where engaged and reason = $1", [KILL_REASON]), "kill switch milik skenario ini sudah dilepas semua").toHaveLength(0);
   });
 
   test("4) audit: aksi follow-up tercatat tanpa isi chat, nama, nomor, maupun isi teks follow-up", async () => {
