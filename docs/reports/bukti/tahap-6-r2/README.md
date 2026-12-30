@@ -27,7 +27,7 @@ Bukti mentah per perintah (keluaran Vitest/Playwright lengkap, skrip bantu, hasi
 | **P110-3** (`@tahap-4`) | 8 (pipeline `tahap4-p110-3-batch-ditutup-saat-komit`) | **8 dari 8 lulus (tes penjaga: kode sudah benar)**; jangan ditulis "gagal di `main`" | 8 dari 8 lulus | Bukti tes bekerja = gagal saat baris dicabut (bagian 3) |
 | **P108-5** (`@tahap-6`) | 13 (integrasi `tahap6-followup-p108-5-riwayat-kill-switch-komit`) | **13 dari 13 lulus (tes penjaga)** | 13 dari 13 lulus | idem |
 
-Jumlah tes baru per tag (dihitung dari keluaran JSON Vitest dengan aturan `scripts/test-tag-report.mjs`: tag `@tahap-N` pada gabungan judul `describe` dan `it`): **`@tahap-4` +96 Vitest** (88 + 8); **`@tahap-6` +52 Vitest** (32 + 7 + 13) **dan +2 Playwright** (skenario 2d dan 3b; asersi tambahan di skenario 2 tidak menambah hitungan). Total baseline sesudah PR ini diisi dari `npm run test:report` dan E2E penuh oleh pemilik PR (tidak ditulis di sini).
+Jumlah tes baru per tag (dihitung dari keluaran JSON Vitest dengan aturan `scripts/test-tag-report.mjs`: tag `@tahap-N` pada gabungan judul `describe` dan `it`): **`@tahap-4` +96 Vitest** (88 + 8); **`@tahap-6` +52 Vitest** (32 + 7 + 13) **dan +2 Playwright** (skenario 2d dan 3b; asersi tambahan di skenario 2 tidak menambah hitungan). Total sesudah PR ini (dari `npm run test:report` dan E2E penuh, 30 Des 2026; `tests/baseline-counts.json` dinaikkan persis ke angka ini): `@tahap-4` Vitest **1715** (sebelumnya 1619); `@tahap-6` Vitest **1469** (1417) dan Playwright **19** (17); tag lain tidak berubah. Seluruh Vitest 3.712 dari 3.712 lulus; E2E penuh 41 dari 41 lulus.
 
 ## 3. Pencabutan sementara dan mutasi
 
