@@ -1,0 +1,5 @@
+# Pengecualian SATU temuan, persis (commit:berkas:aturan:baris) — bukan allowlist luas.
+# False positive: frasa "token ... `finish_reason=length`" (P17, rencana uji Gate 4 revisi 8) dibaca aturan generic-api-key
+# sebagai pasangan kunci=nilai; isinya penjelasan teknis, bukan rahasia. Kalimat sudah diformulasikan ulang pada commit
+# berikutnya; entri ini hanya ada karena commit lama tak boleh ditulis ulang (AGENTS.md §2: tanpa force push / ubah riwayat).
+78977c1eb715648b8ed77a90ff4f1948b19aa4fe:docs/tahap-4/rencana-uji-nyata-gate-4.md:generic-api-key:184
