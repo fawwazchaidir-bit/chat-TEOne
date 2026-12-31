@@ -123,6 +123,8 @@ Tag yang dibuat   : tahap-4-diterima-terbatas → e8bf5b1, dibuat pemilik lewat 
 Backup titik-kembali: belum
 ```
 
+**Pembaruan 31 Des 2026 (formulir di atas tidak diubah):** backup titik-kembali **sudah dibuat**, yaitu set `20261231T043227Z` (staging `e8bf5b1`, 23 migrasi, diambil sebelum migrasi Tahap 6), disimpan di folder terpisah di luar VPS. Dump database dapat dipulihkan di database terisolasi; media belum terbukti. Set ini memotret keadaan 31 Des, bukan hari keputusan gate. Bukti dan batasnya: `docs/reports/bukti/deploy-staging-2026-12-31.md`. Penilaian = auditor.
+
 **Arti keputusan ini**
 - Tahap 4 **bukan** lulus atau diterima penuh. Belum ada CCP yang terbukti nyata penuh, dan CCP 4.3 (set uji D-21) belum dapat diuji.
 - Tetap wajib menurut D-50: butir (2) uji keselamatan nyata sebelum follow-up Tahap 6 dinyalakan di staging; butir (3) uji logika AI sebelum keputusan GO dan sebelum AI menyala di nomor production mana pun.

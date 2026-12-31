@@ -51,6 +51,8 @@ Tag yang dibuat    : tahap-5-diterima-terbatas → e8bf5b1 (memuat #79, G5-06 #9
 Backup titik-kembali: belum
 ```
 
+**Pembaruan 31 Des 2026 (formulir di atas tidak diubah):** backup titik-kembali **sudah dibuat**, yaitu set `20261231T043227Z` (staging `e8bf5b1`, 23 migrasi, diambil sebelum migrasi Tahap 6), disimpan di folder terpisah di luar VPS. Dump database dapat dipulihkan di database terisolasi; media belum terbukti. Set ini memotret keadaan 31 Des, bukan hari keputusan gate. Bukti dan batasnya: `docs/reports/bukti/deploy-staging-2026-12-31.md`. Penilaian = auditor.
+
 ## 1. Pemeriksaan yang dijalankan auditor dan hasil aktual
 
 | Pemeriksaan | Perintah | Hasil aktual |
