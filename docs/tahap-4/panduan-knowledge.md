@@ -1,16 +1,16 @@
 # Panduan Knowledge (Tahap 4, butir 5)
 
-Untuk pengguna dengan izin **Kelola knowledge** (`knowledge.manage`) dan/atau **Terbitkan knowledge** (`knowledge.publish`). Fitur di balik flag `ai_agents`. **AI belum membaca knowledge** — pemakaian oleh agent menyusul (Minggu 3).
+Untuk pengguna dengan izin **Kelola knowledge** (`knowledge.manage`) dan/atau **Terbitkan knowledge** (`knowledge.publish`). Fitur di balik flag `ai_agents`. Banner di halaman ini mengikuti flag `ai_answers` dari server (ADR-0052): bila **mati**, **AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan** dan knowledge tidak dibaca AI untuk pelanggan; bila **menyala**, hanya sumber yang memenuhi syarat di bawah yang dibaca, dan itu **bukan bukti** bahwa AI menjawab di sebuah chat.
 
 ## Apa itu knowledge, dan apa yang BUKAN
 - Materi tidak terstruktur: profil lembaga, informasi bisnis, panduan umum. Format: **teks langsung, TXT (UTF-8), PDF berbasis teks, DOCX**.
-- **Bukan** sumber harga, jadwal, cut-off, DP, atau link pendaftaran. Itu hanya dari **Kartu Program** dan **Jadwal Aktif** (D-25). Jangan menaruh angka harga/jadwal di knowledge untuk "berjaga-jaga": AI tidak boleh memakainya sebagai sumber fakta tersebut.
+- **Bukan** sumber harga, jadwal, cut-off, DP, atau link pendaftaran. Itu hanya dari **Jadwal Aktif** (D-25). Jangan menaruh angka harga/jadwal di knowledge untuk "berjaga-jaga": AI tidak boleh memakainya sebagai sumber fakta tersebut.
 - **Jangan unggah** data pelanggan, nomor telepon, atau rahasia (kata sandi, token). Belum ada pemindaian otomatis.
 
 ## Dua jenis
 - **Shared**: tidak otomatis berlaku untuk semua agent. Anda harus mencentang agent yang **diizinkan** (perlu izin Terbitkan).
 - **Khusus agent**: hanya dipakai agent pemiliknya.
-Agent baru boleh membaca sebuah sumber bila **dua-duanya setuju**: sumber mengizinkan agent **dan** versi agent itu memilih sumber (pilihan di versi agent dibuat pada butir berikutnya).
+Agent baru boleh membaca sebuah sumber bila **dua-duanya setuju**: sumber mengizinkan agent **dan** versi agent itu memilih sumber (pilihan sumber dilakukan pada versi agent di halaman AI Agents).
 
 ## Status
 | Status | Arti |

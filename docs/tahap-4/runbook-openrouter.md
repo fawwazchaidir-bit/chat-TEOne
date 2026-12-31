@@ -1,6 +1,6 @@
 # Runbook operator — menyalakan dan menguji provider OpenRouter (staging)
 
-Untuk operator TE One. **Kunci API tidak pernah dikirim ke developer/AI, tidak ditulis di repository, chat, issue, atau screenshot.** Langkah ini hanya menyalakan *adapter*; agent belum menjawab pelanggan (Minggu 3). Latar: `docs/adr/0018-…`.
+Untuk operator TE One. **Kunci API tidak pernah dikirim ke developer/AI, tidak ditulis di repository, chat, issue, atau screenshot.** Langkah ini hanya menyiapkan *adapter* provider. Apakah agent menjawab pelanggan ditentukan flag `ai_answers`, penempatan agent di channel, kill switch, dan status AI tiap chat (lihat banner halaman AI Agents). Latar: `docs/adr/0018-…`.
 
 ## Prasyarat (dinyatakan pemilik 30 Nov 2026 — periksa ulang sebelum mulai)
 - Akun OpenRouter aktif; **batas kredit USD 20** aktif; opsi **pemakaian data untuk pelatihan dan logging dimatikan** di pengaturan akun; **penguncian penyedia tidak dipakai**.

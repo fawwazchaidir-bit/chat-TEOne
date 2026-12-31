@@ -27,7 +27,7 @@ export const E2E_ENV = {
   META_ACCESS_TOKEN: "e2e-access-token-sintetis-0001",
   META_GRAPH_BASE_URL: `http://127.0.0.1:${E2E_GRAPH_PORT}`,
   META_HTTP_TIMEOUT_MS: "1500",
-  // G4I-11: provider AI = adapter OpenRouter sungguhan yang menembak MOCK lokal (tests/e2e/mock-graph-server.ts, port E2E_AI_PORT). Flag `ai_answers` tetap mati kecuali pada spec golden-g4-ai.spec.ts; semua hasil = SIMULASI, bukan model nyata.
+  // G4I-11: provider AI = adapter OpenRouter sungguhan yang menembak MOCK lokal (tests/e2e/mock-graph-server.ts, port E2E_AI_PORT). Flag `ai_answers` tetap mati kecuali pada spec golden-g4-ai.spec.ts dan (sementara, lalu dikembalikan) g4z-banner-ai-flag.spec.ts; semua hasil = SIMULASI, bukan model nyata.
   AI_PROVIDER: "openrouter",
   OPENROUTER_BASE_URL: `http://127.0.0.1:${E2E_AI_PORT}/v1`,
   OPENROUTER_API_KEY: E2E_AI_API_KEY,

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ESCALATION_REASONS, INTRO_DEFAULT, REASON_LABEL, eskalasiFromForm, eskalasiToForm, type AgentConfigV1, type EscalationReason } from "@/modules/ai-agents/config";
 import { Badge, NotAvailable } from "./ui";
+import { AiUsageNotice } from "./ai-usage-notice";
 import { Icon } from "./icons";
 import { Feedback, Notice, useAction, useApi } from "./client";
 
@@ -24,7 +25,7 @@ const fmt = (s: string) => new Date(s).toLocaleString("id-ID", { timeZone: "Asia
 const toForm = (c: AgentConfigV1) => ({ ...c, emojiText: c.emoji.diizinkan.join(" "), ...eskalasiToForm(c.eskalasi) });
 type Form = ReturnType<typeof toForm>;
 
-export function AiAgentsManager({ items, options, canView, canManage, canPublish, isProduction }: { items: Item[]; options: Options; canView: boolean; canManage: boolean; canPublish: boolean; isProduction: boolean }) {
+export function AiAgentsManager({ items, options, canView, canManage, canPublish, isProduction, aiAnswersOn }: { items: Item[]; options: Options; canView: boolean; canManage: boolean; canPublish: boolean; isProduction: boolean; aiAnswersOn: boolean }) {
   const a = useAction();
   const api = useApi();
   const [name, setName] = useState("");
@@ -64,9 +65,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
 
   return (
     <>
-      <div className="notice info" role="status">
-        <strong>Agent belum menjawab pelanggan</strong> (<Badge kind="na">Belum tersedia</Badge> — pipeline jawab dibuat pada Minggu 3). Halaman ini mengatur agent, sumber yang boleh dibaca, dan penempatannya. Sumber dibaca hanya bila <strong>dua pihak setuju</strong>: versi agent <em>memilih</em> sumber dan sumber <em>mengizinkan</em> agent. Harga, jadwal, dan link hanya dari Kartu Program/Jadwal Aktif.
-      </div>
+      <AiUsageNotice page="ai-agents" aiAnswersOn={aiAnswersOn} />
 
       <Feedback error={a.error} ok={a.ok} />
       {canManage && (
@@ -172,7 +171,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
                     <textarea id="cf-gerbang2" rows={2} maxLength={300} value={form.teksTanyaNamaKotaUlang} onChange={(e) => setF("teksTanyaNamaKotaUlang", e.target.value)} />
                     <p className="small muted">Wajib terisi untuk diterbitkan: satu baris, berupa pertanyaan, tanpa angka, tautan, nominal, email, atau janji waktu. Dikecualikan dari batas gaya model tetapi tetap melewati penjaga akhir dan semua pemeriksaan sebelum kirim. Setelah 2 permintaan tanpa jawaban, pelanggan dijawab dengan sapaan &quot;Bapak/Ibu&quot;. Kosong = gerbang tidak aktif (versi lama). Pelanggan lama (riwayat &gt; 30 hari) tidak terkena gerbang.</p>
                   </Section>
-                  <Section id="ag-spec" icon="file" title="Agent Spec" sub="Instruksi perilaku agent. Fakta program (harga, jadwal, link) tidak ditulis di sini — hanya dari Kartu Program/Jadwal Aktif.">
+                  <Section id="ag-spec" icon="file" title="Agent Spec" sub="Instruksi perilaku agent. Fakta program (harga, jadwal, link) tidak ditulis di sini — hanya dari Jadwal Aktif (D-25).">
                     <label htmlFor="cf-instruksi">Instruksi</label>
                     <textarea id="cf-instruksi" rows={14} className="mono" value={form.instruksi} maxLength={20000} onChange={(e) => setF("instruksi", e.target.value)} />
                     <p className="small muted">Agent <strong>tidak boleh</strong> diinstruksikan menyangkal bahwa ia AI atau mengaku manusia (D-10); pertanyaan langsung &quot;ini bot?&quot; → eskalasi <code className="mono">tanya_identitas</code>.</p>
@@ -206,7 +205,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
               ) : <div className="section"><div className="sb"><p className="muted">Tidak ada konfigurasi untuk ditampilkan.</p></div></div>}
 
               {detail.draft && canManage && (
-                <Section id="ag-sumber" icon="book" title={`Sumber yang dipilih agent ini (draft v${detail.draft.versionNo})`} sub="Dibaca hanya bila sumber juga mengizinkan agent ini (diatur di Kartu Program / Knowledge) dan sumbernya aktif. Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.">
+                <Section id="ag-sumber" icon="book" title={`Sumber yang dipilih agent ini (draft v${detail.draft.versionNo})`} sub="Dibaca hanya bila sumber juga mengizinkan agent ini (Knowledge: diatur di halaman Knowledge; Kartu Program: izin kartu belum punya kontrol di halaman Kartu Program dan hanya diatur operator lewat API) dan sumbernya aktif. Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.">
                   <h3 style={{ marginTop: ".6rem" }}>Kartu Program</h3>
                   <div className="src-list">
                     {options.cards.length === 0 && <p className="small muted">Belum ada Kartu Program.</p>}

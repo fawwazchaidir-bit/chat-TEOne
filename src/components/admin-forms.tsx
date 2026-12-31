@@ -343,7 +343,7 @@ export function KillSwitchPanel({ items, channels, features }: { items: KS[]; ch
       <form className="card" onSubmit={(e) => { e.preventDefault(); toggle({ type: "chat", ref: chat.trim() }, true); setChat(""); }}>
         <label htmlFor="ks-c">Hentikan otomatisasi untuk satu chat (ID chat)</label>
         <div className="row"><input id="ks-c" required value={chat} onChange={(e) => setChat(e.target.value)} /><button className="danger auto" type="submit" disabled={a.pending}>Hentikan chat ini</button></div>
-        <p className="small muted">Belum ada chat di Tahap 1; ID chat bersifat opak dan akan dipakai setelah Tahap 2–3.</p>
+        <p className="small muted">ID chat bersifat opak dan tidak tampil di layar inbox; ID terlihat di alamat halaman bila chat dibuka dari tautan “Buka chat” di Pipeline (bila fitur Pipeline menyala); bila fitur itu mati, ID chat hanya tersedia lewat API.</p>
       </form>
     </div>
   );

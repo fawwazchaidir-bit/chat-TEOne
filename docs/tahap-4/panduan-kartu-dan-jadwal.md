@@ -1,13 +1,13 @@
 # Panduan: memasukkan Kartu Program dan JADWAL AKTIF (staging)
 
-> Fitur di balik flag `ai_agents` (Super Admin menyalakannya di **Kill switch & flag**) dan izin **Kelola Kartu Program** / **Terbitkan Kartu Program** (cakupan semua channel). **AI belum memakai data ini** — hasil di sini hanya menyiapkan sumber yang kelak boleh dipakai.
+> Fitur di balik flag `ai_agents` (Super Admin menyalakannya di **Kill switch & flag**) dan izin **Kelola Kartu Program** / **Terbitkan Kartu Program** (cakupan semua channel). Banner di tiap halaman mengikuti flag `ai_answers` dari server (ADR-0052): bila **mati**, **AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan**; bila **menyala**, banner menjelaskan syarat sumber dipakai AI (terbit/aktif, dua pihak setuju) dan **bukan bukti** bahwa AI menjawab di sebuah chat.
 
 ## 1. Jadwal Aktif (menu *Jadwal Aktif*)
 1. Klik **Unduh template** → isi di spreadsheet (judul kolom jangan diubah) → salin seluruh isi, tempel ke kotak **Isi CSV** (atau pilih berkas `.csv`). Koma, titik koma, atau tab dikenali otomatis.
 2. Klik **Periksa (tidak menyimpan)**. Setiap baris diberi hasil **Diterima/Ditolak** beserta alasannya. Sistem **tidak menebak**: cut-off harus `2027-01-15 23:59 WIB`, Status hanya Buka/Tutup/Penuh/Belum ada jadwal, link harus https dan bukan halaman utama situs. Sel `[ISI]`, kosong, atau `-` dianggap **tidak ada** (bukan nilai).
 3. Perbaiki baris yang ditolak lalu periksa ulang. Bila ada baris ditolak, **tidak ada yang diterapkan** kecuali Anda mencentang *terapkan hanya baris yang diterima*.
 4. Klik **Terapkan impor** → baris masuk sebagai **Draft**. Draft **tidak pernah ditawarkan**.
-5. Pemegang izin **Terbitkan**: centang baris → **Terbitkan terpilih**. Hanya baris **Terbit** yang kelak boleh dipakai AI.
+5. Pemegang izin **Terbitkan**: centang baris → **Terbitkan terpilih**. Hanya baris **Terbit** dengan status efektif *Terbuka* yang boleh ditawarkan AI (bila fitur Jawaban AI menyala dan chat memenuhi syaratnya).
 
 **Status efektif dihitung sistem**, bukan diisi: *Terbuka* hanya bila Status = Buka **dan** cut-off belum lewat (WIB). **Tepat pada menit cut-off, batch sudah tutup** (cut-off 23:59 berarti tutup pukul 23:59:00; isi `23:59:59` bila ingin sampai akhir menit — diputuskan pemilik 29 Nov 2026, D-27).
 
@@ -29,4 +29,4 @@ npm run db:import:j0-08 -- docs/tahap-4/data-j0-08 --apply   # terapkan semua se
 Folder berisi `kartu-*.md`, `agent-spec.md`, `informasi-bisnis.md`, dan (opsional) `jadwal-aktif.csv`. Satu galat → tidak ada yang diterapkan. Hasil: kartu draft, agent **Chelsea (CONTOH)** draft dengan teks Agent Spec sebagai sumber (**belum boleh dikirim ke model**), knowledge shared **Informasi Bisnis** draft, dan akses dua arah. *(Folder `docs/tahap-4/data-j0-08` berada di PR dokumen auditor; skrip bekerja dengan folder mana pun.)*
 
 ## 4. Belum tersedia
-UI agent dan knowledge (Minggu 2) · pemakaian oleh AI · penghapusan KODE dari kartu · pengiriman media flyer (hanya referensi teks) · notifikasi tinjau ulang.
+kontrol "kartu mengizinkan agent" di halaman Kartu Program (saat ini hanya lewat API oleh operator) · penghapusan KODE dari kartu · pengiriman media flyer (hanya referensi teks) · notifikasi tinjau ulang.

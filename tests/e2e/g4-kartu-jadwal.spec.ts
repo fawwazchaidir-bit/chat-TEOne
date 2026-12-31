@@ -1,6 +1,6 @@
 /**
  * Golden E2E Tahap 4 butir 3 — Kartu Program & Jadwal Aktif (SIMULASI): server produksi sungguhan + browser sungguhan + database sungguhan.
- * TIDAK ada Meta, TIDAK ada AI (AI belum memakai kartu/jadwal). Data sintetis "CONTOH". Hasil di sini tidak membuktikan perilaku dengan data nyata pemilik.
+ * TIDAK ada Meta, TIDAK ada AI: flag `ai_answers` MATI di spec ini, jadi banner Kartu Program dan Jadwal Aktif diasersi pada keadaan MATI (keadaan MENYALA diuji g4z-banner-ai-flag.spec.ts, ADR-0052). Data sintetis "CONTOH". Hasil di sini tidak membuktikan perilaku dengan data nyata pemilik.
  *
  * KETERGANTUNGAN URUTAN BERKAS (Playwright `workers: 1`; urutan alfabet): berkas ini mengasersi hitungan ABSOLUT tabel `program_cards` (0) dan `program_batches` (0 → 1) pada database E2E yang dipakai bersama.
  * Spec yang menyemai kartu/jadwal (golden-g4-ai.spec.ts, G4I-11) HARUS berjalan SESUDAH berkas ini dan seed-nya tidak dibersihkan; jangan mengganti nama spec penyemai menjadi nama yang berurutan lebih awal
@@ -50,7 +50,8 @@ test.describe("@tahap-4 G4-kartu (SIMULASI) impor kartu dan jadwal: pratinjau, p
     // ── kartu ──
     await page.goto("/kartu-program");
     await expect(page.getByRole("heading", { level: 1, name: "Kartu Program" })).toBeVisible();
-    await expect(page.getByText("belum dipakai AI")).toBeVisible(); // kejujuran: kartu belum dipakai AI
+    await expect(page.getByText("AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan")).toBeVisible(); // kejujuran: flag ai_answers MATI di spec ini (ADR-0052; sebelumnya "belum dipakai AI")
+    await expect(page.getByText("Fitur Jawaban AI menyala")).toHaveCount(0);
     await page.getByLabel("Isi kartu (tempel atau pilih berkas)").fill(CARD);
     await page.getByRole("button", { name: "Periksa (tidak menyimpan)" }).click();
     await expect(page.getByText("Pratinjau: Kartu baru (disimpan sebagai draft)")).toBeVisible();
@@ -69,6 +70,7 @@ test.describe("@tahap-4 G4-kartu (SIMULASI) impor kartu dan jadwal: pratinjau, p
     await page.goto("/jadwal-aktif");
     await expect(page.getByRole("heading", { level: 1, name: "Jadwal Aktif" })).toBeVisible();
     await expect(page.locator("strong", { hasText: "Status efektif dihitung sistem" })).toBeVisible();
+    await expect(page.getByText("AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan")).toBeVisible(); // ADR-0052: banner Jadwal Aktif juga mengikuti flag (MATI di spec ini; sebelumnya tidak diasersi)
     await page.getByLabel("Isi CSV (tempel atau pilih berkas)").fill(`${HEADER}\n${GOOD}\n${BAD}\n`);
     await page.getByRole("button", { name: "Periksa (tidak menyimpan)" }).click();
     await expect(page.getByText("Diterima 1 · ditolak 1")).toBeVisible();

@@ -1,6 +1,6 @@
 /**
  * Golden E2E Tahap 4 butir 5 — Knowledge (SIMULASI): server produksi sungguhan + browser sungguhan + database sungguhan.
- * TIDAK ada Meta, TIDAK ada AI (AI belum membaca knowledge). Data sintetis "CONTOH". Tidak membuktikan perilaku dengan dokumen nyata pemilik.
+ * TIDAK ada Meta, TIDAK ada AI: flag `ai_answers` MATI di spec ini, jadi banner halaman diasersi pada keadaan MATI (keadaan MENYALA diuji g4z-banner-ai-flag.spec.ts, ADR-0052). Data sintetis "CONTOH". Tidak membuktikan perilaku dengan dokumen nyata pemilik.
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -32,7 +32,8 @@ test.describe("@tahap-4 G4-knowledge (SIMULASI) teks, berkas, penolakan berkas r
     await login(page, fx.kartu);
     await page.getByRole("link", { name: "Knowledge", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
-    await expect(page.getByText("Knowledge belum dipakai AI")).toBeVisible(); // kejujuran: belum dipakai AI
+    await expect(page.getByText("AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan")).toBeVisible(); // kejujuran: flag ai_answers MATI di spec ini (ADR-0052; sebelumnya "Knowledge belum dipakai AI")
+    await expect(page.getByText("Fitur Jawaban AI menyala")).toHaveCount(0);
 
     // teks langsung
     await page.getByLabel("Judul").first().fill("CONTOH E2E Panduan");
