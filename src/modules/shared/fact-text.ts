@@ -462,16 +462,32 @@ export function containsRegistrationOpenClaim(raw: string): boolean {
 // ───────────────────────────── Kode batch pada pernyataan buka (P104-1; P110-1) ─────────────────────────────
 /** Kata label yang lazim mendahului kode batch ("batch B-1", "gelombang 2"). */
 const BATCH_LABEL = String.raw`(?:batch|gelombang|angkatan|kloter|periode|kelas)`;
-/** Kata penutupan yang MENANDAI kode batch yang disebut justru sudah tutup ("B-1 sudah ditutup", "tutup untuk batch B-1"). */
-const CLOSED_WORD = String.raw`(?:ditutup|tutup|penuh|berakhir|selesai|habis|usai|lewat|terlewat|kedaluwarsa|kadaluarsa|dihentikan)`;
+/**
+ * Kata penutupan yang MENANDAI kode batch yang disebut justru sudah tutup ("B-1 sudah ditutup", "tutup untuk batch B-1").
+ * P110-2 (Tahap 6 R2): "full" (kata serapan: "Batch 17 sudah full") ditambahkan sebagai padanan "penuh". Kata ini dinilai KETAT pada sisa klausanya (`STRICT_TAIL_WORDS`) karena lazim membuka frasa lain
+ * ("full day", "full online", "full booked"); sebagai judul tanpa kata perfek ("Batch 17.\nFull, …") ia TIDAK ditambahkan ke `TITLE_CLOSE_WORDS` (default menahan).
+ */
+const CLOSED_WORDS = ["ditutup", "tutup", "penuh", "full", "berakhir", "selesai", "habis", "usai", "lewat", "terlewat", "kedaluwarsa", "kadaluarsa", "dihentikan"] as const;
+const CLOSED_WORD = String.raw`(?:${CLOSED_WORDS.join("|")})`;
 /** Kata kerja perfek yang tepat mendahului kata penutupan ("sudah ditutup"): penutupan itu SUDAH terjadi. Tanpa kata ini ("tutup", "penuh") kalimat bisa berarti rencana ("tutup malam ini"). */
 const CLOSED_PERFECT = String.raw`(?:sudah|telah|sdh|kini)`;
 /** Pembungkus format WhatsApp/kutip/kurung di sekitar kode dan butir daftar: "*17*", `"17"`, "[17]", "(17)" (P110-1, R3). */
 const OPEN_WRAP = String.raw`[*_~"'“‘\[(]*`;
 const CLOSE_WRAP = String.raw`[*_~"'”’\])]*`;
-const CLOSED_AFTER_RE = new RegExp(String.raw`^[\s,:;()*_~"'”’\]-]*(?:(${CLOSED_PERFECT})\s+)?(${CLOSED_WORD})\b`, "iu");
+/**
+ * P110-2: kata subjek yang boleh DISISIPKAN antara kode dan kata penutupan ("Batch 17 pendaftarannya sudah ditutup", "Batch 17 kuotanya penuh"). Daftar yang sama dengan kata subjek yang sudah dianggap inert di awalan klausa
+ * (`LEAD_WORD_RE`). Kata lain ("yang pendaftarannya …", "pesertanya …") TIDAK dikenali ⇒ ditahan; menambah kata sisipan = menambah celah.
+ */
+const CLOSED_SUBJECT = String.raw`(?:pendaftaran|registrasi|kuota|kursi|slot|seat)(?:nya)?`;
+const CLOSED_AFTER_RE = new RegExp(String.raw`^[\s,:;()*_~"'”’\]-]*(?:${CLOSED_SUBJECT}\s+)?(?:(${CLOSED_PERFECT})\s+)?(${CLOSED_WORD})\b`, "iu");
 const CLOSED_BEFORE_RE = new RegExp(String.raw`\b${CLOSED_WORD}\s+(?:untuk\s+|pada\s+|di\s+)?(?:${BATCH_LABEL}\s+)?(?:ke[\s-]*)?$`, "iu");
-const CLOSED_WORD_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])${CLOSED_WORD}(?![\p{L}\p{N}])`, "iu");
+/**
+ * Kata penutupan pada SUFIKS JUDUL ("Batch 17 - penuh"; `isCodeTitle`): semua kata penutupan KECUALI "full". Pada sufiks judul "full" lazim membuka frasa lain ("- Full Day", "(Full Online)", "- Full Booked", "- Online Full",
+ * "- Full House", "(Full 2 hari)", "- hampir full"), jadi hanya "full" yang berdiri SENDIRI sebagai seluruh sufiks ("- Full", "(Full)"; `TITLE_BARE_FULL_RE`) yang menggugurkan judul (paritas dengan "- Penuh"); sufiks lain yang memuat
+ * "full" tetap judul ⇒ kalimat berikutnya yang menyatakan buka tetap ditahan (P110-2 putaran 2, RA-2; default menahan).
+ */
+const TITLE_CLOSED_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${CLOSED_WORDS.filter((w) => w !== "full").join("|")})(?![\p{L}\p{N}])`, "iu");
+const TITLE_BARE_FULL_RE = /^(?:\s*\(\s*full\s*\)|\s+[-–—]\s+full)$/iu;
 const escapeRx = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -493,6 +509,47 @@ const LIST_TAIL_ITEM = String.raw`${OPEN_WRAP}${ITEM_KE}(?=[\p{L}\p{N}.-]{0,25}?
 const LIST_TAIL_RE = new RegExp(String.raw`^(?:${LIST_SEP}${LIST_TAIL_ITEM})*`, "u");
 /** "no." / "nr." tepat sebelum kode: titiknya dilepas agar tidak dibaca akhir kalimat oleh `splitSentences`. */
 const NO_DOT_RE = /(?<![\p{L}\p{N}])(no|nr)\.(?=\s*\(?[\p{L}\p{N}])/giu;
+
+/**
+ * P110-2: "Batch 20, 17 Januari 2027, masih dibuka." — butir daftar TERAKHIR yang (i) didahului KOMA dari butir sebelumnya, (ii) berupa angka hari 1–31, dan (iii) disusul nama bulan (`MONTH_ALT`) adalah
+ * TANGGAL, bukan kode batch 17. Hanya pemisah KOMA: "Batch 20 dan 17 Januari", "20 & 17 Januari", "20/17 Januari", "20, dan 17 Januari" tetap dibaca daftar kode (ditahan); angka tepat sesudah label
+ * ("Batch 17 Januari 2027") tetap KODE. Tanpa tahun pun dianggap tanggal ("Batch 20, 17 Januari, masih dibuka."): penjaga tanggal (`checkFacts`) tetap memeriksa tanggalnya. Hari di luar 1–31 ("32 Januari")
+ * tetap kode. Tanggal numerik ("17/01/2027") dan rentang ("17-19 Januari") tidak dikenali (batas jujur ADR-0044 §10.4).
+ */
+const DATE_DAY_HEAD_RE = new RegExp(String.raw`,\s*${OPEN_WRAP}(?:0?[1-9]|[12]\d|3[01])${CLOSE_WRAP}$`, "u");
+const DATE_MONTH_TAIL_RE = new RegExp(String.raw`^\s+(?:${MONTH_ALT})(?![a-z])`, "iu");
+/** Butir TERAKHIR kecocokan kode `m` pada kalimat `s` hanyalah angka hari sebuah tanggal ("Batch 20, 17 Januari"). Irisan 40 karakter terakhir kecocokan membatasi biaya regex. */
+const isDateDay = (s: string, m: RegExpMatchArray): boolean =>
+  DATE_DAY_HEAD_RE.test(m[0].slice(-40)) && DATE_MONTH_TAIL_RE.test(s.slice((m.index ?? 0) + m[0].length));
+/** Satu sebutan kode pada kalimat: posisi awal dan akhir (eksklusif). */
+type Mention = { at: number; end: number };
+/**
+ * Sebutan kode `re` pada `s`, TANPA butir terakhir yang hanyalah angka hari tanggal. Awalan `re` serakah (label + SELURUH butir daftar sebelum kode), jadi pada "Batch 17, 17 Januari" kecocokan = "Batch 17, 17": butir terakhir (17 = hari)
+ * dilepas, tetapi sisa kecocokan ("Batch 17") DINILAI ULANG dengan pola yang sama; bila sisa itu masih menyebut kode, kode itu TETAP disebut (P110-2 putaran 2, RA-1: hari yang kebetulan sama dengan kode tidak boleh menelan sebutan kode yang
+ * sebenarnya, di kedua arah: kode tutup dan kode yang boleh ditawarkan). Sisa yang tidak menyebut kode ("Batch 20, 17 Januari" untuk kode 17) = tidak ada sebutan.
+ */
+function codeMentions(s: string, re: RegExp): Mention[] {
+  const out: Mention[] = [];
+  for (const m of s.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (!isDateDay(s, m)) { out.push({ at, end: at + m[0].length }); continue; }
+    const head = m[0].slice(0, m[0].lastIndexOf(",")); // `DATE_DAY_HEAD_RE` menjamin koma TERAKHIR = koma sebelum angka hari
+    for (const h of head.matchAll(re)) out.push({ at: at + (h.index ?? 0), end: at + (h.index ?? 0) + h[0].length });
+  }
+  return out;
+}
+/** Ada sebutan kode pada `s` yang BUKAN angka hari tanggal. */
+const mentionsCode = (s: string, re: RegExp): boolean => codeMentions(s, re).length > 0;
+
+/**
+ * P110-2 (penjaga TANGGAL, `output-guard.ts` → `checkFacts`): "Batch 20, 17 Januari 2027" — `DAYLIST` membaca "20, 17 Januari" sebagai hari 20 DAN 17, jadi penjaga tanggal menahan kalimat yang benar sebelum penjaga batch dinilai.
+ * Awalan "<label> <kode 1–3 digit>," yang LANGSUNG disusul "<hari> <bulan>" dilepas HANYA untuk penilaian tanggal; "17 Januari 2027" tetap diperiksa terhadap jadwal (tanggal yang salah tetap ditahan).
+ * Label HANYA batch|gelombang|angkatan|kloter (P110-2 putaran 2, RA-3): "periode"/"kelas" TIDAK dilepas, karena "Periode 15, 17 Januari" / "Kelas 16, 17 Januari" hampir pasti daftar HARI (15 dan 17), bukan kode.
+ * Daftar hari ("Batch 20, 21, 22 Januari"), "dan/&/-", rentang, kode huruf, dan awalan selain keempat label itu TIDAK terpengaruh. `datesIn` (penjaga fabrikasi set uji) dan `dateClaimsIn` tidak diubah.
+ * BATAS JUJUR: pada keempat label itu, angka N yang SEBENARNYA hari ("Batch 16, 17 Januari" = hari 16 dan 17) tidak divalidasi; hanya tanggal sesudah koma yang diperiksa terhadap jadwal.
+ */
+const BATCH_CODE_BEFORE_DATE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:batch|gelombang|angkatan|kloter)\s+(?:${BATCH_NO})?\d{1,3}\s*,\s*(?=\d{1,2}\s*(?:${MONTH_ALT})(?![a-z]))`, "giu");
+export const withoutBatchCodeBeforeDate = (text: string): string => text.replace(BATCH_CODE_BEFORE_DATE_RE, " ");
 
 /**
  * Pola yang mengenali SATU kode batch pada teks bebas: huruf/angka kode dicocokkan tanpa membedakan huruf besar/kecil dan dengan pemisah longgar ("B-1" = "B1" = "B 1" = "b.1"), dibatasi
@@ -588,7 +645,9 @@ function closeMarkAt(rest: string): CloseMark | null {
   if (!m) return null;
   return { perfect: m[1] !== undefined, word: m[2]!.toLowerCase(), clause: clauseOf(rest.slice(m[0].length)) };
 }
-const markHolds = (k: CloseMark): boolean => (k.perfect ? !FUTURE_CLEAR_RE.test(k.clause) : onlyQualifications(k.clause));
+/** P110-2: kata serapan yang lazim membuka frasa lain ("full day/online/booked"): sisa klausanya selalu dinilai ketat (aturan (b): kosong atau kualifikasi lampau), juga pada bentuk perfek ("sudah full day" bukan penanda). */
+const STRICT_TAIL_WORDS: ReadonlySet<string> = new Set(["full"]);
+const markHolds = (k: CloseMark): boolean => (k.perfect && !STRICT_TAIL_WORDS.has(k.word) ? !FUTURE_CLEAR_RE.test(k.clause) : onlyQualifications(k.clause));
 
 /** Awal KALIMAT berikutnya (penautan judul) diawali penanda tutup yang berlaku: dengan kata perfek, atau tanpa kata perfek hanya "ditutup/tutup/penuh/berakhir" dan sisa klausa lolos aturan (b) (R4). */
 function closesAtSentenceStart(sentence: string): boolean {
@@ -654,9 +713,8 @@ function closesBefore(s: string, at: number, afterList: string): boolean {
  * "Malam ini batch 17 tutup, ..." ditahan. "akan/segera ditutup" tepat sesudah kode tidak pernah menjadi penanda (kata penutupan tidak berada tepat sesudah kode).
  */
 function mentionedWithoutClosedMark(s: string, re: RegExp): boolean {
-  for (const m of s.matchAll(re)) {
-    const at = m.index ?? 0;
-    const rest = s.slice(at + m[0].length);
+  for (const { at, end } of codeMentions(s, re)) { // P110-2: "Batch 20, 17 Januari" — 17 adalah hari, bukan kode (tetapi "Batch 17, 17 Januari" tetap menyebut kode 17; `codeMentions`)
+    const rest = s.slice(end);
     const afterList = rest.slice(LIST_TAIL_RE.exec(rest)![0].length);
     if (closesBefore(s, at, afterList)) continue;
     let lead: string | undefined;
@@ -678,7 +736,7 @@ const TITLE_WORD_PREFIX_RE = /^\p{L}+\s*:\s*/u;
 const TITLE_SUFFIX_RE = /^(?:\s*\([^()]{1,30}\)|\s+[-–—]\s+\p{L}+(?:\s+\p{L}+)?)?$/u;
 /**
  * Kalimat HANYA berisi sebutan kode (judul: "Batch 17.", "*Batch 17*", "Batch nomor (17):", "Batch 20 dan 17", "Jadwal: Batch 17.", "Batch 17 - Bandung", "Batch 17 (CONTOH)"), tanpa kata lain.
- * Sufiks yang memuat kata penutupan ("Batch 17 - penuh") bukan judul. Kalimat biasa yang memuat kode bukan judul.
+ * Sufiks yang memuat kata penutupan ("Batch 17 - penuh") bukan judul; "full" hanya bila berdiri sendiri sebagai seluruh sufiks ("- Full", "(Full)"), sedangkan "- Full Day", "(Full Online)", "- hampir full" tetap judul (`TITLE_CLOSED_RE`). Kalimat biasa yang memuat kode bukan judul.
  */
 function isCodeTitle(sentence: string, re: RegExp): boolean {
   const core = sentence.replace(TITLE_LEAD_RE, "").replace(TITLE_WORD_PREFIX_RE, "").replace(TITLE_LEAD_RE, "").replace(TITLE_TRAIL_RE, "");
@@ -687,7 +745,7 @@ function isCodeTitle(sentence: string, re: RegExp): boolean {
   if (!m || m.index !== 0) return false;
   const rest = core.slice(m[0].length);
   const suffix = rest.slice(LIST_TAIL_RE.exec(rest)![0].length);
-  return TITLE_SUFFIX_RE.test(suffix) && !CLOSED_WORD_RE.test(suffix);
+  return TITLE_SUFFIX_RE.test(suffix) && !TITLE_CLOSED_RE.test(suffix) && !TITLE_BARE_FULL_RE.test(suffix);
 }
 
 /**
@@ -698,8 +756,12 @@ function isCodeTitle(sentence: string, re: RegExp): boolean {
  * kode tunduk pada aturan yang sama (`closesBefore`); (c) kalimat yang HANYA berisi sebutan kode (judul: "Batch 17.") disusul kalimat berpernyataan buka dianggap menyebut kode itu pada pernyataan buka tadi,
  * kecuali kalimat berikutnya menyebut kode itu sendiri atau diawali penanda tutup yang berlaku (`closesAtSentenceStart`). Kalimat biasa yang memuat kode ("Batch 17 berlangsung 20–22 Januari.") tidak menaut ke
  * kalimat berikutnya (batas jujur).
+ * P110-2 (Tahap 6 R2; kalimat BENAR yang ikut tertahan): (A) "full" ikut kata penutupan (sisa klausanya dinilai ketat, `STRICT_TAIL_WORDS`); (B) sisipan subjek ("pendaftarannya", "kuotanya", … enam kata, `CLOSED_SUBJECT`) antara kode
+ * dan kata penutupan; (C) butir daftar terakhir yang didahului KOMA, berupa angka hari 1–31, dan disusul nama bulan ("Batch 20, 17 Januari 2027") adalah tanggal, bukan kode (`isDateDay`); awalan daftar di depan hari itu TETAP dinilai
+ * ("Batch 17, 17 Januari" menyebut kode 17; `codeMentions`); (D) kalimat berikutnya yang hanya memuat angka hari tanggal tidak dianggap menyebut kode, jadi judul tetap menaut (`mentionsCode`); (A') "full" menggugurkan judul hanya bila
+ * berdiri sendiri sebagai seluruh sufiks ("- Full"), tidak pada "- Full Day"/"(Full Online)" (`TITLE_CLOSED_RE`). Semuanya hanya MENAMBAH pengenalan penanda; bentuk yang tidak dikenali tetap ditahan (default menahan).
  * Dipakai dua arah oleh `decideReply`: `codes` = kode batch program itu yang TIDAK boleh ditawarkan (sebutan ⇒ tahan), dan = kode batch yang boleh ditawarkan (sebutan ⇒ dibawa ke titik komit
- * untuk dihitung ulang). Heuristik; batasnya di ADR-0044 §6 dan §10.
+ * untuk dihitung ulang). Heuristik; batasnya di ADR-0044 §6 dan §10 (kalimat benar yang sengaja tetap ditahan: §10.4, butir R2/P110-2).
  */
 export function openClaimBatchMentions(raw: string, codes: readonly string[]): string[] {
   const sentences = splitSentences(raw.normalize("NFKC").replace(/[ \t]+/g, " ").replace(NO_DOT_RE, "$1"));
@@ -709,7 +771,7 @@ export function openClaimBatchMentions(raw: string, codes: readonly string[]): s
   for (const code of codes) {
     const re = batchCodeRe(code);
     if (!re) continue;
-    const hit = sentences.some((s, i) => isOpen[i] === true && (mentionedWithoutClosedMark(s, re) || (i > 0 && s.search(re) < 0 && isCodeTitle(sentences[i - 1]!, re) && !closesAtSentenceStart(s))));
+    const hit = sentences.some((s, i) => isOpen[i] === true && (mentionedWithoutClosedMark(s, re) || (i > 0 && !mentionsCode(s, re) && isCodeTitle(sentences[i - 1]!, re) && !closesAtSentenceStart(s))));
     if (hit && !found.includes(code)) found.push(code);
   }
   return found;

@@ -132,3 +132,28 @@ export async function getEngagedKillSwitches(channelIds: string[]) {
     .filter((r) => r.scopeType === "global" || r.scopeType === "feature" || (r.scopeType === "channel" && set.has(r.scopeRef)))
     .map((r) => ({ scopeType: r.scopeType, scopeRef: r.scopeRef, reason: r.reason, engagedAt: r.engagedAt?.toISOString() ?? null }));
 }
+
+/** Tingkat kill switch menurut basis data (`scope_type`), urut dari yang paling luas. */
+export const KILL_LEVELS = ["global", "channel", "feature", "chat"] as const;
+export type KillLevel = (typeof KILL_LEVELS)[number];
+/** Hasil pembacaan untuk TAMPILAN: terbaca (daftar tingkat yang sedang menyala) atau tidak terbaca. Tidak pernah memuat alasan, id, pelaku, atau waktu. */
+export type KillLevelsRead = { readable: true; levels: KillLevel[] } | { readable: false };
+
+/**
+ * PEMBACAAN UNTUK TAMPILAN (Tahap 6, P115-3; ADR-0051). HANYA MEMBACA dan BUKAN pemeriksaan keselamatan: hasilnya TIDAK boleh dipakai untuk memutuskan mengirim; penegaknya tetap `checkAutomation` dan `killSwitchSince`.
+ * Beda dengan `checkAutomation`: (1) mengembalikan SEMUA tingkat yang sedang menyala, bukan satu baris yang tidak tentu; (2) hanya memilih kolom `scope_type`, jadi alasan bebas dan id channel/chat tidak pernah keluar dari lapisan ini;
+ * (3) galat baca ⇒ `{ readable: false }` (keadaan tidak diketahui), BUKAN "diblokir" dan BUKAN "tidak menyala". Cakupan sama dengan `checkAutomation` (global; channel, fitur, dan chat bila diberikan). Hanya `engaged = true`
+ * (riwayat "pernah menyala" tidak ditampilkan).
+ */
+export async function readEngagedKillLevels(target: AutomationTarget, ex: Executor = getDb()): Promise<KillLevelsRead> {
+  try {
+    const clauses = [eq(killSwitches.scopeType, "global")];
+    const scoped = [["channel", target.channelId], ["feature", target.feature], ["chat", target.chatId]] as const;
+    for (const [type, ref] of scoped) if (ref) clauses.push(and(eq(killSwitches.scopeType, type), eq(killSwitches.scopeRef, ref))!);
+    const rows = await ex.select({ scopeType: killSwitches.scopeType }).from(killSwitches).where(and(eq(killSwitches.engaged, true), or(...clauses)));
+    const hit = new Set<string>(rows.map((r) => r.scopeType));
+    return { readable: true, levels: KILL_LEVELS.filter((l) => hit.has(l)) };
+  } catch {
+    return { readable: false };
+  }
+}

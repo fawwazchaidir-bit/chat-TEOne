@@ -263,11 +263,13 @@ describe("@tahap-6 struktur follow-up (statis): logika Meta hanya di whatsapp-ad
     expect(calls).toEqual([[fuFile("runner"), 1]]);
   });
 
-  it("kill switch hanya DIBACA oleh follow-up: modul follow-up tidak MENULIS tabel `kill_switches` (membaca lewat SQL pada sapuan runner diperbolehkan), tidak mengimpor penulis (`setKillSwitch`, `setChannelKillSwitch`, `engageKillSwitchBySystem`), dan `killSwitchSince` di modul kill-switch tidak berisi penulisan", () => {
+  it("kill switch hanya DIBACA oleh follow-up: modul follow-up tidak MENULIS tabel `kill_switches` (membaca lewat SQL pada sapuan runner diperbolehkan), tidak mengimpor penulis (`setKillSwitch`, `setChannelKillSwitch`, `engageKillSwitchBySystem`) — hanya `checkAutomation`, `killSwitchSince`, dan (sejak PR R2/P115-3, khusus pembaca TAMPILAN `readEngagedKillLevels`) — dan `killSwitchSince` di modul kill-switch tidak berisi penulisan", () => {
     const WRITE = /\.(insert|update|delete)\(\s*killSwitches\s*\)|\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(public"?\.)?"?kill_switches\b/i;
     for (const f of FU_FILES) {
       expect(code(f), `${f}: menulis tabel kill switch`).not.toMatch(WRITE);
-      for (const i of importsOf(f).filter((x) => x.spec.startsWith("@/modules/kill-switch"))) for (const n of i.names) expect(["checkAutomation", "killSwitchSince"], `${f}: ${n} dari kill-switch`).toContain(n);
+      const keKillSwitch = importsOf(f).filter((x) => (resolveSpec(f, x.spec) ?? "").startsWith("src/modules/kill-switch/")); // diselesaikan ke berkas (alias `@/…` DAN jalur relatif), bukan hanya awalan teks (R2B-3)
+      expect(keKillSwitch.filter((x) => x.kind === "dynamic"), `${f}: impor dinamis ke kill-switch (daftar nama tak dapat diperiksa)`).toEqual([]);
+      for (const i of keKillSwitch) for (const n of i.names) expect(["checkAutomation", "killSwitchSince", "readEngagedKillLevels"], `${f}: ${n} dari kill-switch`).toContain(n); // diubah di PR R2 (P115-3): + `readEngagedKillLevels` (pembaca tampilan; hanya membaca; dijaga tahap6-followup-kill-units.test.ts S1-S3)
     }
     expect(code(fuFile("runner")), "sapuan runner membaca kill_switches (bukan asersi hampa)").toMatch(/FROM kill_switches/);
     const ks = code("src/modules/kill-switch/index.ts");

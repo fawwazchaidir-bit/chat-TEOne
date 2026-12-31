@@ -9,6 +9,27 @@
 export const FOLLOW_UP_INBOX_FILTERS = ["terjadwal", "optout"] as const;
 export type FollowUpInboxFilter = (typeof FOLLOW_UP_INBOX_FILTERS)[number];
 
+/**
+ * Tingkat kill switch yang dapat menghentikan follow-up SATU chat (P115-3; ADR-0051). Kosakata sama dengan cakupan pada alasan batal `kill_switch:<cakupan>`. Urutan tetap: dari yang paling luas.
+ * Kill switch fitur lain (mis. balasan AI) TIDAK termasuk: ia tidak menghentikan follow-up (D-65).
+ */
+export const FOLLOW_UP_KILL_LEVELS = ["global", "channel", "fitur", "chat"] as const;
+export type FollowUpKillLevel = (typeof FOLLOW_UP_KILL_LEVELS)[number];
+
+/**
+ * Keadaan kill switch untuk follow-up chat ini, dibaca SERVER saat status dimuat (potret saat itu; bukan riwayat dan bukan bukti pengiriman):
+ *  - `tidak_menyala`: keempat tingkat terbaca dan tidak ada yang menyala;
+ *  - `menyala`: sedikitnya satu tingkat menyala (`levels` urut tetap; `levelLabels` sejajar dengannya);
+ *  - `tidak_terbaca`: pembacaan GAGAL. BUKAN "menyala" dan BUKAN "tidak menyala": keadaannya tidak diketahui.
+ * Data minimum: tanpa alasan bebas, id channel/chat, pelaku, atau waktu menyala. `label` = kalimat siap tampil (klien memakainya apa adanya).
+ */
+export type FollowUpKillStatusView = {
+  state: "tidak_menyala" | "menyala" | "tidak_terbaca";
+  levels: FollowUpKillLevel[];
+  levelLabels: string[];
+  label: string;
+};
+
 export type FollowUpStepStatus = "terjadwal" | "diproses" | "dikirim" | "selesai" | "dilewati" | "batal" | "gagal" | "belum_pasti";
 export type FollowUpScheduleStatus = "aktif" | "selesai" | "batal";
 
@@ -76,6 +97,8 @@ export type ConversationFollowUpView = {
   history: FollowUpScheduleView[];
   /** Cermin keputusan server untuk percakapan INI: `control` = boleh jeda dan opt-out manual (izin `followup.control` + akses percakapan). Server tetap memeriksa saat aksi. */
   can: { control: boolean };
+  /** Keadaan kill switch (global, channel, fitur `follow_up`, chat) saat status dimuat (P115-3). Panel tidak menulis "Siap" tanpa keterangan ini. */
+  killStatus: FollowUpKillStatusView;
   timezone: string;
 };
 
