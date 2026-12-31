@@ -12,7 +12,7 @@
  */
 import type { AgentConfigV1 } from "@/modules/ai-agents";
 import { formatCutoffWib } from "@/modules/program-cards";
-import { checkDateClaims, checkPlaceClaims, containsRegistrationOpenClaim, containsRequirementClaim, dateFactsFrom, openClaimBatchMentions, splitSentences } from "@/modules/shared/fact-text";
+import { checkDateClaims, checkPlaceClaims, containsRegistrationOpenClaim, containsRequirementClaim, dateFactsFrom, openClaimBatchMentions, splitSentences, withoutBatchCodeBeforeDate } from "@/modules/shared/fact-text";
 import { checkSapaanNama, validateAnswerText, validateContentOnly, type ValidationResult } from "./ai-output";
 import type { CustomerFacts } from "./customer-facts";
 import { checkAlamatDiumumkan, checkPertanyaanBertumpuk, checkTanyaUlang } from "./question-rules";
@@ -88,9 +88,12 @@ export function checkFacts(rawText: string, scope: GuardScope, f: GuardFacts = {
   const sourcesOf = (r: GuardRow) => [r.trainingDates, r.cutoffAt ? formatCutoffWib(r.cutoffAt) : null, r.examDate];
   // Satu baris: seluruh teks dicocokkan dengan tanggal baris itu. BEBERAPA baris (batch berbeda): tiap KALIMAT harus cocok dengan SATU baris utuh (tanggal diklat batch A tidak boleh
   // dipasangkan dengan tutup pendaftaran batch B); menyebut dua batch = dua kalimat.
+  // P110-2: "Batch 20, 17 Januari 2027" — kode batch di depan tanggal tidak dibaca sebagai hari ("20, 17 Januari" = hari 20 dan 17); HANYA untuk penilaian tanggal, tanggal "17 Januari 2027" tetap divalidasi terhadap jadwal.
+  // Hanya label batch|gelombang|angkatan|kloter ("Periode 15, 17 Januari" dan "Kelas 16, 17 Januari" tetap dibaca dua hari); angka N yang sebenarnya hari pada keempat label itu tidak divalidasi (batas jujur, ADR-0044 §10.4).
+  const dateText = withoutBatchCodeBeforeDate(text);
   const dateOk = rows.length <= 1
-    ? checkDateClaims(text, dateFactsFrom(rows.flatMap(sourcesOf), refTexts)).ok
-    : splitSentences(text).every((sentence) => rows.some((r) => checkDateClaims(sentence, dateFactsFrom(sourcesOf(r), refTexts)).ok));
+    ? checkDateClaims(dateText, dateFactsFrom(rows.flatMap(sourcesOf), refTexts)).ok
+    : splitSentences(dateText).every((sentence) => rows.some((r) => checkDateClaims(sentence, dateFactsFrom(sourcesOf(r), refTexts)).ok));
   if (!dateOk) return { ok: false, rule: "tanggal_tidak_sesuai" };
   if (containsRequirementClaim(text)) return { ok: false, rule: "persyaratan_dari_model" };
   const places = [...rows.flatMap((r) => [r.kota, r.method, r.examLocation, r.program, r.skema]), f.kartuLokasi, f.kartuNama];

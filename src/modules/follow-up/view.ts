@@ -16,12 +16,13 @@ import { followUpSchedules, followUpSteps, followUpTextVersions, teams, users } 
 import { getDb } from "@/db/client";
 import { badRequest, forbidden } from "@/lib/errors";
 import { canAccessConversation, getConversationForAction } from "@/modules/conversations-messages/access";
+import { readEngagedKillLevels } from "@/modules/kill-switch";
 import type { Ctx } from "@/modules/shared/context";
-import { DEFAULT_SETTINGS, LATE_TOLERANCE_MIN, SEND_END_MARGIN_MIN } from "./constants";
+import { DEFAULT_SETTINGS, FU_KILL_FEATURE, LATE_TOLERANCE_MIN, SEND_END_MARGIN_MIN } from "./constants";
 import { getChatControls } from "./controls";
 import { SETTINGS_LIMITS, getFollowUpSettings, needFollowUp, settingsVersion } from "./settings";
 import { getTeamFollowUpState } from "./texts";
-import { formatOrgDateTime, formatOrgDateTimeOrNull, safeReason, scheduleSummary, stepReason, stepSentence } from "./view-format";
+import { formatOrgDateTime, formatOrgDateTimeOrNull, killStatusView, safeReason, scheduleSummary, stepReason, stepSentence } from "./view-format";
 import type {
   ConversationFollowUpView, FollowUpControlsView, FollowUpScheduleStatus, FollowUpScheduleView, FollowUpSettingsView, FollowUpStepStatus, FollowUpStepView, FollowUpTeamView, FollowUpTextVersionView, FollowUpTextView,
 } from "./view-types";
@@ -107,6 +108,9 @@ export async function getConversationFollowUp(ctx: Ctx, conversationId: string):
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   const { c, team, currentRow, historyRows, stepRows } = snap;
+  // P115-3 (ADR-0051): kill switch dibaca di LUAR transaksi snapshot dan SESUDAHNYA. Galat baca di dalam transaksi `repeatable read` menghentikan transaksi dan memutus seluruh status (500); di luar, kegagalan menjadi
+  // `tidak_terbaca` (BUKAN menyala dan BUKAN tidak menyala) dan sisa status tetap tampil. Dibaca sesudah snapshot supaya keadaannya tidak lebih basi daripada jadwal yang ditampilkan. Hanya tampilan: penegaknya tetap `checkAutomation`/`killSwitchSince`.
+  const killStatus = killStatusView(await readEngagedKillLevels({ channelId: conv.channelId, feature: FU_KILL_FEATURE, chatId: conv.id }, db));
   const controls: FollowUpControlsView = {
     paused: c.paused, pausedAt: iso(c.pausedAt), pausedAtLabel: formatOrgDateTimeOrNull(c.pausedAt, tz),
     optedOut: c.optedOut, optedOutAt: iso(c.optedOutAt), optedOutAtLabel: formatOrgDateTimeOrNull(c.optedOutAt, tz), optOutSource: c.optedOut ? c.optOutSource : null,
@@ -118,6 +122,7 @@ export async function getConversationFollowUp(ctx: Ctx, conversationId: string):
     current: currentRow ? toScheduleView(currentRow, stepsOf(currentRow.id), tz) : null,
     history: historyRows.map((r) => toScheduleView(r, stepsOf(r.id), tz)),
     can: { control: canControl },
+    killStatus,
     timezone: tz,
   };
 }

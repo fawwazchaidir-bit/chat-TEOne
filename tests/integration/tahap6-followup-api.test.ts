@@ -25,6 +25,7 @@ import { getDb } from "@/db/client";
 import { DEFAULT_SETTINGS } from "@/modules/follow-up/constants";
 import { cancelFollowUps } from "@/modules/follow-up/cancel";
 import { settingsVersion } from "@/modules/follow-up/settings";
+import { KILL_CLEAR_LABEL } from "@/modules/follow-up/view-format";
 import { transferConversation } from "@/modules/inbox";
 import type { ApiResult } from "../helpers/api";
 import { removeClock } from "../helpers/clock";
@@ -302,7 +303,7 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
 
   // ═════════════════════════════ (c) Bentuk respons: status percakapan ═════════════════════════════
   describe("@tahap-6 B2 API: GET status percakapan — bentuk, label Indonesia, zona organisasi", () => {
-    const VIEW_KEYS = ["can", "controls", "current", "history", "team", "timezone"];
+    const VIEW_KEYS = ["can", "controls", "current", "history", "killStatus", "team", "timezone"]; // P115-3 (ADR-0051, PR R2): satu kunci baru `killStatus` (keterangan kill switch); maksud tes sama: hanya kunci yang dirancang
     const CONTROL_KEYS = ["optOutSource", "optedOut", "optedOutAt", "optedOutAtLabel", "paused", "pausedAt", "pausedAtLabel"];
     const SCHEDULE_KEYS = ["canceledAt", "canceledAtLabel", "cancelReason", "cancelReasonLabel", "createdAt", "createdAtLabel", "id", "status", "steps", "summary", "triggerAt", "triggerAtLabel"];
     const STEP_KEYS = ["dueAt", "dueAtLabel", "label", "reason", "reasonLabel", "sentAt", "sentAtLabel", "status", "step"];
@@ -323,6 +324,7 @@ describe("@tahap-6 follow-up API (B2): route status, jeda/opt-out, pengaturan, t
         controls: { paused: false, pausedAt: null, pausedAtLabel: null, optedOut: false, optedOutAt: null, optedOutAtLabel: null, optOutSource: null },
         team: { id: w.teamA, name: "Tim Admisi", enabled: true, ready: true, problem: null },
         current: null, history: [], can: { control: true }, timezone: "Asia/Jakarta",
+        killStatus: { state: "tidak_menyala", levels: [], levelLabels: [], label: KILL_CLEAR_LABEL }, // P115-3 (PR R2): dunia uji tanpa kill switch menyala ⇒ "tidak_menyala"; teks literalnya dipatok terpisah di tahap6-followup-kill-units.test.ts (U1)
       });
       // Hotline: tim belum diaktifkan/tanpa teks (dunia uji hanya menyiapkan tim A dan K)
       const convB = (await seed(w, { channel: "B", schedule: false })).conversationId;
