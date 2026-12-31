@@ -39,7 +39,7 @@ Kedua set disalin ke folder luar VPS yang **terpisah** dari backup harian (`teon
 - **Tahap 3** (`20261204T073237Z`): tidak ada di folder titik-kembali terpisah. Folder backup harian hanya terlihat sebagian, jadi keberadaan set itu tetap **belum dikonfirmasi**.
 
 ## 3. Uji buka backup `20261231T043227Z`
-Dekripsi dan `pg_restore` ke kontainer PostgreSQL 16 sementara di jaringan internal terpisah: kode keluar `0 0`. Kontainer dan jaringan dihapus sesudahnya (`docker rm -f`, **tanpa** `-v`; lihat sisa pekerjaan di bawah).
+Dekripsi dan `pg_restore` ke kontainer PostgreSQL 16 sementara di jaringan internal terpisah: kode keluar `0 0`. Kontainer dan jaringan dihapus sesudahnya (`docker rm -f`, **tanpa** `-v`; lihat sisa volume di bawah).
 
 | Tabel | Hasil restore | Staging |
 |---|---|---|
@@ -50,12 +50,18 @@ Dekripsi dan `pg_restore` ke kontainer PostgreSQL 16 sementara di jaringan inter
 
 **Batas jujur (Terbukti nyata sebagian; dinilai auditor):**
 - **Nyata:** dump terenkripsi di server dapat didekripsi dan dipulihkan, dan jumlah baris empat tabel di atas sama dengan staging.
-- **Media: tidak ada bukti isi.** Arsip media ketiga set hanya 167–168 byte. Arsip folder kosong yang dibuat dengan opsi `tar` dan `gpg` yang sama berukuran setara (176 byte di mesin pengembang), jadi folder media staging **kemungkinan kosong** saat dicadangkan. Belum diperiksa apakah itu wajar (belum ada media) atau media tidak tersimpan di volume.
+- **Media: arsipnya kosong, dan itu wajar.** Arsip media ketiga set hanya 167–168 byte. Pemeriksaan pemilik sesudah pemasangan: tabel `media` 0 baris dan `/data/media` 0 berkas, jadi belum ada media untuk dicadangkan. Akibatnya pemulihan media di staging **belum pernah terbukti nyata**; uji ulang setelah staging menerima media.
 - **Belum:** pemulihan media, `restore.sh` dengan mode aman, `restore-verify`, pengarahan aplikasi ke database hasil restore, dan kembali ke image lama di atas 26 migrasi.
 
-**Sisa pekerjaan operator (belum dikerjakan saat berkas ini ditulis):**
-1. Kontainer PostgreSQL sementara dihapus tanpa `-v`, sehingga volume anonimnya, yang berisi **salinan database staging hasil restore**, kemungkinan masih ada di VPS. Cari dan hapus volume itu saja; jangan `docker volume prune`, karena VPS dipakai bersama FMS (D-69).
-2. Cocokkan jumlah baris tabel `media` dengan jumlah berkas di `/data/media`.
+**Sisa volume uji restore (belum dihapus saat berkas ini ditulis):** kontainer PostgreSQL sementara dihapus tanpa `-v`, sehingga volume anonimnya, berisi **salinan database staging hasil restore**, tertinggal di VPS. Pemeriksaan pemilik menemukan tujuh volume PostgreSQL tanpa kontainer:
+
+| Dibuat (WIB) | Volume (awalan) | Asal |
+|---|---|---|
+| 31 Des 2026 11.33.09 | `b5db6a39d755` | Uji restore bagian 3 (waktunya cocok). **Aman dihapus.** |
+| 26 Nov 2026 09.26–09.31 (empat volume) | `4076c291afb4`, `4572ae334104`, `cfbfe5c35444`, `ed961561f55c` | Waktunya berdekatan dengan uji restore 26 Nov (±09.30 WIB); **dugaan**, isinya belum diperiksa |
+| 28 Nov 2026 08.53 dan 9 Des 2026 05.32 | `3e980c7c1942`, `4a82a6372698` | **Tidak diketahui**; bisa milik TE One atau FMS |
+
+Enam volume lama tidak dihapus sebelum asalnya dipastikan. Jangan memakai `docker volume prune`, karena VPS dipakai bersama FMS (D-69). Untuk uji restore berikutnya, hapus kontainer sementara dengan `docker rm -f -v`.
 
 ## 4. Kejadian: backup tertahan kunci
 Backup manual 08.22 WIB dibatalkan pemilik di tengah jalan. Prosesnya tetap hidup lebih dari tiga jam dan memegang kunci `.backup-rotate.lock`, sehingga backup berikutnya ditolak (kode 6). Berkas set `20261231T012206Z` ternyata utuh (checksum OK) dan sudah tersalin ke luar VPS. Proses dihentikan dengan `SIGTERM`, kunci lepas, dan backup berikutnya berhasil. Selama kunci dipegang, backup terjadwal 02.15 WIB juga akan ditolak.
