@@ -6,13 +6,13 @@ Untuk pengguna dengan izin **Lihat/Kelola/Terbitkan agent** (global) dan **Tempa
 - **Nama agent adalah data** ("Chelsea" bukan bagian kode); dapat diganti kapan saja, unik tanpa peduli huruf besar/kecil.
 - **Versi:** draft → terbit. Versi terbit tidak pernah diubah; mengubah agent membuat draft baru (pilihan sumber ikut tersalin). Hanya satu draft per agent.
 - **Satu channel = satu agent aktif; satu agent boleh di banyak channel.** Mengganti agent tidak mengubah status AI percakapan (yang Off tetap Off).
-- **Sumber dibaca hanya bila dua pihak setuju:** versi agent **memilih** Kartu Program/knowledge di halaman ini, dan sumber **mengizinkan** agent (Knowledge: di halaman Knowledge; Kartu Program: belum ada kontrolnya di halaman Kartu Program, hanya lewat API oleh operator). Selain itu ditandai "belum dapat dipakai".
+- **Sumber dibaca hanya bila dua pihak setuju:** versi agent **memilih** Kartu Program/knowledge di halaman ini, dan sumber **mengizinkan** agent (Knowledge: di halaman Knowledge; Kartu Program: di halaman **Kartu Program**, buka detail kartu, bagian **Agent yang diizinkan memakai kartu ini**; mengubahnya memerlukan izin **Terbitkan Kartu Program**, pemegang izin lain hanya melihat). Izin sisi kartu **tidak diberikan otomatis oleh layar dan API**: kartu baru dan kartu hasil impor lewat layar dimulai tanpa izin, sehingga **tidak dipakai AI** sampai agent diizinkan (skrip operator impor dev/staging, bukan production, memberi izin ke agent CONTOH). Agent juga harus berstatus aktif dan berversi terbit. Selain itu ditandai "belum dapat dipakai".
 - Harga, jadwal, dan link **tidak** berasal dari agent/knowledge, hanya dari Jadwal Aktif (D-25).
 
 ## Alur singkat
 1. **Buat agent** (atau "Buat 3 agent CONTOH" di non-production: Chelsea — Admisi, Agent Hotline — contoh, Agent Uji Kedua).
 2. Buka agent → isi **peran, sapaan, bahasa, gaya, emoji, instruksi** dan **tim tujuan eskalasi** (alasan "Bawaan" wajib punya tim) → *Simpan draft*.
-3. Pilih **sumber** (kartu dan knowledge) → *Simpan pilihan sumber*. Pastikan sumbernya juga mengizinkan agent ini.
+3. Pilih **sumber** (kartu dan knowledge) → *Simpan pilihan sumber*. Pastikan sumbernya juga mengizinkan agent ini (kartu: halaman Kartu Program, detail kartu; knowledge: halaman Knowledge). Tanda "dapat dipakai" di daftar sumber menunjukkan kedua pihak sudah setuju dan sumber aktif; ini **syarat**, bukan bukti bahwa AI menjawab.
 4. **Terbitkan** (izin terpisah; boleh orang yang sama dengan penyusun). Tombol nonaktif bila masih ada masalah — masalahnya ditampilkan.
 5. **Tempatkan** di channel (tabel "Penempatan per channel"). Mengganti = pilih agent lain lalu *Tempatkan*; *Akhiri* melepas.
 

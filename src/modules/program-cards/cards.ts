@@ -111,7 +111,7 @@ const REVIEW = (due: string | null, now: Date) => !!due && due < todayWib(now);
 export async function listCards(ctx: Ctx, now: Date = new Date()) {
   await gate(ctx, "view");
   const db = getDb();
-  const [cards, versions, codes, counts] = await Promise.all([
+  const [cards, versions, codes, counts, access] = await Promise.all([
     db.select().from(programCards).orderBy(asc(programCards.code)),
     db.select({
       id: programCardVersions.id, programCardId: programCardVersions.programCardId, versionNo: programCardVersions.versionNo, status: programCardVersions.status, name: programCardVersions.name,
@@ -120,8 +120,12 @@ export async function listCards(ctx: Ctx, now: Date = new Date()) {
     }).from(programCardVersions).orderBy(desc(programCardVersions.versionNo)),
     db.select().from(programCardCodes).orderBy(asc(programCardCodes.kode)),
     db.select({ kode: sql<string>`lower(${programBatches.kode})`, total: sql<number>`count(*)::int`, terbit: sql<number>`count(*) FILTER (WHERE ${programBatches.publishStatus} = 'terbit')::int` }).from(programBatches).groupBy(sql`lower(${programBatches.kode})`),
+    // Sisi KARTU dari akses dua arah: berapa agent yang diizinkan (total) dan berapa di antaranya berstatus aktif. Hanya hitungan; tidak ada id agent yang keluar dari daftar ini.
+    db.select({ cardId: programCardAgents.programCardId, total: sql<number>`count(*)::int`, active: sql<number>`count(*) FILTER (WHERE ${aiAgents.status} = 'aktif')::int` })
+      .from(programCardAgents).innerJoin(aiAgents, eq(aiAgents.id, programCardAgents.agentId)).groupBy(programCardAgents.programCardId),
   ]);
   const countByKode = new Map(counts.map((c) => [c.kode, c]));
+  const accessByCard = new Map(access.map((x) => [x.cardId, x]));
   return cards.map((c) => {
     const vs = versions.filter((v) => v.programCardId === c.id);
     const draft = vs.find((v) => v.status === "draft") ?? null;
@@ -134,8 +138,19 @@ export async function listCards(ctx: Ctx, now: Date = new Date()) {
       name: shown?.name ?? null, programType: shown?.programType ?? null, priceRule: shown?.priceRule ?? null, sourceVersion: shown?.sourceVersion ?? null,
       reviewDueOn: shown?.reviewDueOn ?? null, reviewOverdue: REVIEW(shown?.reviewDueOn ?? null, now), placeholderCount: shown?.placeholders ?? 0,
       draftVersionNo: draft?.versionNo ?? null, publishedVersionNo: pub?.versionNo ?? null, codes: myCodes, batches: batchTotals,
+      allowedAgents: { total: accessByCard.get(c.id)?.total ?? 0, active: accessByCard.get(c.id)?.active ?? 0 },
     };
   });
+}
+
+/**
+ * Daftar SEMUA agent (termasuk nonaktif) untuk kontrol "agent yang diizinkan memakai kartu ini" di detail kartu. Hanya id, nama, status (tanpa konfigurasi).
+ * Gerbang "view" (kelola ATAU terbit kartu): pemegang izin baca-saja pun melihat siapa yang diizinkan; MENGUBAH tetap `setCardAgents` (izin terbit). Tanpa filter status: agent nonaktif harus terlihat
+ * agar izin yang sudah ada tidak tersembunyi.
+ */
+export async function listAgentsForCards(ctx: Ctx): Promise<Array<{ id: string; name: string; status: string }>> {
+  await gate(ctx, "view");
+  return getDb().select({ id: aiAgents.id, name: aiAgents.name, status: aiAgents.status }).from(aiAgents).orderBy(asc(sql`lower(${aiAgents.name})`));
 }
 
 export async function getCard(ctx: Ctx, id: string, now: Date = new Date()) {

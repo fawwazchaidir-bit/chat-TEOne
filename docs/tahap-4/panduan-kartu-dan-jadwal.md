@@ -21,12 +21,22 @@ Baris dengan KODE/kode batch berawalan **CONTOH** adalah sampel: tidak dapat dit
 3. **Terapkan impor** → kartu **Draft** (versi sumber, tanggal tinjau, dan isi tersimpan). Satu **KODE** jadwal hanya boleh dilayani **satu** kartu (kartu TOT melayani TOTL3–TOTL6).
 4. **Terbitkan** (izin terbit): versi lama menjadi *diganti*; versi terbit **tidak pernah diubah** — mengubah kartu terbit membuat **draft baru**.
 
-## 3. Skrip operator (dev/staging, bukan production)
+## 3. Mengizinkan agent memakai kartu (menu *Kartu Program* → **Buka** → *Agent yang diizinkan memakai kartu ini*)
+AI hanya memakai sebuah kartu bila **dua pihak setuju** dan kartunya siap: (a) **versi terbit agent memilih kartu itu** (halaman AI Agents, bagian sumber yang dipilih agent), **dan** (b) **kartu mengizinkan agent itu** (kontrol di bawah), **dan** (c) kartu berstatus **Aktif** dengan **versi terbit**, **dan** (d) agent itu berstatus **aktif** dan punya **versi terbit** (agent nonaktif atau yang baru berupa draft tidak memakai kartu apa pun). Kartu yang dibuat atau diimpor lewat layar atau API **dimulai tanpa izin**; layar dan API **tidak memberi izin otomatis** dan tidak mengubah kartu yang sudah ada. Satu-satunya pengecualian adalah skrip operator impor dev/staging (bagian 4), yang memberi izin ke agent **CONTOH**; skrip itu bukan untuk production.
+1. Di daftar kartu, kolom **Agent diizinkan** menunjukkan jumlah agent yang diizinkan. **"Belum mengizinkan agent mana pun, jadi tidak dipakai AI"** berarti sisi kartu belum diatur (0 agent). **"N agent, semuanya nonaktif, jadi tidak dipakai AI"** berarti semua agent yang diizinkan sedang nonaktif. Kartu yang diarsipkan menampilkan "—".
+2. Klik **Buka** pada kartu. Di bagian bawah detail ada daftar agent (semua agent, termasuk yang nonaktif, ditandai "(nonaktif)") dengan kotak centang.
+3. Centang agent yang boleh memakai kartu ini, lalu klik **Simpan izin agent**. Muncul "Izin agent disimpan." dan jumlah di daftar ikut berubah. Melepas centang lalu menyimpan **mencabut** izin itu. Bila tidak ada yang berubah, muncul "Tidak ada perubahan izin." dan tidak ada yang disimpan.
+4. **Izin yang dibutuhkan:** mengubah izin agent memerlukan **Terbitkan Kartu Program** (mengubah apa yang boleh dibaca AI sama beratnya dengan menerbitkan). Pemegang **Kelola Kartu Program** saja dapat melihat daftar dan centang, tetapi kotak centang tidak aktif dan tombol simpan diganti pesan bahwa izin **Terbitkan Kartu Program** diperlukan; server tetap menolak perubahan dari pihak tanpa izin terbit. Kartu yang **diarsipkan** izinnya tidak dapat diubah.
+5. **Izin yang tidak tampil tidak ikut terhapus.** Menyimpan hanya mengubah agent yang tampil di layar dan dicentang/dilepas oleh Anda; izin untuk agent yang tidak tampil, atau yang ditambahkan orang lain setelah halaman dibuka, dipertahankan. Batas yang jujur: bila dua orang menyimpan kartu yang sama pada saat yang hampir bersamaan (jendelanya satu permintaan jaringan antara membaca keadaan terbaru dan menyimpan; di jaringan HP yang lambat dapat mencapai sekitar satu detik atau lebih), server memproses satu per satu dan tambahan dari permintaan yang lebih dulu dapat tertimpa tanpa galat (audit tetap mencatatnya sebagai pencabutan). Layar mengingatkan di bawah tombol simpan untuk memeriksa daftar sesudah menyimpan; menutup celah ini sepenuhnya memerlukan token versi pada API (ADR-0053).
+6. Izin ini **baru berlaku bila versi terbit agent juga memilih kartu ini**. Kartu yang belum punya versi terbit ditandai "tidak dipakai AI walau diizinkan". Setiap perubahan izin tercatat di audit (`programcard.access_changed`: kode kartu, agent yang ditambah/dicabut, jumlah; tanpa isi kartu).
+7. Layar ini hanya menampilkan **syarat**; ia bukan bukti bahwa AI menjawab di sebuah chat. Kill switch, penempatan agent di channel, dan status AI tiap chat tetap menentukan.
+
+## 4. Skrip operator (dev/staging, bukan production)
 ```bash
 npm run db:import:j0-08 -- docs/tahap-4/data-j0-08            # dry-run: laporan saja
 npm run db:import:j0-08 -- docs/tahap-4/data-j0-08 --apply   # terapkan semua sebagai DRAFT
 ```
 Folder berisi `kartu-*.md`, `agent-spec.md`, `informasi-bisnis.md`, dan (opsional) `jadwal-aktif.csv`. Satu galat → tidak ada yang diterapkan. Hasil: kartu draft, agent **Chelsea (CONTOH)** draft dengan teks Agent Spec sebagai sumber (**belum boleh dikirim ke model**), knowledge shared **Informasi Bisnis** draft, dan akses dua arah. *(Folder `docs/tahap-4/data-j0-08` berada di PR dokumen auditor; skrip bekerja dengan folder mana pun.)*
 
-## 4. Belum tersedia
-kontrol "kartu mengizinkan agent" di halaman Kartu Program (saat ini hanya lewat API oleh operator) · penghapusan KODE dari kartu · pengiriman media flyer (hanya referensi teks) · notifikasi tinjau ulang.
+## 5. Belum tersedia
+penghapusan KODE dari kartu · pengiriman media flyer (hanya referensi teks) · notifikasi tinjau ulang.
