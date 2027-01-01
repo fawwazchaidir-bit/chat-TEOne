@@ -1,18 +1,26 @@
 name: CI
 
 # Wajib hijau sebelum merge (AGENTS.md §10). Merge ke main dilakukan pemilik proyek setelah persetujuan.
+#
+# Hemat kuota: cabang kerja diuji SEKALI, lewat pull_request (run ini menguji hasil gabungan dengan main: GITHUB_SHA = merge commit sintetis, sedangkan head_sha run dan check = head PR).
+# `push` hanya untuk main, yaitu setelah merge, supaya tiap commit main punya run sendiri. Cabang yang belum punya PR (dan PR yang berkonflik) tidak diuji otomatis; untuk bukti CI pada
+# SHA cabang yang tepat pakai workflow_dispatch di bawah. Nama job tidak boleh diganti dan job wajib tidak boleh diberi `if`: ruleset main mewajibkan tiga check (Lint/Guard, Build·Test·E2E,
+# Image Docker) menurut namanya, dan semua itu dikunci oleh tests/unit/tahap1-ci-pemicu-units.test.ts.
 on:
-  pull_request:
+  pull_request: # tanpa filter cabang/path: PR bertumpuk tetap diuji, dan check wajib tidak menggantung karena run dilewati
   push:
-    branches: [main, "tahap-*", "claude/**"]
+    branches: [main]
   workflow_dispatch: # dapat dijalankan manual pada commit/branch mana pun (bukti CI untuk audit, G1-A03)
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR: satu grup per nomor PR, jadi push baru ke PR yang sama membatalkan run lamanya (hemat kuota). main dan run manual: grup unik per run (run_id) dan TIDAK dibatalkan oleh konkurensi.
+  # Kunci berbasis github.ref tidak dipakai untuk keduanya: main dan workflow_dispatch berbagi ref cabang, dan pada grup bersama run yang masih MENUNGGU dibatalkan saat ada run yang lebih
+  # baru (walau cancel-in-progress mati), sehingga run main atau run bukti audit bisa hilang. Catatan: timeout job (timeout-minutes) tetap dapat menghentikan run; itu bukan urusan konkurensi.
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -140,7 +148,11 @@ jobs:
           docker build --build-arg "GIT_SHA=${GITHUB_SHA}" -t teone-app:ci .
           docker build --target tools --build-arg "GIT_SHA=${GITHUB_SHA}" -t teone-tools:ci .
       - name: Provenance & isi image (label = commit; tanpa tests/; non-root)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # Pada run pull_request, GITHUB_SHA = merge commit sintetis (head PR + main), dan label image = SHA itu; head PR dicatat agar bisa dicocokkan dengan head_sha run/check.
+          echo "event=${GITHUB_EVENT_NAME} revision-label=${GITHUB_SHA} head-pr=${PR_HEAD_SHA:--}" | tee -a "$GITHUB_STEP_SUMMARY"
           for img in teone-app:ci teone-tools:ci; do
             rev="$(docker image inspect "$img" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')"
             echo "$img revision=$rev id=$(docker image inspect "$img" --format '{{.Id}}')"
