@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Badge } from "./ui";
+import { AiUsageNotice } from "./ai-usage-notice";
 import { Feedback, Notice, useAction, useApi } from "./client";
 
 type Card = {
@@ -17,7 +18,7 @@ const TIPE: Record<string, string> = { TERJADWAL: "Terjadwal", SESUAI_PERMINTAAN
 const ATURAN: Record<string, string> = { LANGSUNG: "Harga langsung", GERBANG_SYARAT: "Gerbang syarat", TANPA_HARGA: "Tanpa harga" };
 const AKSI: Record<string, string> = { kartu_baru: "Kartu baru (disimpan sebagai draft)", draft_diperbarui: "Draft yang ada diperbarui", versi_baru: "Versi baru (draft)", tidak_berubah: "Tidak ada perubahan" };
 
-export function ProgramCardsManager({ items, canManage, canPublish }: { items: Card[]; canManage: boolean; canPublish: boolean }) {
+export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn }: { items: Card[]; canManage: boolean; canPublish: boolean; aiAnswersOn: boolean }) {
   const a = useAction();
   const api = useApi();
   const [text, setText] = useState("");
@@ -57,9 +58,7 @@ export function ProgramCardsManager({ items, canManage, canPublish }: { items: C
 
   return (
     <>
-      <div className="notice info" role="status">
-        <strong>Sumber harga/jadwal/link adalah JADWAL AKTIF</strong>, bukan kartu (D-25). Kartu berisi fakta, syarat, alur, dan jawaban cepat. Kartu <strong>belum dipakai AI</strong> — pemakaian oleh agent dibuat pada tahap berikutnya (Belum tersedia). Hanya versi <strong>terbit</strong> yang kelak boleh dipakai.
-      </div>
+      <AiUsageNotice page="kartu-program" aiAnswersOn={aiAnswersOn} />
 
       {canManage && (
         <div className="card">

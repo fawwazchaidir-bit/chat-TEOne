@@ -1,6 +1,6 @@
 /**
  * Golden E2E Tahap 4 butir 6 — AI Agents (SIMULASI): server produksi sungguhan + browser sungguhan + database sungguhan.
- * TIDAK ada Meta, TIDAK ada AI (agent belum menjawab pelanggan). Data sintetis "CONTOH". Tidak membuktikan perilaku dengan agent/data nyata pemilik.
+ * TIDAK ada Meta, TIDAK ada AI: flag `ai_answers` MATI di spec ini, jadi banner halaman diasersi pada keadaan MATI (keadaan MENYALA diuji g4z-banner-ai-flag.spec.ts, ADR-0052). Data sintetis "CONTOH". Tidak membuktikan perilaku dengan agent/data nyata pemilik.
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -34,7 +34,8 @@ test.describe("@tahap-4 G4-agents (SIMULASI) buat, lengkapi, terbit, tempatkan, 
     await expect(page.locator(".disabled-module", { hasText: "AI Agent" })).toHaveCount(0);
     await page.getByRole("link", { name: "AI Agents", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "AI Agents" })).toBeVisible();
-    await expect(page.getByText("Agent belum menjawab pelanggan")).toBeVisible(); // kejujuran
+    await expect(page.getByText("AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan")).toBeVisible(); // kejujuran: flag ai_answers MATI di spec ini (ADR-0052; sebelumnya "Agent belum menjawab pelanggan")
+    await expect(page.getByText("Fitur Jawaban AI menyala")).toHaveCount(0);
 
     // Dua tabel: daftar agent (pertama) dan penempatan per channel (kedua). Nama agent juga muncul sebagai opsi di tabel kedua, jadi baris dicari per tabel.
     const agentRow = (nama: string) => page.locator("table").first().locator("tr", { hasText: nama });

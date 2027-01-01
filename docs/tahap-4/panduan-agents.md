@@ -1,13 +1,13 @@
 # Panduan AI Agents (Tahap 4, butir 6)
 
-Untuk pengguna dengan izin **Lihat/Kelola/Terbitkan agent** (global) dan **Tempatkan agent** (per channel). Fitur di balik flag `ai_agents`. **Agent belum menjawab pelanggan** — pipeline jawab dibuat pada Minggu 3.
+Untuk pengguna dengan izin **Lihat/Kelola/Terbitkan agent** (global) dan **Tempatkan agent** (per channel). Fitur di balik flag `ai_agents`. Banner di bagian atas halaman mengikuti flag `ai_answers` dari server (ADR-0052): bila flag **mati**, banner menyatakan **AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan**; bila **menyala**, banner hanya menjelaskan syarat dan **bukan bukti** bahwa AI menjawab di sebuah chat — kill switch, penempatan agent, dan status AI tiap chat tetap menentukan.
 
 ## Konsep
 - **Nama agent adalah data** ("Chelsea" bukan bagian kode); dapat diganti kapan saja, unik tanpa peduli huruf besar/kecil.
 - **Versi:** draft → terbit. Versi terbit tidak pernah diubah; mengubah agent membuat draft baru (pilihan sumber ikut tersalin). Hanya satu draft per agent.
 - **Satu channel = satu agent aktif; satu agent boleh di banyak channel.** Mengganti agent tidak mengubah status AI percakapan (yang Off tetap Off).
-- **Sumber dibaca hanya bila dua pihak setuju:** versi agent **memilih** Kartu Program/knowledge di halaman ini, dan sumber **mengizinkan** agent (di halaman Kartu Program / Knowledge). Selain itu ditandai "belum dapat dipakai".
-- Harga, jadwal, dan link **tidak** berasal dari agent/knowledge, hanya dari Kartu Program dan Jadwal Aktif.
+- **Sumber dibaca hanya bila dua pihak setuju:** versi agent **memilih** Kartu Program/knowledge di halaman ini, dan sumber **mengizinkan** agent (Knowledge: di halaman Knowledge; Kartu Program: belum ada kontrolnya di halaman Kartu Program, hanya lewat API oleh operator). Selain itu ditandai "belum dapat dipakai".
+- Harga, jadwal, dan link **tidak** berasal dari agent/knowledge, hanya dari Jadwal Aktif (D-25).
 
 ## Alur singkat
 1. **Buat agent** (atau "Buat 3 agent CONTOH" di non-production: Chelsea — Admisi, Agent Hotline — contoh, Agent Uji Kedua).
@@ -17,7 +17,7 @@ Untuk pengguna dengan izin **Lihat/Kelola/Terbitkan agent** (global) dan **Tempa
 5. **Tempatkan** di channel (tabel "Penempatan per channel"). Mengganti = pilih agent lain lalu *Tempatkan*; *Akhiri* melepas.
 
 ## Aturan penting
-- **D-10:** agent **tidak boleh diinstruksikan** menyangkal bahwa ia AI atau mengaku manusia. Instruksi seperti itu terdeteksi dan menahan penerbitan. (Pemeriksaan teks ini hanya sebagian; penegakan penuh ada pada penjaga keluaran Minggu 3.) Bila pelanggan bertanya langsung "ini bot?", agent eskalasi dengan alasan `tanya_identitas`.
+- **D-10:** agent **tidak boleh diinstruksikan** menyangkal bahwa ia AI atau mengaku manusia. Instruksi seperti itu terdeteksi dan menahan penerbitan. (Pemeriksaan teks ini hanya sebagian; penegakan penuh ada pada penjaga keluaran di pipeline jawab (`src/modules/automation/output-guard.ts`).) Bila pelanggan bertanya langsung "ini bot?", agent eskalasi dengan alasan `tanya_identitas`.
 - **Agent hasil impor Agent Spec (teks mentah) tidak dapat diterbitkan** sampai form diisi; teksnya hanya untuk dibaca/disalin.
 - **Channel operasional (Admisi/Hotline) tidak dapat diatur** sampai Tahap 9.
 - **Nonaktifkan** hanya bila agent tidak lagi ditempatkan. **Hapus** hanya untuk agent yang belum pernah diterbitkan atau ditempatkan dan tidak memiliki knowledge khusus; selebihnya nonaktifkan.

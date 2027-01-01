@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { Badge } from "./ui";
+import { AiUsageNotice } from "./ai-usage-notice";
 import { Feedback, Notice, useAction } from "./client";
 
 type Batch = {
@@ -27,7 +28,7 @@ const FIELDS = [
 ] as const;
 type FieldKey = (typeof FIELDS)[number][0];
 
-export function JadwalAktifManager({ items, header, canManage, canPublish }: { items: Batch[]; header: string; canManage: boolean; canPublish: boolean }) {
+export function JadwalAktifManager({ items, header, canManage, canPublish, aiAnswersOn }: { items: Batch[]; header: string; canManage: boolean; canPublish: boolean; aiAnswersOn: boolean }) {
   const a = useAction();
   const [q, setQ] = useState("");
   const [pub, setPub] = useState("");
@@ -66,9 +67,7 @@ export function JadwalAktifManager({ items, header, canManage, canPublish }: { i
 
   return (
     <>
-      <div className="notice info" role="status">
-        <strong>JADWAL AKTIF adalah satu-satunya sumber</strong> tanggal, cut-off, harga, DP, dan link (D-25). <strong>Status efektif dihitung sistem</strong>: terbuka hanya bila Status = Buka <em>dan</em> cut-off belum lewat (WIB; tepat pada cut-off sudah tutup). Hanya baris <strong>Terbit</strong> yang kelak boleh ditawarkan AI; AI <strong>belum</strong> memakainya (Belum tersedia). Mengubah data penawaran pada baris terbit mengembalikannya ke <strong>draft</strong>; menutup (Tutup/Penuh) tidak.
-      </div>
+      <AiUsageNotice page="jadwal-aktif" aiAnswersOn={aiAnswersOn} />
 
       {canManage && (
         <div className="card">

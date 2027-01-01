@@ -2,6 +2,7 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { ERROR_TEXT, MAX_FILE_BYTES, type ErrorCategory } from "@/modules/knowledge/limits";
 import { Badge } from "./ui";
+import { AiUsageNotice } from "./ai-usage-notice";
 import { Feedback, Notice, useAction, useApi } from "./client";
 
 type Item = {
@@ -32,7 +33,7 @@ async function toBase64(f: File): Promise<string> {
   return btoa(s);
 }
 
-export function KnowledgeManager({ items, agents, canManage, canPublish }: { items: Item[]; agents: Agent[]; canManage: boolean; canPublish: boolean }) {
+export function KnowledgeManager({ items, agents, canManage, canPublish, aiAnswersOn }: { items: Item[]; agents: Agent[]; canManage: boolean; canPublish: boolean; aiAnswersOn: boolean }) {
   const a = useAction();
   const api = useApi();
   const [nw, setNw] = useState({ title: "", scope: "shared", ownerAgentId: "", kind: "teks", text: "" });
@@ -89,9 +90,7 @@ export function KnowledgeManager({ items, agents, canManage, canPublish }: { ite
 
   return (
     <>
-      <div className="notice info" role="status">
-        <strong>Knowledge belum dipakai AI</strong> (<Badge kind="na">Belum tersedia</Badge> — pemakaian oleh agent dibuat pada tahap berikutnya). Hanya versi <strong>terbit</strong> dari sumber <strong>aktif</strong> yang kelak boleh dibaca, dan hanya oleh agent yang <strong>dipilih</strong> versi agent itu <em>dan</em> <strong>diizinkan</strong> sumbernya. Harga, jadwal, dan link <strong>tidak</strong> diambil dari sini (hanya dari Kartu Program/Jadwal Aktif). Jangan unggah data pelanggan atau rahasia.
-      </div>
+      <AiUsageNotice page="knowledge" aiAnswersOn={aiAnswersOn} />
 
       <Feedback error={a.error} ok={a.ok} />
       {canManage && (
@@ -163,7 +162,7 @@ export function KnowledgeManager({ items, agents, canManage, canPublish }: { ite
           {detail.source.scope === "shared" && detail.source.status !== "diarsipkan" && (
             <fieldset style={{ marginTop: ".75rem" }}>
               <legend>Agent yang diizinkan memakai sumber ini</legend>
-              {agents.length === 0 && <p className="small muted">Belum ada agent. Agent dibuat pada butir berikutnya.</p>}
+              {agents.length === 0 && <p className="small muted">Belum ada agent. Buat agent di halaman AI Agents.</p>}
               {agents.map((x) => (
                 <label key={x.id} style={{ display: "block" }}><input type="checkbox" disabled={!canPublish} checked={access.includes(x.id)} onChange={(e) => setAccess(e.target.checked ? [...access, x.id] : access.filter((i) => i !== x.id))} /> {x.name}{x.status !== "aktif" && <span className="muted"> (nonaktif)</span>}</label>
               ))}

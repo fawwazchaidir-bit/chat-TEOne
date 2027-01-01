@@ -1,0 +1,90 @@
+/**
+ * Teks banner "pemakaian sumber oleh AI" di halaman AI Agents, Knowledge, Kartu Program, dan Jadwal Aktif (ADR-0052). Murni (tanpa React, tanpa database, tanpa impor modul server) supaya
+ * diuji unit tanpa render dan boleh diimpor komponen klien — pola yang sama dengan `feature-off-state.ts`.
+ *
+ * DUA keadaan per halaman, mengikuti nilai flag `ai_answers` yang dibaca SERVER (`page.tsx` → prop `aiAnswersOn`):
+ *  • `mati`    — AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan (satu kalimat jangkar yang sama di keempat halaman).
+ *  • `menyala` — menjelaskan SYARAT sumber dipakai AI (terbit/aktif, dua pihak setuju). Flag menyala BUKAN bukti bahwa AI menjawab di sebuah chat (AGENTS.md §3.7): kill switch, penempatan agent di
+ *    channel, dan status AI tiap chat tetap menentukan. Teks ini tidak boleh memuat klaim "AI aktif", "sudah/sedang menjawab", "terbukti", "terhubung" (dikunci
+ *    tests/unit/tahap4-banner-ai-flag-units.test.ts).
+ *
+ * Tiap syarat yang ditulis di sini dibaca dari kode pipeline jawab (bukan dari ingatan):
+ *  • agent: `createAiReplyJob` dan `checkPreconditions` (`automation/ai-reply.ts`) — penempatan aktif di channel, agent `aktif` dengan versi `terbit`, status AI chat Aktif, kill switch, pesan layak,
+ *    jendela layanan, penerima uji (non-production atau channel mode uji; `conversations-messages/recipients.ts`), batas balasan (D-29) dan batas biaya;
+ *  • knowledge: `searchForAgent` (`knowledge/service.ts`) — agent aktif + versi terbit yang MEMILIH sumber, sumber `aktif` dengan versi `terbit`, sumber mengizinkan agent (shared) atau milik agent itu;
+ *    potongan masuk instruksi sistem yang dikirim UTUH ke provider AI (`ai-agents/privacy.ts`);
+ *  • kartu: `loadAgentRuntime` (`automation/ai-context.ts`) — dipilih versi terbit agent, kartu `aktif` dengan versi `terbit`, dan baris `program_card_agents` (kartu mengizinkan agent);
+ *  • jadwal: `listOfferableBatches` + `bolehDitawarkan` (`program-cards`) — baris `terbit` dengan status efektif terbuka, hanya untuk KODE dari kartu yang lolos; tautan disisipkan kode, tidak diberikan ke model.
+ *
+ * Teks "mati" tidak menjanjikan apa pun tentang keadaan sesudah flag dinyalakan selain syarat di atas. Banner mencerminkan keadaan saat halaman dimuat (halaman `force-dynamic`).
+ */
+export type Seg = string | { b: string } | { i: string } | { code: string };
+export type AiUsagePage = "ai-agents" | "knowledge" | "kartu-program" | "jadwal-aktif";
+export type AiUsageState = "mati" | "menyala";
+
+/** Jangkar per keadaan (satu segmen tebal per teks). E2E dan unit mencarinya persis. */
+export const AI_USAGE_ANCHOR: Readonly<Record<AiUsageState, string>> = {
+  mati: "AI tidak menjawab pelanggan karena fitur Jawaban AI dimatikan",
+  menyala: "Fitur Jawaban AI menyala",
+};
+const FLAG = { code: "ai_answers" } as const;
+const MATI = { b: AI_USAGE_ANCHOR.mati } as const;
+const MENYALA = { b: AI_USAGE_ANCHOR.menyala } as const;
+
+export const AI_USAGE_NOTICE: Readonly<Record<AiUsagePage, Readonly<Record<AiUsageState, readonly Seg[]>>>> = {
+  "ai-agents": {
+    mati: [
+      MATI, " (flag ", FLAG, " mati; hanya Super Admin yang dapat menyalakannya di Kill switch & flag). Halaman ini tetap mengatur agent, sumber yang boleh dibaca, dan penempatannya, tetapi pesan pelanggan baru tidak dijawab AI selama flag itu mati (job yang sudah berjalan saat flag dimatikan dapat selesai). Sumber dibaca hanya bila ",
+      { b: "dua pihak setuju" }, ": versi agent ", { i: "memilih" }, " sumber dan sumber ", { i: "mengizinkan" }, " agent. Harga, jadwal, dan link hanya dari Jadwal Aktif.",
+    ],
+    menyala: [
+      MENYALA, " (flag ", FLAG, "), tetapi itu belum berarti AI menjawab di sebuah chat. AI hanya menjawab chat bila channel-nya punya ", { b: "penempatan agent" }, " (agent berstatus aktif dan punya versi ", { b: "terbit" },
+      "; draft tidak dipakai), status AI chat itu Aktif, dan kill switch (chat, channel, fitur, atau global) tidak menyala; pemeriksaan lain sebelum kirim (pesan layak, jendela layanan, batas balasan dan biaya) tetap berlaku. ",
+      "Di lingkungan non-production atau channel mode uji, jawaban hanya dikirim ke nomor di daftar Penerima uji (menu Alat uji integrasi). Sumber dibaca hanya bila ", { b: "dua pihak setuju" }, ": versi terbit agent ", { i: "memilih" },
+      " sumber dan sumber ", { i: "mengizinkan" }, " agent. Harga, jadwal, dan link hanya dari Jadwal Aktif. Halaman ini bukan bukti bahwa sebuah chat sedang dijawab AI.",
+    ],
+  },
+  knowledge: {
+    mati: [
+      MATI, " (flag ", FLAG, " mati), jadi knowledge ini tidak dibaca AI untuk pelanggan. Bila fitur dinyalakan, hanya versi ", { b: "terbit" }, " dari sumber ", { b: "aktif" },
+      " yang boleh dibaca, dan hanya oleh agent yang ", { b: "dipilih" }, " versi terbit agent itu ", { i: "dan" }, " ", { b: "diizinkan" }, " sumbernya. Harga, jadwal, dan link ", { b: "tidak" },
+      " diambil dari sini (hanya dari Jadwal Aktif). Jangan unggah data pelanggan atau rahasia.",
+    ],
+    menyala: [
+      MENYALA, " (flag ", FLAG, "). Knowledge dibaca AI hanya bila sumbernya ", { b: "aktif" }, ", yang dibaca adalah versi ", { b: "terbit" }, " (draft tidak pernah dibaca), sumber itu ", { b: "dipilih" },
+      " oleh versi terbit agent yang berstatus aktif, dan sumbernya ", { b: "diizinkan" }, " untuk agent itu (knowledge khusus agent hanya untuk agent pemiliknya). Potongan yang dibaca ikut dikirim ke provider AI. ",
+      "Dibaca tidak sama dengan menjawab: kill switch, penempatan agent di channel, dan status AI tiap chat tetap menentukan apakah sebuah chat dijawab. Harga, jadwal, dan link ", { b: "tidak" },
+      " diambil dari sini (hanya dari Jadwal Aktif). Jangan unggah data pelanggan atau rahasia.",
+    ],
+  },
+  "kartu-program": {
+    mati: [
+      { b: "Sumber harga/jadwal/link adalah JADWAL AKTIF" }, ", bukan kartu (D-25). Kartu berisi fakta, syarat, alur, dan jawaban cepat. ", MATI, " (flag ", FLAG, " mati), jadi kartu tidak dipakai AI untuk pelanggan. Bila fitur dinyalakan, hanya versi ",
+      { b: "terbit" }, " dari kartu yang ", { b: "Aktif" }, " yang boleh dipakai.",
+    ],
+    menyala: [
+      { b: "Sumber harga/jadwal/link adalah JADWAL AKTIF" }, ", bukan kartu (D-25). Kartu berisi fakta, syarat, alur, dan jawaban cepat. ", MENYALA, " (flag ", FLAG, "). Kartu dipakai AI hanya bila kartunya ", { b: "Aktif" },
+      ", yang dipakai adalah versi ", { b: "terbit" }, " (draft tidak pernah dipakai), versi terbit agent ", { i: "memilih" }, " kartu itu, dan kartu ", { i: "mengizinkan" },
+      " agent itu. Ringkasan kartu yang diizinkan dan teks kartu yang relevan ikut dikirim ke provider AI. Dipakai tidak sama dengan menjawab: kill switch, penempatan agent di channel, dan status AI tiap chat tetap menentukan apakah sebuah chat dijawab.",
+    ],
+  },
+  "jadwal-aktif": {
+    mati: [
+      { b: "JADWAL AKTIF adalah satu-satunya sumber" }, " tanggal, cut-off, harga, DP, dan link (D-25). ", { b: "Status efektif dihitung sistem" }, ": terbuka hanya bila Status = Buka ", { i: "dan" },
+      " cut-off belum lewat (WIB; tepat pada cut-off sudah tutup). ", MATI, " (flag ", FLAG, " mati), jadi tidak ada baris yang ditawarkan AI kepada pelanggan. Bila fitur dinyalakan, hanya baris ", { b: "Terbit" },
+      " dengan status efektif terbuka yang boleh ditawarkan. Mengubah data penawaran pada baris terbit mengembalikannya ke ", { b: "draft" }, "; menutup (Tutup/Penuh) tidak.",
+    ],
+    menyala: [
+      { b: "JADWAL AKTIF adalah satu-satunya sumber" }, " tanggal, cut-off, harga, DP, dan link (D-25). ", { b: "Status efektif dihitung sistem" }, ": terbuka hanya bila Status = Buka ", { i: "dan" },
+      " cut-off belum lewat (WIB; tepat pada cut-off sudah tutup). ", MENYALA, " (flag ", FLAG, "). AI hanya boleh menawarkan baris yang ", { b: "Terbit" },
+      " dan berstatus efektif terbuka saat itu, hanya untuk KODE dari kartu yang dipakai agent (kartu Aktif, terbit, dipilih agent, dan mengizinkan agent); harga, tanggal, dan link dalam jawaban diperiksa kode terhadap baris ini, dan link disisipkan sistem. ",
+      "Baris terbuka (tanpa link) ikut dikirim ke provider AI. Itu bukan bukti bahwa sebuah chat sedang dijawab AI: kill switch, penempatan agent di channel, dan status AI tiap chat tetap menentukan. Mengubah data penawaran pada baris terbit mengembalikannya ke ",
+      { b: "draft" }, " (termasuk membuka kembali baris yang sudah ditutup), dan baris itu tidak ditawarkan sampai diterbitkan ulang; menutup (Tutup/Penuh) tidak.",
+    ],
+  },
+};
+
+/** Teks polos sebuah banner (tanpa markup): dipakai uji unit dan pemeriksaan E2E. */
+export function plainText(segs: readonly Seg[]): string {
+  return segs.map((s) => (typeof s === "string" ? s : "b" in s ? s.b : "i" in s ? s.i : s.code)).join("");
+}
