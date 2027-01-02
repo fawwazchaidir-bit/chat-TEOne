@@ -135,6 +135,20 @@ button.link { background: none; border: 0; color: var(--brand); padding: 0; font
 .notice.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 25%, transparent); }
 .notice ul { margin: .3rem 0 0 1.1rem; padding: 0; }
 details > summary { cursor: pointer; } details > summary::marker { color: var(--muted); }
+/* Banner "pemakaian sumber oleh AI" keadaan menyala (ai-usage-notice.tsx): kalimat utama selalu terlihat, syarat rinci dilipat di <details>. Server merender <details open>; efek klien menutupnya di layar sempit dan memasang
+   data-siap. Sebelum itu, di layar sempit rincian disembunyikan agar tidak berkedip terbuka lalu menutup. Batas 641px HARUS sama dengan LAYAR_LEBAR di komponen. */
+.notice > .ai-usage-rinci { margin-top: .35rem; }
+.ai-usage-rinci > summary { font-weight: 600; padding: .3rem 0; }
+.ai-usage-rinci > div { margin-top: .2rem; }
+@media not all and (min-width: 641px) {
+  .ai-usage-rinci > summary { padding: .55rem 0; }
+}
+/* Penyembunyi pra-hidrasi HANYA bila skrip aktif: pembaca tanpa skrip (atau skrip dimatikan) tetap melihat teks penuh. Bila skrip aktif tetapi hidrasi gagal, rincian tetap tersembunyi di HP sampai halaman dimuat ulang (batas yang dicatat di ADR-0053). */
+@media (scripting: enabled) {
+  @media not all and (min-width: 641px) {
+    .ai-usage-rinci:not([data-siap]) > div { display: none; }
+  }
+}
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .7rem; overflow: auto; }
 code.mono { background: var(--hover); border-radius: 5px; padding: .05rem .3rem; }
 .center { min-height: calc(100vh - var(--env-h)); display: grid; place-items: center; padding: 1rem; background: radial-gradient(1200px 500px at 50% -10%, var(--brand-soft), transparent), var(--bg); }

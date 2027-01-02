@@ -1,15 +1,19 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Badge } from "./ui";
 import { AiUsageNotice } from "./ai-usage-notice";
-import { Feedback, Notice, useAction, useApi } from "./client";
+import { agentIdsToSave, allowedAgentsLabel } from "./card-agent-access";
+import { Feedback, Notice, describeError, useAction, useApi } from "./client";
 
 type Card = {
   id: string; code: string; status: string; isSample: boolean; name: string | null; programType: string | null; priceRule: string | null; sourceVersion: string | null;
   reviewDueOn: string | null; reviewOverdue: boolean; placeholderCount: number; draftVersionNo: number | null; publishedVersionNo: number | null; codes: string[]; batches: { total: number; terbit: number };
+  allowedAgents: { total: number; active: number };
 };
+type Agent = { id: string; name: string; status: string };
 type Version = { id: string; versionNo: number; status: string; name: string | null; programType: string | null; priceRule: string | null; sourceVersion: string | null; reviewDueOn: string | null; sourceText: string | null; sourceName: string | null; requirements: string | null };
-type Detail = { card: { id: string; code: string; status: string; isSample: boolean }; codes: string[]; draft: Version | null; published: Version | null; history: { id: string; versionNo: number; status: string; sourceVersion: string | null }[]; reviewOverdue: boolean; publishProblems: string[] };
+type Detail = { card: { id: string; code: string; status: string; isSample: boolean }; codes: string[]; draft: Version | null; published: Version | null; history: { id: string; versionNo: number; status: string; sourceVersion: string | null }[]; reviewOverdue: boolean; publishProblems: string[]; allowedAgentIds: string[] };
 type Report =
   | { ok: false; errors: string[]; warnings: string[]; applied: false }
   | { ok: true; applied: boolean; action: string; conflicts: string[]; warnings: string[]; card: { code: string; name: string; programType: string; priceRule: string | null; codes: string[]; sourceVersion: string | null; reviewDueOn: string | null; placeholderCount: number } };
@@ -18,13 +22,18 @@ const TIPE: Record<string, string> = { TERJADWAL: "Terjadwal", SESUAI_PERMINTAAN
 const ATURAN: Record<string, string> = { LANGSUNG: "Harga langsung", GERBANG_SYARAT: "Gerbang syarat", TANPA_HARGA: "Tanpa harga" };
 const AKSI: Record<string, string> = { kartu_baru: "Kartu baru (disimpan sebagai draft)", draft_diperbarui: "Draft yang ada diperbarui", versi_baru: "Versi baru (draft)", tidak_berubah: "Tidak ada perubahan" };
 
-export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn }: { items: Card[]; canManage: boolean; canPublish: boolean; aiAnswersOn: boolean }) {
+export function ProgramCardsManager({ items, agents, canManage, canPublish, aiAnswersOn }: { items: Card[]; agents: Agent[]; canManage: boolean; canPublish: boolean; aiAnswersOn: boolean }) {
   const a = useAction();
+  const ac = useAction(); // umpan balik izin agent terpisah dari impor/draft (satu pesan per bagian)
+  const router = useRouter();
   const api = useApi();
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [loaded, setLoaded] = useState<string[]>([]); // izin agent yang diketahui layar saat detail dimuat (dasar diff simpan)
+  const [checked, setChecked] = useState<string[]>([]); // centang di layar; awalnya HANYA dari allowedAgentIds server (tidak ada izin otomatis)
+  const [accessInfo, setAccessInfo] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", programType: "TERJADWAL", priceRule: "", reviewDueOn: "", sourceVersion: "", sourceText: "", requirements: "" });
   const [nw, setNw] = useState({ code: "", name: "", programType: "TERJADWAL", priceRule: "", codes: "" });
 
@@ -37,24 +46,60 @@ export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn 
     setReport(null);
     await a.run<Report>("POST", "/api/v1/program-card-imports", { text, fileName: fileName || "kartu.md", dryRun }, { refresh: !dryRun, success: dryRun ? undefined : "Impor diterapkan.", onOk: (d) => { setReport(d); if (!dryRun && d.ok && d.applied) { setText(""); setFileName(""); } } });
   };
-  const open = async (id: string) => {
+  /** `keepAccess`: muat ulang isi kartu TANPA membuang centang izin agent yang belum disimpan (mis. sesudah simpan draft atau terbit). */
+  const open = async (id: string, keepAccess = false) => {
     const r = await api<Detail>("GET", `/api/v1/program-cards/${id}`);
     if (!r.ok) { a.setError(r.error.message); return; }
     setDetail(r.data);
+    if (!keepAccess || detail?.card.id !== id) { setLoaded(r.data.allowedAgentIds); setChecked(r.data.allowedAgentIds); ac.setError(null); ac.setOk(null); setAccessInfo(null); }
     const v = r.data.draft ?? r.data.published;
     setForm({ name: v?.name ?? "", programType: v?.programType ?? "TERJADWAL", priceRule: v?.priceRule ?? "", reviewDueOn: v?.reviewDueOn ?? "", sourceVersion: v?.sourceVersion ?? "", sourceText: v?.sourceText ?? "", requirements: v?.requirements ?? "" });
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail) return;
-    await a.run("PATCH", `/api/v1/program-cards/${detail.card.id}`, { name: form.name, programType: form.programType, priceRule: form.priceRule || null, reviewDueOn: form.reviewDueOn || null, sourceVersion: form.sourceVersion || null, sourceText: form.sourceText, requirements: form.requirements.trim() || null }, { success: "Draft disimpan.", onOk: () => void open(detail.card.id) });
+    await a.run("PATCH", `/api/v1/program-cards/${detail.card.id}`, { name: form.name, programType: form.programType, priceRule: form.priceRule || null, reviewDueOn: form.reviewDueOn || null, sourceVersion: form.sourceVersion || null, sourceText: form.sourceText, requirements: form.requirements.trim() || null }, { success: "Draft disimpan.", onOk: () => void open(detail.card.id, true) });
   };
   const create = async (e: FormEvent) => {
     e.preventDefault();
     await a.run("POST", "/api/v1/program-cards", { code: nw.code, name: nw.name, programType: nw.programType, priceRule: nw.priceRule || null, ...(nw.codes.trim() ? { codes: nw.codes.split(",").map((x) => x.trim()).filter(Boolean) } : {}) }, { success: "Kartu dibuat sebagai draft.", onOk: () => setNw({ code: "", name: "", programType: "TERJADWAL", priceRule: "", codes: "" }) });
   };
-  const publish = async (c: Card) => { await a.run("POST", `/api/v1/program-cards/${c.id}/publish`, undefined, { success: `Kartu ${c.code} diterbitkan.`, onOk: () => { if (detail?.card.id === c.id) void open(c.id); } }); };
+  /**
+   * Simpan izin agent = simpan DIFF terhadap keadaan server TERBARU, bukan mengganti buta (API mengganti SELURUH daftar): (1) baca detail segar, (2) `agentIdsToSave`
+   * (izin agent yang tidak tampil, mis. agent tidak dimuat, dan izin yang ditambah orang lain sejak halaman dibuka tidak ikut terhapus), (3) PUT hanya bila ada perubahan.
+   * Server tetap penjaga (izin terbit, kartu diarsipkan, agent tak dikenal): kontrol yang dinonaktifkan di layar bukan pengaman.
+   */
+  const saveAgents = async () => {
+    if (!detail) return;
+    ac.setError(null); ac.setOk(null); setAccessInfo(null);
+    const r = await api<Detail>("GET", `/api/v1/program-cards/${detail.card.id}`);
+    if (!r.ok) { ac.setError(describeError(r.error)); return; }
+    const current = r.data.allowedAgentIds;
+    const next = agentIdsToSave({ loaded, checked, current, shown: agents.map((x) => x.id) });
+    if (next.length === current.length && next.every((id) => current.includes(id))) {
+      setLoaded(current); setChecked(current);
+      setAccessInfo("Tidak ada perubahan izin.");
+      return;
+    }
+    if (next.length > 50) { ac.setError(`Izin melebihi batas: ${next.length} agent (maksimum 50 agent per kartu).`); return; }
+    // Sesudah PUT, keadaan server = `agentIds` yang dikembalikan. JANGAN memanggil `open()` di sini: `open()` mengosongkan pesan sukses (tampil sekejap lalu hilang) dan membuang isian draft yang belum disimpan.
+    const res = await ac.run<{ agentIds: string[] }>("PUT", `/api/v1/program-cards/${detail.card.id}/agents`, { agentIds: next }, { success: "Izin agent disimpan.", onOk: (d) => { setLoaded(d.agentIds); setChecked(d.agentIds); } });
+    if (!res.ok && (res.status === 400 || res.status === 404 || res.status === 409)) {
+      // Keadaan server berubah sejak layar dibuka (mis. kartu diarsipkan atau agent dihapus orang lain): muat ulang detail (centang, status kartu) dan daftar supaya layar tidak usang; galat asal tetap tampil (open() mengosongkannya).
+      const pesan = describeError(res.error);
+      await open(detail.card.id);
+      ac.setError(pesan);
+      router.refresh();
+    }
+  };
+  const publish = async (c: Card) => { await a.run("POST", `/api/v1/program-cards/${c.id}/publish`, undefined, { success: `Kartu ${c.code} diterbitkan.`, onOk: () => { if (detail?.card.id === c.id) void open(c.id, true); } }); };
   const archive = async (c: Card) => { await a.run("POST", `/api/v1/program-cards/${c.id}/archive`, undefined, { success: `Kartu ${c.code} diarsipkan.`, onOk: () => { if (detail?.card.id === c.id) setDetail(null); } }); };
+
+  const shownIds = agents.map((x) => x.id);
+  const statusOf = new Map(agents.map((x) => [x.id, x.status]));
+  const hiddenAllowed = loaded.filter((id) => !statusOf.has(id)).length; // izin untuk agent yang tidak ada di daftar tampil
+  const allLoadedInactive = loaded.length > 0 && loaded.every((id) => statusOf.has(id) && statusOf.get(id) !== "aktif");
+  const accessDirty = shownIds.some((id) => checked.includes(id) !== loaded.includes(id));
 
   return (
     <>
@@ -105,9 +150,9 @@ export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn 
 
       <div className="card tablewrap">
         <table>
-          <thead><tr><th>Kode</th><th>Nama</th><th>Jenis · aturan harga</th><th>Versi sumber</th><th>Tinjau ulang</th><th>KODE jadwal</th><th>Jadwal (terbit/total)</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Kode</th><th>Nama</th><th>Jenis · aturan harga</th><th>Versi sumber</th><th>Tinjau ulang</th><th>KODE jadwal</th><th>Agent diizinkan</th><th>Jadwal (terbit/total)</th><th>Status</th><th /></tr></thead>
           <tbody>
-            {items.length === 0 && <tr><td colSpan={9} className="muted">Belum ada kartu. Impor kartu dari pemilik di atas.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={10} className="muted">Belum ada kartu. Impor kartu dari pemilik di atas.</td></tr>}
             {items.map((c) => (
               <tr key={c.id}>
                 <td><strong className="mono">{c.code}</strong> {c.isSample && <Badge kind="sample">CONTOH</Badge>}</td>
@@ -116,6 +161,7 @@ export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn 
                 <td>{c.sourceVersion ?? "—"} {c.placeholderCount > 0 && <Badge kind="warn">{c.placeholderCount}× [ISI]</Badge>}</td>
                 <td>{c.reviewDueOn ?? "—"} {c.reviewOverdue && <Badge kind="warn">Lewat</Badge>}</td>
                 <td className="mono">{c.codes.join(", ") || "—"}</td>
+                <td><AllowedCell a={c.allowedAgents} archived={c.status === "diarsipkan"} /></td>
                 <td>{c.batches.terbit}/{c.batches.total}</td>
                 <td>
                   <Badge kind={c.status === "aktif" ? "ok" : c.status === "diarsipkan" ? "na" : "warn"}>{c.status === "aktif" ? "Aktif" : c.status === "diarsipkan" ? "Diarsipkan" : "Draft"}</Badge>{" "}
@@ -163,8 +209,37 @@ export function ProgramCardsManager({ items, canManage, canPublish, aiAnswersOn 
             <details open><summary>Isi kartu (hanya baca)</summary><pre className="mono small" style={{ whiteSpace: "pre-wrap" }}>{(detail.draft ?? detail.published)?.sourceText ?? "(kosong)"}</pre></details>
           )}
           {detail.published && detail.draft && <details style={{ marginTop: ".5rem" }}><summary>Versi terbit v{detail.published.versionNo} (hanya baca)</summary><pre className="mono small" style={{ whiteSpace: "pre-wrap" }}>{detail.published.sourceText ?? "(kosong)"}</pre></details>}
+
+          <fieldset style={{ marginTop: ".75rem" }} aria-describedby="ca-help">
+            <legend>Agent yang diizinkan memakai kartu ini</legend>
+            {agents.length === 0 && <p className="small muted">Belum ada agent. Buat agent di halaman AI Agents.</p>}
+            {agents.map((x) => (
+              <label key={x.id} style={{ display: "block" }}><input type="checkbox" disabled={!canPublish || detail.card.status === "diarsipkan" || ac.pending} checked={checked.includes(x.id)} onChange={(e) => { ac.setOk(null); ac.setError(null); setAccessInfo(null); setChecked((cur) => (e.target.checked ? [...cur.filter((i) => i !== x.id), x.id] : cur.filter((i) => i !== x.id))); }} /> {x.name}{x.status !== "aktif" && <span className="muted"> (nonaktif)</span>}</label>
+            ))}
+            {hiddenAllowed > 0 && <p className="small muted">{hiddenAllowed} izin untuk agent yang tidak tampil di daftar ini dipertahankan dan tidak diubah oleh tombol simpan.</p>}
+            <p id="ca-help" className="small muted">Izin ini baru berlaku bila versi terbit agent juga memilih kartu ini (pilihan agent dibuat di halaman AI Agents, bagian sumber yang dipilih agent). Izin tidak diberikan otomatis oleh layar ini: kartu baru dan kartu hasil impor lewat layar dimulai tanpa izin.</p>
+            {detail.card.status !== "diarsipkan" && loaded.length === 0 && <Notice kind="warn">Belum ada agent yang diizinkan, jadi kartu ini tidak dipakai AI.</Notice>}
+            {detail.card.status !== "diarsipkan" && loaded.length > 0 && allLoadedInactive && <Notice kind="warn">Semua agent yang diizinkan nonaktif, jadi kartu ini tidak dipakai AI.</Notice>}
+            {detail.card.status !== "diarsipkan" && !detail.published && <Notice kind="info">Kartu belum punya versi terbit, jadi tidak dipakai AI walau diizinkan.</Notice>}
+            {accessDirty && <p className="small muted" role="status">Ada perubahan centang yang belum disimpan.</p>}
+            <Feedback error={ac.error} ok={ac.ok} />
+            {accessInfo && <Notice kind="info">{accessInfo}</Notice>}
+            {detail.card.status === "diarsipkan"
+              ? <p className="small muted">Kartu diarsipkan: izin agent tidak dapat diubah.</p>
+              : canPublish
+                ? <><button type="button" disabled={ac.pending} onClick={() => void saveAgents()}>Simpan izin agent</button><p className="small muted">Bila orang lain mengubah izin kartu ini pada saat yang sama, periksa daftar sesudah menyimpan.</p></>
+                : <p className="small muted">Mengubah izin agent memerlukan izin “Terbitkan Kartu Program”.</p>}
+          </fieldset>
         </div>
       )}
     </>
   );
+}
+
+/** Kolom "Agent diizinkan": nol izin dan izin yang hanya pada agent nonaktif diberi penanda jelas (syarat sisi kartu belum terpenuhi ⇒ tidak dipakai AI). */
+function AllowedCell({ a, archived }: { a: { total: number; active: number }; archived: boolean }) {
+  const l = allowedAgentsLabel(a, archived);
+  if (l.kind === "arsip") return <span className="muted">{l.text}</span>;
+  if (l.kind === "ada") return <>{l.text}</>;
+  return <><Badge kind="warn">Tidak dipakai AI</Badge><div className="small muted">{l.text}</div></>;
 }

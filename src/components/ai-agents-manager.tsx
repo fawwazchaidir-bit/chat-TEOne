@@ -205,7 +205,7 @@ export function AiAgentsManager({ items, options, canView, canManage, canPublish
               ) : <div className="section"><div className="sb"><p className="muted">Tidak ada konfigurasi untuk ditampilkan.</p></div></div>}
 
               {detail.draft && canManage && (
-                <Section id="ag-sumber" icon="book" title={`Sumber yang dipilih agent ini (draft v${detail.draft.versionNo})`} sub="Dibaca hanya bila sumber juga mengizinkan agent ini (Knowledge: diatur di halaman Knowledge; Kartu Program: izin kartu belum punya kontrol di halaman Kartu Program dan hanya diatur operator lewat API) dan sumbernya aktif. Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.">
+                <Section id="ag-sumber" icon="book" title={`Sumber yang dipilih agent ini (draft v${detail.draft.versionNo})`} sub="Dibaca hanya bila sumber juga mengizinkan agent ini dan sumbernya aktif. Knowledge: izin diatur di halaman Knowledge. Kartu Program: izin kartu diatur di halaman Kartu Program (detail kartu, bagian Agent yang diizinkan). Versi terbit beku; perubahan di sini berlaku setelah draft diterbitkan.">
                   <h3 style={{ marginTop: ".6rem" }}>Kartu Program</h3>
                   <div className="src-list">
                     {options.cards.length === 0 && <p className="small muted">Belum ada Kartu Program.</p>}

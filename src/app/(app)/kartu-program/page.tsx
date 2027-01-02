@@ -2,7 +2,7 @@ import { ProgramCardsManager } from "@/components/program-cards-manager";
 import { Denied, NotAvailable, PageHeader } from "@/components/ui";
 import { requireFull } from "@/lib/page-auth";
 import { isFeatureEnabled } from "@/modules/feature-flags";
-import { listCards } from "@/modules/program-cards";
+import { listAgentsForCards, listCards } from "@/modules/program-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +15,11 @@ export default async function KartuProgramPage() {
   const canManage = ctx.perms.can("programcard.manage");
   const canPublish = ctx.perms.can("programcard.publish");
   if (!canManage && !canPublish) return <Denied what="Kartu Program" />;
-  const items = await listCards(ctx);
+  const [items, agents] = await Promise.all([listCards(ctx), listAgentsForCards(ctx)]); // agents: SEMUA agent (termasuk nonaktif) untuk kontrol izin di detail kartu
   return (
     <>
       <PageHeader icon="card" title="Kartu Program" sub="Fakta, syarat, dan alur per program. Draft → terbit; hanya versi terbit dari kartu Aktif yang dapat dipakai AI. Harga, jadwal, dan link ada di Jadwal Aktif." />
-      <ProgramCardsManager items={JSON.parse(JSON.stringify(items))} canManage={canManage} canPublish={canPublish} aiAnswersOn={aiAnswersOn} />
+      <ProgramCardsManager items={JSON.parse(JSON.stringify(items))} agents={agents} canManage={canManage} canPublish={canPublish} aiAnswersOn={aiAnswersOn} />
     </>
   );
 }
