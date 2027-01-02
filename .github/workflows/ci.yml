@@ -68,7 +68,9 @@ jobs:
   test:
     name: Build · Test regresi · E2E
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 45 menit (bukan 30): Vitest berjalan serial pada satu database dan memakan 14–24 menit tergantung kecepatan runner (median 18; build 0,4, E2E 2,3). Pada 30 menit job ini berkali-kali
+    # terpotong (mis. run main 52882566336 dan PR #128 percobaan 1), dan tiap potongan memaksa run ulang penuh. Jangan diturunkan tanpa mengukur ulang.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
